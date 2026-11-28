@@ -75,7 +75,8 @@ class ReasoningComparisonTests(unittest.TestCase):
 
     def test_changed_source_and_archived_plan_rejected(self):
         data=rows()
-        data[0]["text"]="changed original text"
+        _,selected = ns.freeze_diagnostic(data)
+        next(r for r in data if r == selected[0])["text"]="changed original text"
         with self.assertRaisesRegex(ValueError,"reproduce original"):
             nr.freeze_comparison(data,self.archive)
         broken=deepcopy(self.archive)
