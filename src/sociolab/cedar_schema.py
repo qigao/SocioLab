@@ -116,6 +116,7 @@ def _stance_representation(value):
 def _shape(records):
     counts = defaultdict(Counter)
     role_keys, role_values, stances, candidates = Counter(),Counter(),Counter(),Counter()
+    stance_paths, candidate_paths = defaultdict(Counter),Counter()
     nodes = 0
     for match in records:
         if type(match) is not dict or not {"topic","debate","result"} <= match.keys():
@@ -142,7 +143,9 @@ def _shape(records):
                         else:
                             role_values["other:"+_kind(child)] += 1
                     if category in STANCE_KEYS:
-                        stances[_stance_representation(child)] += 1
+                        representation = _stance_representation(child)
+                        stances[representation] += 1
+                        stance_paths[path+(category,)][representation] += 1
                         stance_fields.append(child)
                     if category in TEXT_KEYS and type(child) is str and child.strip():
                         text_fields.append(child)
@@ -153,6 +156,7 @@ def _shape(records):
                         candidates["objects_with_one_stance_and_one_nonblank_text"] += 1
                         if _stance_representation(stance_fields[0]).startswith(("integer:","string:")):
                             candidates["objects_with_numeric_stance_and_one_nonblank_text"] += 1
+                            candidate_paths[path] += 1
             elif type(value) is list:
                 stats["array_items"] += len(value)
                 if not value:
@@ -168,6 +172,10 @@ def _shape(records):
         "role_field_representation_counts":dict(sorted(role_values.items())),
         "stance_field_representation_counts":dict(sorted(stances.items())),
         "potential_stance_object_counts":dict(sorted(candidates.items())),
+        "stance_field_paths":[{"path":list(path),"representations":dict(sorted(counter.items()))}
+            for path,counter in sorted(stance_paths.items())],
+        "numeric_stance_text_candidate_paths":[{"path":list(path),"objects":count}
+            for path,count in sorted(candidate_paths.items())],
         "unknown_key_policy":"COLLAPSED_NO_RAW_KEYS",
         "measurement_status":"STRUCTURAL_COUNTS_NOT_ANNOTATION_MAPPING"}
 
@@ -179,6 +187,22 @@ def _topic_key(topic):
     if not normalized:
         raise ValueError("topic normalization produced blank topic")
     return normalized
+
+
+def _stance_text_hashes(value):
+    """Exact text overlap for potential numeric stance objects only."""
+    stack = [value]
+    while stack:
+        value = stack.pop()
+        if type(value) is dict:
+            stance = [child for key,child in value.items() if _category(key) in STANCE_KEYS]
+            texts = [child for key,child in value.items() if _category(key) in TEXT_KEYS
+                and type(child) is str and child.strip()]
+            if len(stance)==len(texts)==1 and _stance_representation(stance[0]).startswith(("integer:","string:")):
+                yield _digest(texts[0])
+            stack.extend(value.values())
+        elif type(value) is list:
+            stack.extend(value)
 
 
 def freeze_topic_groups(records):
@@ -208,11 +232,14 @@ def freeze_topic_groups(records):
     # Detect byte-equivalent decoded debate objects across the split. This
     # does not certify near-duplicate transcripts or semantic topic families.
     debate_parts = defaultdict(set)
+    text_parts = defaultdict(set)
     for assignment in assignments:
         match = records[assignment["match_index"]]
         if "debate" not in match:
             raise ValueError("missing debate field")
         debate_parts[_digest(match["debate"])].add(assignment["partition"])
+        for fingerprint in _stance_text_hashes(match["debate"]):
+            text_parts[fingerprint].add(assignment["partition"])
     return {"schema":"sociolab.cedar-topic-partition-audit.v1","seed":SPLIT_SEED,
         "normalization":"NFKC_AND_COLLAPSED_WHITESPACE_EXACT_GROUPS",
         "raw_topic_count":len(raw_topics),"normalized_topic_group_count":len(groups),
@@ -221,6 +248,9 @@ def freeze_topic_groups(records):
             "test":{"topic_groups":n_test,"matches":sum(len(groups[t]) for t in test)}},
         "normalized_topic_overlap_count":0,
         "exact_decoded_debate_cross_partition_duplicate_count":sum(len(parts)>1 for parts in debate_parts.values()),
+        "potential_numeric_stance_distinct_text_count":len(text_parts),
+        "potential_numeric_stance_exact_text_cross_partition_overlap_count":sum(
+            len(parts)>1 for parts in text_parts.values()),
         "assignment_hash":_digest(assignments),
         "split_scope":"TOPIC_GROUP_HOLDOUT_NOT_VERIFIED_SEMANTIC_FAMILIES",
         "pretraining_contamination_excluded":False,
