@@ -1,0 +1,67 @@
+{
+  "schema": "sociolab.cedar-inventory-native-run.v1",
+  "head_sha": "912feb52d8926aea52e29bb5e80dea5db4397daa",
+  "run_id": 46163199814,
+  "job_id": 141034892427,
+  "artifact_id": 15270830198,
+  "native_tests": 134,
+  "report": {
+    "archive_integrity": "DECLARED_GIT_BLOB_AND_MEMBER_CRC_VERIFIED",
+    "formats": [
+      {
+        "category": "json",
+        "compressed_bytes": 21326195,
+        "expanded_bytes": 82868267,
+        "files": 1
+      }
+    ],
+    "graph_mutated": false,
+    "json_structure": {
+      "array_roots": 1,
+      "known_field_presence": {
+        "claim": 0,
+        "content": 0,
+        "debate": 600,
+        "dialogue": 0,
+        "end": 0,
+        "evidence": 0,
+        "label": 0,
+        "labels": 0,
+        "result": 600,
+        "role": 0,
+        "segments": 0,
+        "speaker": 0,
+        "stance": 0,
+        "start": 0,
+        "text": 0,
+        "timestamp": 0,
+        "topic": 600,
+        "utterance": 0,
+        "winner": 0
+      },
+      "nonobject_rows": 0,
+      "object_roots": 0,
+      "object_rows": 600,
+      "root_rows": 600,
+      "scalar_roots": 0,
+      "unparsed_json_members": 0
+    },
+    "license_status": "UPSTREAM_REPOSITORY_APACHE_2_0_DECLARATION",
+    "longitudinal_outcomes_qualified": false,
+    "member_count": 1,
+    "raw_records_exported": false,
+    "result_hash": "sha256:b27343b7f1f0210e8cd2779a5d5b9719ba03eeaa0fa4645e103ea0671ac49b0f",
+    "schema": "sociolab.cedar-release-inventory.v1",
+    "scope": "STRUCTURAL_INVENTORY_NOT_CORPUS_DECODER",
+    "semantic_reference_qualified": false,
+    "source": {
+      "archive": "CEDAR.zip",
+      "archive_sha256": "sha256:c7f903292feec69b1aba98ae96843881708c94700f6d36b039ff685dd2a3abdd",
+      "blob_sha1": "711ca03fcbb6dfab20806b9eb4c643603f0ecd25",
+      "byte_count": 21326349,
+      "pinned_url": "https://raw.githubusercontent.com/VelikayaScarlet/CEDAR/cb46d01672c9f1fd203eca6ee57bca4f4bc9fbb7/CEDAR.zip",
+      "repository": "VelikayaScarlet/CEDAR",
+      "revision": "cb46d01672c9f1fd203eca6ee57bca4f4bc9fbb7"
+    }
+  }
+}
