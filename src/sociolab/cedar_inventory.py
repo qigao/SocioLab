@@ -68,7 +68,7 @@ def _member_path(info):
     name = info.filename
     path = PurePosixPath(name)
     # Inspect only regular ZIP entries; no extraction, links or path traversal.
-    if (not name or "\\" in name or "\0" in name or name.startswith("/") or
+    if (not name or "\\" in name or "\0" in info.orig_filename or name.startswith("/") or
             any(p in ("", ".", "..") or ":" in p for p in name.rstrip("/").split("/"))):
         raise ValueError("unsafe archive member path")
     kind = stat.S_IFMT(info.external_attr >> 16)
@@ -173,7 +173,7 @@ def inspect_cedar_release(archive_path, contents_metadata):
         "formats": [{"category": key, "files": formats[key], "compressed_bytes": compressed[key],
             "expanded_bytes": expanded[key]} for key in sorted(formats)],
         "json_structure": stats,
-        "archive_integrity": "PINNED_GITHUB_BLOB_AND_MEMBER_CRC_VERIFIED",
+        "archive_integrity": "DECLARED_GIT_BLOB_AND_MEMBER_CRC_VERIFIED",
         "license_status": "UPSTREAM_REPOSITORY_APACHE_2_0_DECLARATION",
         "scope": "STRUCTURAL_INVENTORY_NOT_CORPUS_DECODER",
         "raw_records_exported": False, "semantic_reference_qualified": False,
