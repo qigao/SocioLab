@@ -57,6 +57,17 @@ class CedarNestedSchemaTests(unittest.TestCase):
         split=cs.freeze_topic_groups(rows)
         self.assertEqual(split["exact_decoded_debate_cross_partition_duplicate_count"],1)
 
+    def test_potential_stance_text_overlap_detected_without_raw_text(self):
+        rows=fixture()
+        for index,row in enumerate(rows):
+            row["debate"]=[{"text":"PRIVATE-SHARED-TEXT","stance":index%3-1,
+                "other":"unique-"+str(index)}]
+        split=cs.freeze_topic_groups(rows)
+        self.assertEqual(split["exact_decoded_debate_cross_partition_duplicate_count"],0)
+        self.assertEqual(split["potential_numeric_stance_distinct_text_count"],1)
+        self.assertEqual(split["potential_numeric_stance_exact_text_cross_partition_overlap_count"],1)
+        self.assertNotIn("PRIVATE",json.dumps(split))
+
     def test_invalid_topics_and_root_fields_fail(self):
         for topic in (None,{},42,"   "):
             rows=fixture()
