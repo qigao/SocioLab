@@ -98,8 +98,8 @@ def paired_counts(references, off, on):
         "statistical_significance_claimed":False}
 
 
-def _run_mode(selected, mode, provider, *, request_builder=_mode_request):
-    if (not isinstance(provider,LocalLlamaSemanticProvider) or provider.model_key!=ns.MODEL_KEY or
+def _run_mode(selected, mode, provider, *, request_builder=_mode_request, model_key=ns.MODEL_KEY):
+    if (not isinstance(provider,LocalLlamaSemanticProvider) or provider.model_key!=model_key or
             provider.reasoning_mode!=mode):
         raise ValueError("explicit pinned local reasoning-mode provider required")
     predictions,counts,token_sums,token_coverage = [],Counter(),Counter(),Counter()
@@ -174,9 +174,9 @@ def _await_health(process,port):
 
 
 @contextmanager
-def local_provider(server, model_file, port, mode):
+def local_provider(server, model_file, port, mode, *, model_key=ns.MODEL_KEY):
     """Fresh identical CPU server per mode; keep runtime logs private and temporary."""
-    provider = LocalLlamaSemanticProvider(port,model_file,model_key=ns.MODEL_KEY,reasoning_mode=mode)
+    provider = LocalLlamaSemanticProvider(port,model_file,model_key=model_key,reasoning_mode=mode)
     with TemporaryDirectory(prefix="nlpcc-reasoning-private-") as folder:
         with (Path(folder)/"server.log").open("wb") as log:
             process = subprocess.Popen([server,"-m",model_file,"--alias",provider.identity["model_alias"],
