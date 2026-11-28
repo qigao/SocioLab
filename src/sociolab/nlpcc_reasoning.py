@@ -98,14 +98,14 @@ def paired_counts(references, off, on):
         "statistical_significance_claimed":False}
 
 
-def _run_mode(selected, mode, provider):
+def _run_mode(selected, mode, provider, *, request_builder=_mode_request):
     if (not isinstance(provider,LocalLlamaSemanticProvider) or provider.model_key!=ns.MODEL_KEY or
             provider.reasoning_mode!=mode):
         raise ValueError("explicit pinned local reasoning-mode provider required")
     predictions,counts,token_sums,token_coverage = [],Counter(),Counter(),Counter()
     started = monotonic()
     for row in selected:
-        raw,finish,telemetry = provider.complete_with_metadata(_mode_request(row,mode))
+        raw,finish,telemetry = provider.complete_with_metadata(request_builder(row,mode))
         predictions.append(ns.classify_completion(raw,finish))
         counts["completion_count"] += 1
         counts["reasoning_present_count"] += int(telemetry["reasoning_present"])
