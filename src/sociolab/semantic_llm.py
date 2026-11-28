@@ -17,6 +17,9 @@ MODEL_PROFILES = {
     "qwen3-8b": ("Qwen/Qwen3-8B-GGUF",
         "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
         "sociolab-qwen3-8b"),
+    "qwen3-14b": ("Qwen/Qwen3-14B-GGUF",
+        "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
+        "sociolab-qwen3-14b"),
 }
 
 
