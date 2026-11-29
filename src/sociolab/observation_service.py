@@ -1,14 +1,17 @@
-"""Private POSIX Unix-socket transport for the single observation writer.
+"""Private Unix socket or mutually authenticated TLS for one observation writer.
 
 One UTF-8 JSON object per connection in each direction, terminated by LF.
-No public listener, alternative store, remote actor access, or graph engine.
+Both transports use the same request dispatcher, budgets and durable owner.
 """
 from contextlib import contextmanager
+from hashlib import sha256
+import ipaddress
 import json
 import os
 from pathlib import Path
 import socket
 import socketserver
+import ssl
 import stat
 import sys
 from threading import BoundedSemaphore, Event, Lock
@@ -22,6 +25,10 @@ from .tracking_store import MAX_LINE_CHARACTERS
 
 REQUEST="sociolab.observation-service-request.v1"
 RESPONSE="sociolab.observation-service-response.v1"
+TLS_SERVER="sociolab.observation-tls-server.v1"
+TLS_CLIENT="sociolab.observation-tls-client.v1"
+METHODS=frozenset(("submit","head","changes","next","analysis","shutdown"))
+MAX_PRINCIPALS=128
 MAX_CLIENTS=16
 MAX_WAITERS=8
 MAX_WAIT_MS=5000
@@ -29,7 +36,7 @@ IO_TIMEOUT=10.0
 
 
 class ObservationServiceError(ValueError):
-    """An explicit error response from the local service."""
+    """An explicit error response from the observation service."""
     def __init__(self,code,message):
         super().__init__(message)
         self.code=code
@@ -68,6 +75,69 @@ def _wait_ms(value):
     return value/1000
 
 
+def _tls_fields(config,keys,schema):
+    if (type(config) is not dict or set(config)!=set(keys) or
+            config["schema"]!=schema):
+        raise ValueError("invalid TLS configuration schema or fields")
+    for field in ("certificate","private_key","ca"):
+        if type(config[field]) is not str or not config[field]:
+            raise ValueError("TLS certificate, private key and CA paths are required")
+    info=Path(config["private_key"]).lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
+            stat.S_IMODE(info.st_mode)&0o077):
+        raise ValueError("TLS private key must be a private owned regular file")
+
+
+def _server_tls(config):
+    _tls_fields(config,("schema","certificate","private_key","ca","permissions"),TLS_SERVER)
+    permissions=config["permissions"]
+    if type(permissions) is not dict or not 1<=len(permissions)<=MAX_PRINCIPALS:
+        raise ValueError("TLS permissions must contain a bounded explicit principal map")
+    allowed={}
+    for fingerprint,methods in permissions.items():
+        if (type(fingerprint) is not str or len(fingerprint)!=64 or
+                any(ch not in "0123456789abcdef" for ch in fingerprint) or
+                type(methods) is not list or not methods or
+                any(type(method) is not str or method not in METHODS for method in methods) or
+                len(set(methods))!=len(methods)):
+            raise ValueError("invalid TLS certificate fingerprint or allowed methods")
+        allowed[fingerprint]=frozenset(methods)
+    context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version=ssl.TLSVersion.TLSv1_3
+    context.verify_mode=ssl.CERT_REQUIRED
+    context.load_verify_locations(cafile=config["ca"])
+    context.load_cert_chain(config["certificate"],config["private_key"],password="")
+    # Every connection must establish its current peer certificate.
+    context.num_tickets=0
+    return context,allowed
+
+
+def _client_tls(config):
+    _tls_fields(config,("schema","certificate","private_key","ca","server_hostname"),TLS_CLIENT)
+    if (type(config["server_hostname"]) is not str or not config["server_hostname"] or
+            config["server_hostname"].strip()!=config["server_hostname"]):
+        raise ValueError("explicit TLS server hostname or IP is required")
+    context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version=ssl.TLSVersion.TLSv1_3
+    context.load_verify_locations(cafile=config["ca"])
+    context.load_cert_chain(config["certificate"],config["private_key"],password="")
+    return context
+
+
+def _tcp_address(address,*,listener):
+    if type(address) is not str:
+        raise ValueError("TLS endpoint must be host:port")
+    host,sep,port=address.rpartition(":")
+    if (not sep or not host or ":" in host or host.strip()!=host or
+            not port.isascii() or not port.isdecimal() or len(port)>5 or not 1<=int(port)<=65535):
+        raise ValueError("TLS endpoint must be host:port with port 1..65535")
+    if listener:
+        # This profile binds a deliberately selected IPv4 address, not a
+        # hostname that may silently resolve to a different interface.
+        host=str(ipaddress.IPv4Address(host))
+    return host,int(port)
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         self.connection.settimeout(IO_TIMEOUT)
@@ -81,7 +151,7 @@ class _Handler(socketserver.StreamRequestHandler):
             return
         else:
             try:
-                response=_ok(self.server.dispatch(request))
+                response=_ok(self.server.dispatch(request,self.connection))
             except ObservationServiceError as error:
                 response=_error(error.code,str(error))
             except Exception as error:
@@ -97,12 +167,12 @@ class _Handler(socketserver.StreamRequestHandler):
             return
 
 
-class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
+class _Server(socketserver.ThreadingMixIn):
     daemon_threads=False
     block_on_close=True
     request_queue_size=MAX_CLIENTS
 
-    def __init__(self,address,writer,feed,worker):
+    def __init__(self,address,writer,feed,worker,*,tls_context=None,permissions=None):
         self.writer=writer
         self.feed=feed
         self.worker=worker
@@ -112,6 +182,8 @@ class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
         self.stop=Event()
         self.failure=None
         self.failure_lock=Lock()
+        self.tls_context=tls_context
+        self.permissions=permissions
         super().__init__(address,_Handler)
         self.timeout=.2
 
@@ -138,9 +210,24 @@ class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
 
     def process_request_thread(self,request,client_address):
         try:
+            if self.tls_context is not None:
+                # Handshake inside the admitted handler, never in accept().
+                request.settimeout(IO_TIMEOUT)
+                try:
+                    request=self.tls_context.wrap_socket(request,server_side=True)
+                except OSError:
+                    request.close()
+                    return
             super().process_request_thread(request,client_address)
         finally:
             self.clients.release()
+
+    def _authorize(self,connection,method):
+        if self.tls_context is None:
+            return  # The Unix listener admits by filesystem permissions.
+        certificate=connection.getpeercert(binary_form=True)
+        if certificate is None or method not in self.permissions.get(sha256(certificate).hexdigest(),()):
+            raise ObservationServiceError("FORBIDDEN","certificate is not authorized for this method")
 
     def _running(self):
         if self.stop.is_set():
@@ -156,11 +243,14 @@ class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
         finally:
             self.waiters.release()
 
-    def dispatch(self,request):
+    def dispatch(self,request,connection):
         _fields(request,("schema","method","params"))
         if request["schema"]!=REQUEST or type(request["method"]) is not str:
             raise ObservationServiceError("INVALID_REQUEST","unsupported service request schema or method")
         method,params=request["method"],request["params"]
+        if method not in METHODS:
+            raise ObservationServiceError("INVALID_REQUEST","unknown service method")
+        self._authorize(connection,method)
         self._running()
         if method=="submit":
             _fields(params,("request",))
@@ -221,17 +311,26 @@ class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
                 self._running()
                 self.stop.set()
             return {"status":"STOPPING"}
-        raise ObservationServiceError("INVALID_REQUEST","unknown service method")
+        raise RuntimeError("admitted service method has no implementation")
 
 
-def serve_observation_store(path,socket_path,*,checkpoint_key=None,checkpoint_every=8):
-    """Serve one private existing store until shutdown, interrupt or failure.
+class _UnixServer(_Server,socketserver.UnixStreamServer):
+    pass
 
-    The socket parent must be a nonsymlink directory owned by the effective
-    user with no group/other permissions, outside the store. Never remove a
-    pre-existing socket. All clients with that OS-level access are trusted.
-    """
-    address=Path(socket_path).absolute()
+
+class _TLSServer(_Server,socketserver.TCPServer):
+    allow_reuse_address=True
+
+
+@contextmanager
+def _listener(path,address,writer,feed,worker,tls_config):
+    if tls_config is not None:
+        context,permissions=_server_tls(tls_config)
+        with _TLSServer(_tcp_address(address,listener=True),writer,feed,worker,
+                tls_context=context,permissions=permissions) as server:
+            yield server
+        return
+    address=Path(address).absolute()
     parent=address.parent
     info=parent.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
@@ -239,26 +338,15 @@ def serve_observation_store(path,socket_path,*,checkpoint_key=None,checkpoint_ev
         raise ValueError("socket directory must be private, owned and nonsymlink")
     if address.resolve().is_relative_to(Path(path).resolve()):
         raise ValueError("service socket must be outside the observation store")
-    feed=ObservationChangeFeed()
-    worker=ObservationAnalysisWorker()
-    with _tracking_writer(path,checkpoint_key=checkpoint_key,checkpoint_every=checkpoint_every,
-            change_feed=feed,emit_changes=True,analysis_worker=worker) as writer:
-        server=_Server(str(address),writer,feed,worker)
+    with _UnixServer(str(address),writer,feed,worker) as server:
         identity=address.lstat()
         try:
-            try:
-                address.chmod(0o600)
-                while not server.stop.is_set():
-                    worker._raise_failure()
-                    server.handle_request()
-            finally:
-                server.stop.set()
-                server.server_close()
-            if server.failure is not None:
-                raise RuntimeError("observation service owner failed") from server.failure
+            address.chmod(0o600)
+            yield server
         finally:
+            # Close admitted handlers before removing the socket pathname.
             server.stop.set()
-            # Delete only the socket created by this owner.
+            server.server_close()
             try:
                 current=address.lstat()
             except FileNotFoundError:
@@ -267,16 +355,45 @@ def serve_observation_store(path,socket_path,*,checkpoint_key=None,checkpoint_ev
                 address.unlink()
 
 
-def call_observation_service(socket_path,method,params):
+def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=8,tls_config=None):
+    """Serve one store over a private Unix socket or explicit mTLS endpoint."""
+    feed=ObservationChangeFeed()
+    worker=ObservationAnalysisWorker()
+    with _tracking_writer(path,checkpoint_key=checkpoint_key,checkpoint_every=checkpoint_every,
+            change_feed=feed,emit_changes=True,analysis_worker=worker) as writer:
+        with _listener(path,address,writer,feed,worker,tls_config) as server:
+            try:
+                while not server.stop.is_set():
+                    worker._raise_failure()
+                    server.handle_request()
+            finally:
+                server.stop.set()
+        if server.failure is not None:
+            raise RuntimeError("observation service owner failed") from server.failure
+
+
+@contextmanager
+def _connection(address,tls_config):
+    timeout=IO_TIMEOUT+MAX_WAIT_MS/1000
+    if tls_config is None:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(timeout)
+            client.connect(str(address))
+            yield client
+    else:
+        context=_client_tls(tls_config)
+        with socket.create_connection(_tcp_address(address,listener=False),timeout=timeout) as raw:
+            with context.wrap_socket(raw,server_hostname=tls_config["server_hostname"]) as client:
+                yield client
+
+
+def call_observation_service(address,method,params,*,tls_config=None):
     """Send one request and return its result; propagate explicit service errors."""
     request=_frame({"schema":REQUEST,"method":method,"params":params})
     if len(request)>MAX_LINE_CHARACTERS:
         raise ValueError("service request exceeds byte budget")
-    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
-        client.settimeout(IO_TIMEOUT+MAX_WAIT_MS/1000)
-        client.connect(str(socket_path))
+    with _connection(address,tls_config) as client:
         client.sendall(request)
-        client.shutdown(socket.SHUT_WR)
         with client.makefile("rb") as incoming:
             response=_read_frame(incoming,MAX_JSON_BYTES)
     if type(response) is not dict or response.get("schema")!=RESPONSE:
