@@ -17,7 +17,7 @@ from .semantic_llm import _digest
 SCHEMA="sociolab.observation-journal-bridge.v1"
 POPULATION="registered-study-cohort"
 LAYER="measured-directed-relation"
-MAX_ACTORS=20
+MAX_ACTORS=100
 MAX_WAVES=8
 MAX_CHECKPOINTS=65
 MAX_DERIVED_RECORDS=12000
@@ -89,7 +89,7 @@ def _desired(state):
         if relation is not None and relation["on_time"] and relation_coverage["known"]:
             raw=relation["data"]
             network.append(_fact(raw["source_system"],wid+":relation-block",blocks.KIND,at,
-                {"layer":LAYER,"actors":actors,"rows":blocks.pack_rows(raw["measurements"])},
+                {"layer":LAYER,"actors":actors,"rows":raw["measurements"]},
                 relation["hash"]))
         if behavior_packet is not None and behavior_packet["on_time"]:
             raw=behavior_packet["data"]
@@ -153,7 +153,7 @@ def _empty(protocol,protocol_hash,stream):
 
 def _limits(protocol):
     if len(protocol["actors"])>MAX_ACTORS or len(protocol["waves"])>MAX_WAVES:
-        raise ValueError("journal bridge prototype supports at most 20 actors and eight waves")
+        raise ValueError(f"journal bridge supports at most {MAX_ACTORS} actors and {MAX_WAVES} waves")
     if any(op._time(b["observed_at"])-op._time(a["observed_at"])<2
             for a,b in zip(protocol["waves"],protocol["waves"][1:])):
         raise ValueError("journal bridge point probes require wave gaps of at least two microseconds")
@@ -194,7 +194,7 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         if len(relations)>1:
             raise RuntimeError("one relation block per observation point required")
         block=relations[0]["payload"] if relations else None
-        known,positives=blocks.counts(block) if block is not None else (0,0)
+        known,positives=blocks.counts(block["rows"]) if block is not None else (0,0)
         zeros=known-positives
         complete=bool(available and rc["status"]=="ON_TIME" and
             rc["present_actors"]==len(actors) and rc["unknown"]==0 and
@@ -211,17 +211,10 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         # private structures are never emitted in the returned report.
         if available:
             rel=state["active"].get((wave["wave_id"],"relation"))
-            matrix=rel["data"]["measurements"] if rel is not None and rel["on_time"] else None
-            expected_edges={(actors[i],actors[j]) for i,row in enumerate(matrix)
-                for j,x in enumerate(row) if x==1} if matrix is not None else set()
-            if block is not None:
-                if matrix is None or block["actors"]!=actors:
-                    raise RuntimeError("relation block roster or source packet differs")
-                for packed,row in zip(block["rows"],matrix):
-                    expected_known=sum(1<<j for j,x in enumerate(row) if x is not None)
-                    if (blocks.known_mask(packed)!=expected_known or
-                            packed["positive"]!=[j for j,x in enumerate(row) if x==1]):
-                        raise RuntimeError("relation block differs from source packet")
+            rows=rel["data"]["measurements"] if rel is not None and rel["on_time"] else None
+            expected_edges=set(blocks.positive_edges(actors,rows)) if rows is not None else set()
+            if block is not None and (block["actors"]!=actors or block["rows"]!=rows):
+                raise RuntimeError("relation block differs from source packet")
             packet=state["active"].get((wave["wave_id"],"behavior"))
             expected_behavior={a:x for a,x in zip(actors,packet["data"]["measurements"])
                 if x is not None} if packet is not None and packet["on_time"] else {}
