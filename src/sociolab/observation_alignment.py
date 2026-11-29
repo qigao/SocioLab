@@ -365,7 +365,7 @@ class CrossStoreAlignmentConsumer:
                 protocol,points,positions=_bind(dataset,plan,current["frozen"],binding)
             i=wanted.get(at)
             if i is not None and i not in selected:
-                selected[i]=_capture_point(current,protocol,points[i],plan["schedule"][i],cursors[i])
+                selected[i]=_capture_point(current,protocol,points[i],plan["schedule"][i]["as_of"],cursors[i])
         if state is not None:
             capture(state)
         for at,i in wanted.items():
