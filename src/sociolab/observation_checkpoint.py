@@ -19,7 +19,7 @@ from . import observation_journal_bridge as bridge
 from .tracking_store import _fsync_directory
 from ._json import unique_object
 
-SCHEMA="sociolab.observation-stream-cache.v1"
+SCHEMA="sociolab.observation-stream-cache.v2"
 
 
 def _canonical(value):
@@ -175,7 +175,7 @@ class _Recovery:
         if len(self.manifest)!=seq+1 or len(self.projection.rows)!=seq+1:
             raise RuntimeError("authenticated checkpoint sequence differs from projection")
         payload={"root":self.root,"runtime":self.runtime,"manifest":self.manifest,
-            "state":_encode_state(state),"network":self.projection.network_state,
+            "state":_encode_state(state),"network":self.projection.checkpoint_state(),
             "behavior":self.projection.behavior.to_dict(),"rows":self.projection.rows}
         _write_cache(root,{"schema":SCHEMA,"payload":payload,"mac":self._mac(payload)})
         self.saved=seq
