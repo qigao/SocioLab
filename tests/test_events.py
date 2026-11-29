@@ -190,6 +190,14 @@ class EventDatasetTest(unittest.TestCase):
         self.assertEqual(dataset.identity_map_at(), {"alice-alias": "bob"})
         dataset.identity_map_at()["alice-alias"] = "changed"
         self.assertEqual(dataset.identity_map_at(), {"alice-alias": "bob"})
+        # A new root adds an entity without changing already admitted
+        # references; a second declaration of the same entity still fails.
+        expanded=ingest_records(dataset,[entity_record("carol")],received_at=LATER)
+        self.assertEqual(expanded.entities_at()["carol"],"person")
+        self.assertEqual(expanded.identity_map_at(),dataset.identity_map_at())
+        duplicate=raw_record("duplicate-bob","entity.observed",{"entity_id":"bob","entity_type":"person"})
+        with self.assertRaisesRegex(ValueError,"one active declaration"):
+            ingest_records(expanded,[duplicate],received_at=LATER)
 
     def test_identity_chains_resolve_and_cycles_unknowns_and_type_merges_fail(self):
         base = populated_dataset()
