@@ -33,7 +33,7 @@ from . import snapshots, network_tracking, events
 from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.observation-scaling-benchmark.v1"
+SCHEMA="sociolab.observation-scaling-benchmark.v2"
 # Fully observed and sparse partial-coverage workloads are distinct.
 CASES={
     "baseline":(4,4,"sparse",0,0),
@@ -163,6 +163,7 @@ TARGETS=(
     ("timeline",store,"_report"),
     ("community_structure",timeline,"_structure_summary"),
     ("adjacent_community",timeline,"_community_changes"),
+    ("joint_degree_behavior",timeline,"_joint_degree_behavior_changes"),
     ("community_detection",timeline,"community_report"),
     ("community_lineage",timeline,"compare_communities"),
     ("component_structure",timeline,"_component_structure"),
@@ -356,6 +357,8 @@ def benchmark_case(case):
                 "final_edge_counts":[w["edge_count"] for w in final["waves"]],
                 "final_known_dyad_counts":[w["known_dyad_count"] for w in final["waves"]],
                 "final_known_behavior_counts":[w["known_behavior_count"] for w in final["waves"]]},
+            "live_joint_degree_behavior":[pair["joint_degree_behavior"]
+                for pair in analyzed["timeline"]["adjacent_changes"]],
             "work":{"live":rows[-1]["work"],"clean_restart":clean[0]["work"],
                 "tail_restart":recovered[0]["work"],"recovery":recovery},
             "storage":{"receipt_files":len(list(path.glob("[0-9]*.json"))),
