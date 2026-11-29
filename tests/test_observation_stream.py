@@ -13,6 +13,10 @@ from sociolab import observation_journal_bridge as bridge
 from sociolab import observation_store as store
 from sociolab import observation_stream as online
 from sociolab import observation_timeline as timeline
+from sociolab import snapshots
+from sociolab.events import EventDataset, ingest_records
+from sociolab.observation_protocol import _time
+from sociolab.tracking_store import _locked_store
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
 from test_observation_protocol import fixture, ACTORS
@@ -148,3 +152,92 @@ class ObservationStreamTests(unittest.TestCase):
         rows=[json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual(len(rows),3)
         self.assert_oracle(rows)
+
+    def test_point_materializer_reads_only_one_bucket_and_indexes_each_accepted_record_once(self):
+        requests=[r for i in range(4) for r in self.wave(i)]
+        requests.append(request("clock-only","advance",when(29,1)))
+        with patch.object(snapshots,"_materialize_indexed_point",
+                wraps=snapshots._materialize_indexed_point) as local, \
+                patch.object(bridge,"_batch",side_effect=AssertionError("history-based fact diff")):
+            rows=self.run_stream(*requests)
+        self.assertEqual(local.call_count,4)
+        for call in local.call_args_list:
+            dataset,view,cutoff,selected,entities,prefix=call.args
+            self.assertEqual(len(selected),17)
+            self.assertEqual(set(entities),set(ACTORS))
+            self.assertTrue(all(r["occurred_at"]==view["at"] for r in selected))
+            self.assertEqual(cutoff,len(dataset.records))
+            self.assertEqual(len(prefix[1]),cutoff)
+            self.assertEqual(snapshots._materialize_indexed_point(*call.args).to_dict(),
+                snapshots.materialize_snapshot(dataset,view,knowledge_cutoff=cutoff).to_dict())
+        work=rows[-1]["work"]
+        self.assertEqual(work["network_records_indexed"],72)
+        self.assertEqual(work["behavior_records_indexed"],20)
+        self.assertEqual(work["dirty_point_records_selected"],68)
+        self.assertEqual(work["point_verification_lookups"],112)
+        self.assertEqual(rows[-2]["work"]["network_records_indexed"],72)
+        self.assertEqual(rows[-2]["work"]["dirty_point_records_selected"],68)
+        self.assert_oracle(rows)
+
+    def test_exact_effective_heads_and_point_buckets_after_revision_retraction_and_withdrawal(self):
+        rows=self.run_stream(*self.wave(0),*self.wave(1))
+        slots=rows[-1]["receipt"]["slots"]
+        rel=next(s for s in slots if s["wave_id"]=="w0" and s["stream"]=="relation")
+        beh=next(s for s in slots if s["wave_id"]=="w1" and s["stream"]=="behavior")
+        amended=deepcopy(self.p[0])
+        amended["source_revision"]="indexed-late"
+        withdrawn=deepcopy(self.p[5])
+        withdrawn["actor_status"][0]="WITHDRAWN"
+        withdrawn["measurements"][0]=None
+        self.run_stream(request("late","revise",when(16),amended,rel["active_packet_hash"],
+                    "synthetic-review:late"),
+            request("remove-behavior","retract",when(16,1),predecessor=beh["active_packet_hash"],
+                    review="synthetic-review:retract"),
+            request("withdraw","submit",when(21,1),withdrawn))
+        indexed=online._IncrementalProjection(timeline._TimelineCache())
+        oracle=bridge._Projection()
+        def visit(state):
+            indexed.visit(state)
+            oracle.visit(state)
+            self.assertEqual(indexed.network_state,oracle.network_state)
+            self.assertEqual(indexed.behavior.to_dict(),oracle.behavior.to_dict())
+            self.assertEqual(indexed.rows[-1],oracle.rows[-1])
+            for dataset,index in ((EventDataset.from_mapping(oracle.network_state["dataset"]),indexed.network_index),
+                    (oracle.behavior,indexed.behavior_index)):
+                expected={bridge._key(r):r for r in dataset.records}
+                self.assertEqual(list(index.heads.items()),list(expected.items()))
+                self.assertEqual(index.count,len(dataset.records))
+                active=dataset.as_known()
+                for point in index.points:
+                    self.assertEqual(index.records_at(point),tuple(r for r in active
+                        if r["kind"] in index.kinds and _time(r["occurred_at"])==point))
+                    for kind in index.kinds:
+                        self.assertEqual(index.records_at(point,kind),tuple(r for r in active
+                            if r["kind"]==kind and _time(r["occurred_at"])==point))
+        with _locked_store(self.path) as root:
+            store._load(root,visitor=visit)
+        self.assertTrue(indexed.rows[-1]["withdrawal_seen"])
+        self.assertTrue(all(not indexed.network_index.records_at(p) for p in indexed.network_index.points))
+        self.assertTrue(all(not indexed.behavior_index.records_at(p) for p in indexed.behavior_index.points))
+        self.assertTrue(any(r["operation"]=="retract" for r in indexed.network_index.heads.values()))
+
+    def test_general_journal_revision_that_moves_point_cannot_enter_owned_index(self):
+        self.run_stream(*self.wave(0))
+        indexed=online._IncrementalProjection(timeline._TimelineCache())
+        with _locked_store(self.path) as root:
+            store._load(root,visitor=indexed.visit)
+        index=indexed.network_index
+        dataset=EventDataset.from_mapping(indexed.network_state["dataset"])
+        prior=next(r for r in dataset.as_known() if r["kind"]=="relation.observed")
+        raw={**deepcopy(bridge._body(prior)),"operation":"assert",
+            "supersedes":prior["record_id"],"record_id":_digest(["moved",prior["record_id"]])}
+        raw["occurred_at"]=self.f["protocol"]["waves"][1]["observed_at"]
+        raw["source"]["revision"]="moved-point"
+        accepted=ingest_records(dataset,[raw],received_at=when(9))
+        count=index.count
+        with self.assertRaisesRegex(RuntimeError,"changed point scope"):
+            index.append(accepted.records[count:])
+        self.assertEqual(index.count,count)
+        with self.assertRaisesRegex(RuntimeError,"contiguous accepted tail"):
+            index.append(dataset.records[-1:])
+        self.assertEqual(index.count,count)
