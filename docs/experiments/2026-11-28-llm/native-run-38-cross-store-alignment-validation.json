@@ -1,0 +1,20 @@
+{
+  "source": "Successful native job log, test method sum and actual benchmark hashes; full reports retained in Actions artifact",
+  "run": 46267640103,
+  "job": 141361124229,
+  "head": "7bd10f2eb3ade3116b704b7d4dda318bc2420488",
+  "conclusion": "success",
+  "logged_test_methods": 529,
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:33b735c7a437b905f1c0e381ebd853fe2c1b1b44137b8e487d7172901c3ddce7",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:018aefb68bf78f620c03f09830f4968d2d38d3d758fe7acb80604656424cc639",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:a130b998ba1f26eef63b5b725e912b8dad9377de9cef5c9ad6e607c5c03a1145"
+  },
+  "artifacts": [
+    {
+      "id": 15312767927,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:bcdfe3a8539422d28b165dc0d63f1a74d52bd5eb43770e4c7b384277e005a8d4"
+    }
+  ]
+}

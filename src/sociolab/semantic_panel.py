@@ -191,35 +191,48 @@ def _features(frame, settings):
             "communities": communities}}
 
 
-def _materialize(dataset, store, plan, receipts):
+def _materialize(dataset, store, plan, receipts, *, cache=None):
     _verify_plan(dataset, store, plan)
     if type(receipts) is not list or len(receipts) > len(plan["schedule"]):
         raise ValueError("invalid issued wave sequence")
     settings, reg = plan["settings"], plan["registration"]
     previous = (reg["journal_cutoff"], reg["observation_cutoff"])
     waves = []
+    journal,sidecar=dataset.to_dict(),store.to_dict()
     for slot, receipt in zip(plan["schedule"], receipts):
         _exact_fields(receipt, "wave_id journal_cutoff observation_cutoff activity_links", "wave receipt")
         k, s = receipt["journal_cutoff"], receipt["observation_cutoff"]
         if receipt["wave_id"] != slot["wave_id"]:
             raise ValueError("waves must be issued in frozen order without gaps")
-        if type(k) is not int or type(s) is not int or k < previous[0] or s < previous[1]:
+        if (type(k) is not int or type(s) is not int or not previous[0]<=k<=len(journal["records"]) or
+                not previous[1]<=s<=len(sidecar["records"])):
             raise ValueError("wave receipt prefixes must be nondecreasing")
-        frame = build_multilayer_frame(dataset, store, journal_cutoff=k, observation_cutoff=s,
-            as_of=slot["as_of"], start=slot["start"], end=slot["end"],
-            population=settings["population"], roles=settings["roles"],
-            activity_links=receipt["activity_links"], affiliation_projection=settings["affiliation_projection"],
-            max_pairs=settings["max_pairs"])
-        _cohort(dataset, k, settings["actors"])
-        wave = {"wave_id": slot["wave_id"], "window": frame["window"], "as_of": slot["as_of"],
-            "journal_cutoff": k, "observation_cutoff": s, "frame_hash": frame["frame_hash"],
-            "journal_prefix_hash": frame["expression"]["journal_prefix_hash"],
-            "observation_prefix_hash": frame["expression"]["observation_prefix_hash"],
-            "activity_link_plan_hash": frame["activity_link_plan_hash"],
-            "activity_context_links": frame["activity_context_links"],
-            "withheld_activity_links": frame["withheld_activity_links"],
-            "features": _features(frame, settings)}
-        wave["wave_hash"] = _digest(wave)
+        def compute_wave():
+            frame = build_multilayer_frame(dataset, store, journal_cutoff=k, observation_cutoff=s,
+                as_of=slot["as_of"], start=slot["start"], end=slot["end"],
+                population=settings["population"], roles=settings["roles"],
+                activity_links=receipt["activity_links"], affiliation_projection=settings["affiliation_projection"],
+                max_pairs=settings["max_pairs"])
+            _cohort(dataset, k, settings["actors"])
+            wave = {"wave_id": slot["wave_id"], "window": frame["window"], "as_of": slot["as_of"],
+                "journal_cutoff": k, "observation_cutoff": s, "frame_hash": frame["frame_hash"],
+                "journal_prefix_hash": frame["expression"]["journal_prefix_hash"],
+                "observation_prefix_hash": frame["expression"]["observation_prefix_hash"],
+                "activity_link_plan_hash": frame["activity_link_plan_hash"],
+                "activity_context_links": frame["activity_context_links"],
+                "withheld_activity_links": frame["withheld_activity_links"],
+                "features": _features(frame, settings)}
+            wave["wave_hash"] = _digest(wave)
+            return wave
+        if cache is None:
+            wave=compute_wave()
+        else:
+            # Hash the actual supplied prefixes, not caller-supplied wave hashes.
+            signature=(plan["plan_hash"],receipt,
+                _digest({**journal,"records":journal["records"][:k]}),
+                _digest({**{a:v for a,v in sidecar.items() if a!="store_hash"},
+                    "records":sidecar["records"][:s]}))
+            wave=cache.remember(("semantic_panel_wave",slot["wave_id"]),signature,compute_wave)
         waves.append(wave)
         previous = (k, s)
     result = {"schema": PANEL_SCHEMA, "profile": "SYNTHETIC_RESEARCH_ONLY",
@@ -235,13 +248,13 @@ def start_semantic_panel(dataset, store, plan):
     return _materialize(dataset, store, plan, [])
 
 
-def verify_semantic_panel(dataset, store, plan, panel):
+def verify_semantic_panel(dataset, store, plan, panel, *, _cache=None):
     """Rebuild saved waves at their original cutoffs, even on extended journals."""
     if type(panel) is not dict or panel.get("schema") != PANEL_SCHEMA:
         raise ValueError("unsupported semantic panel")
     if panel.get("panel_hash") != _digest({k: v for k, v in panel.items() if k != "panel_hash"}):
         raise ValueError("semantic panel digest mismatch")
-    rebuilt = _materialize(dataset, store, plan, panel["receipts"])
+    rebuilt = _materialize(dataset, store, plan, panel["receipts"],cache=_cache)
     if rebuilt != panel:
         raise ValueError("semantic panel does not replay exactly")
     return rebuilt
@@ -292,7 +305,7 @@ def _paired_direction_table(left,right,left_values,right_values):
         "direction_counts":counts}
 
 
-def _aligned_source_layer_series(dataset,plan,saved,*,state_directions):
+def _aligned_source_layer_series(dataset,plan,saved,*,state_directions,cache=None):
     """Compute the public aggregate report and private fixed-cohort series once."""
     if (type(state_directions) is not dict or set(state_directions)!={"cooperation","trust"} or
             any(type(v) is not bool for v in state_directions.values())):
@@ -314,83 +327,94 @@ def _aligned_source_layer_series(dataset,plan,saved,*,state_directions):
     waves,periods,series=[],[],[]
     prior=None
     for wave in saved["waves"]:
-        start,end=wave["window"]["start"],wave["window"]["end"]
-        duration=parse_time(end,dataset.clock)-parse_time(start,dataset.clock)
-        k=wave["journal_cutoff"]
-        values,source={},{}
-        full_window=False
-        for layer in network_layers:
-            state=layer in state_directions
-            view={"schema":"sociolab.view.v1","population":population,"layer":layer,
-                "mode":"state" if state else "events",
-                "directed":state_directions[layer] if state else True}
-            if state:
-                view["at"]=start
-            else:
-                view.update(start=start,end=end,actions=["utterance","reply"] if
-                    layer=="communication" else ["conflict"])
-            snapshot=materialize_snapshot(dataset,view,k).to_dict()
-            roster=snapshot["persons"]==actors
-            full=roster and (state or all(snapshot["population"]["exposure"][a]==duration for a in actors))
-            if layer=="communication":
-                full_window=full
-            status=("COHORT_OR_EXPOSURE_MISMATCH" if not full else
-                "INCOMPLETE_DECLARED_COVERAGE" if not snapshot["coverage"]["complete"] else
-                "COMPLETE_DECLARED_VIEW")
-            counts={a:0 for a in actors}
-            if status=="COMPLETE_DECLARED_VIEW":
-                for edge in snapshot["edges"]:
-                    counts[edge["source"]]+=1 if state else edge["strength"]
-                    if state and not state_directions[layer]:
-                        counts[edge["target"]]+=1
-                values[layer]=[counts[a] for a in actors]
-            else:
-                values[layer]=[None]*len(actors)
-            source[layer]={"status":status,"snapshot_hash":snapshot["content_hash"],
-                "policy_hash":snapshot["policy_hash"],"native_eligible_count":len(snapshot["persons"]),
-                "declared_coverage_complete":snapshot["coverage"]["complete"]}
-        features=wave["features"]
-        rows=features["rows"]
-        attendance=features["attendance"]
-        attendance_ready=(full_window and attendance["native_persons"]==actors and
-            attendance["coverage"]["complete"])
-        values["attendance"]=[row["attendance"]["complete_view_incidence_count"]
-            if attendance_ready else None for row in rows]
-        source["attendance"]={"status":"COMPLETE_DECLARED_VIEW" if attendance_ready else
-            "COHORT_EXPOSURE_OR_COVERAGE_UNAVAILABLE","frame_hash":wave["frame_hash"],
-            "native_eligible_count":len(attendance["native_persons"]),
-            "declared_coverage_complete":attendance["coverage"]["complete"]}
-        for action in settings["actions"]:
-            for target,field,key in (("person","person_person","out_expression_count"),
-                    ("topic","person_topic","selected_expression_count")):
-                name="expression_"+target+":"+action
-                values[name]=[row["expression_actions"][action][field][key]
-                    if full_window else None for row in rows]
-                source[name]={"status":"SELECTED_CANDIDATES_ONLY" if full_window else
-                    "COHORT_OR_EXPOSURE_MISMATCH","frame_hash":wave["frame_hash"],
-                    "population_measurement_complete":False}
-        waves.append({"wave_id":wave["wave_id"],"window":deepcopy(wave["window"]),
-            "as_of":wave["as_of"],"wave_hash":wave["wave_hash"],"journal_cutoff":k,
-            "observation_cutoff":wave["observation_cutoff"],
-            "measurements":{name:{**source[name],"unit":unit,
-                "known_actors":sum(x is not None for x in values[name]),
-                "selected_total":sum(x for x in values[name] if x is not None)
-                    if any(x is not None for x in values[name]) else None}
-                for name,unit in measures.items()}})
+        def compute_source_wave():
+            start,end=wave["window"]["start"],wave["window"]["end"]
+            duration=parse_time(end,dataset.clock)-parse_time(start,dataset.clock)
+            k=wave["journal_cutoff"]
+            values,source={},{}
+            full_window=False
+            for layer in network_layers:
+                state=layer in state_directions
+                view={"schema":"sociolab.view.v1","population":population,"layer":layer,
+                    "mode":"state" if state else "events",
+                    "directed":state_directions[layer] if state else True}
+                if state:
+                    view["at"]=start
+                else:
+                    view.update(start=start,end=end,actions=["utterance","reply"] if
+                        layer=="communication" else ["conflict"])
+                snapshot=materialize_snapshot(dataset,view,k).to_dict()
+                roster=snapshot["persons"]==actors
+                full=roster and (state or all(snapshot["population"]["exposure"][a]==duration for a in actors))
+                if layer=="communication":
+                    full_window=full
+                status=("COHORT_OR_EXPOSURE_MISMATCH" if not full else
+                    "INCOMPLETE_DECLARED_COVERAGE" if not snapshot["coverage"]["complete"] else
+                    "COMPLETE_DECLARED_VIEW")
+                counts={a:0 for a in actors}
+                if status=="COMPLETE_DECLARED_VIEW":
+                    for edge in snapshot["edges"]:
+                        counts[edge["source"]]+=1 if state else edge["strength"]
+                        if state and not state_directions[layer]:
+                            counts[edge["target"]]+=1
+                    values[layer]=[counts[a] for a in actors]
+                else:
+                    values[layer]=[None]*len(actors)
+                source[layer]={"status":status,"snapshot_hash":snapshot["content_hash"],
+                    "policy_hash":snapshot["policy_hash"],"native_eligible_count":len(snapshot["persons"]),
+                    "declared_coverage_complete":snapshot["coverage"]["complete"]}
+            features=wave["features"]
+            rows=features["rows"]
+            attendance=features["attendance"]
+            attendance_ready=(full_window and attendance["native_persons"]==actors and
+                attendance["coverage"]["complete"])
+            values["attendance"]=[row["attendance"]["complete_view_incidence_count"]
+                if attendance_ready else None for row in rows]
+            source["attendance"]={"status":"COMPLETE_DECLARED_VIEW" if attendance_ready else
+                "COHORT_EXPOSURE_OR_COVERAGE_UNAVAILABLE","frame_hash":wave["frame_hash"],
+                "native_eligible_count":len(attendance["native_persons"]),
+                "declared_coverage_complete":attendance["coverage"]["complete"]}
+            for action in settings["actions"]:
+                for target,field,key in (("person","person_person","out_expression_count"),
+                        ("topic","person_topic","selected_expression_count")):
+                    name="expression_"+target+":"+action
+                    values[name]=[row["expression_actions"][action][field][key]
+                        if full_window else None for row in rows]
+                    source[name]={"status":"SELECTED_CANDIDATES_ONLY" if full_window else
+                        "COHORT_OR_EXPOSURE_MISMATCH","frame_hash":wave["frame_hash"],
+                        "population_measurement_complete":False}
+            summary={"wave_id":wave["wave_id"],"window":deepcopy(wave["window"]),
+                "as_of":wave["as_of"],"wave_hash":wave["wave_hash"],"journal_cutoff":k,
+                "observation_cutoff":wave["observation_cutoff"],
+                "measurements":{name:{**source[name],"unit":unit,
+                    "known_actors":sum(x is not None for x in values[name]),
+                    "selected_total":sum(x for x in values[name] if x is not None)
+                        if any(x is not None for x in values[name]) else None}
+                    for name,unit in measures.items()}}
+            return summary,values
+        signature=(plan["plan_hash"],wave["wave_hash"],state_directions)
+        summary,values=compute_source_wave() if cache is None else cache.remember(
+            ("aligned_source_wave",wave["wave_id"]),signature,compute_source_wave)
+        waves.append(summary)
+        start=wave["window"]["start"]
         if prior is not None:
             previous_wave,old=prior
-            changes={name:_change_directions(old[name],values[name]) for name in measures}
-            tables=[]
-            names=list(measures)
-            # Compare each source-network measurement with other distinct
-            # layers; do not combine their strengths or units into one score.
-            for i,left in enumerate(network_layers):
-                for right in names[i+1:]:
-                    tables.append(_paired_direction_table(left,right,changes[left],changes[right]))
-            periods.append({"from_wave_id":previous_wave["wave_id"],
-                "to_wave_id":wave["wave_id"],
-                "contiguous_windows":previous_wave["window"]["end"]==start,
-                "tables":tables})
+            def compute_period():
+                changes={name:_change_directions(old[name],values[name]) for name in measures}
+                tables=[]
+                names=list(measures)
+                # Compare each source-network measurement with other distinct
+                # layers; do not combine their strengths or units into one score.
+                for i,left in enumerate(network_layers):
+                    for right in names[i+1:]:
+                        tables.append(_paired_direction_table(left,right,changes[left],changes[right]))
+                return {"from_wave_id":previous_wave["wave_id"],
+                    "to_wave_id":wave["wave_id"],
+                    "contiguous_windows":previous_wave["window"]["end"]==start,
+                    "tables":tables}
+            signature=(plan["plan_hash"],previous_wave["wave_hash"],wave["wave_hash"],state_directions)
+            periods.append(compute_period() if cache is None else cache.remember(
+                ("aligned_source_period",previous_wave["wave_id"],wave["wave_id"]),signature,compute_period))
         series.append(values)
         prior=(wave,values)
     result={"schema":"sociolab.aligned-source-layer-analysis.v1","profile":"SYNTHETIC_RESEARCH_ONLY",
