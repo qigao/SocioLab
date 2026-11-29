@@ -8,6 +8,8 @@ mechanics, not generalization to a social process.
 from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 from pathlib import Path
+from random import Random
+from statistics import mean, stdev
 from tempfile import TemporaryDirectory
 import json
 import unittest
@@ -20,6 +22,7 @@ from sociolab.semantic_panel import freeze_semantic_panel, start_semantic_panel,
 from sociolab.semantic_forecast import (freeze_semantic_forecast_plan, issue_semantic_forecast,
     evaluate_semantic_forecasts, score_semantic_forecast)
 from sociolab import observation_protocol as op, observation_store as receipts
+from sociolab.forecast_replication import freeze_forecast_replication, evaluate_forecast_replication
 from sociolab.observation_alignment import BINDING
 from sociolab.observation_changes import CURSOR
 from test_observation_protocol import protocol as observation_protocol, ACTORS as OBS_ACTORS, relation_rows
@@ -62,7 +65,7 @@ def empty(dataset_id):
         "records":[]})
 
 
-def initial_feature_journal():
+def initial_feature_journal(dataset_id="control-features"):
     batch = [raw("person-"+a,"entity.observed",{"entity_id":a,"entity_type":"person"},0)
         for a in ACTORS]
     batch += [interval(raw("member-"+a,"membership.observed",
@@ -71,7 +74,7 @@ def initial_feature_journal():
         {"population":"control-team","layer":"participation","actors":list(ACTORS),"status":"complete"},0),0,28))
     batch.append(interval(raw("cooperation-coverage","coverage.observed",
         {"population":"control-team","layer":"cooperation","actors":list(ACTORS),"status":"complete"},0),0,28))
-    return ingest_records(empty("control-features"),batch,received_at=utc(0))
+    return ingest_records(empty(dataset_id),batch,received_at=utc(0))
 
 
 def feature_wave(dataset, store, plan, panel, i):
@@ -411,3 +414,115 @@ class ForecastControlTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
                 plans[2],manifests[2],r5_path=path)
+
+
+    def test_frozen_replicate_noisy_and_shifted_outcomes_with_complete_coverage(self):
+        # Distinct synthetic outcome paths, conditional on the same designed
+        # feature patterns; no assertion of independent empirical cohorts.
+        schedule=SCHEDULE[:5]
+        declared=[]
+        for condition,seeds in (("stationary_noise",(17,29)),("heldout_shift",(41,53))):
+            for seed in seeds:
+                rid=f"{condition}-{seed}"
+                dataset=initial_feature_journal(rid+"-features")
+                store=SemanticObservationStore.empty(dataset)
+                panel_plan=freeze_semantic_panel(dataset,store,registered_at=utc(0),
+                    schedule=schedule,settings=SETTINGS)
+                outcomes=ingest_records(empty(rid+"-outcomes"),
+                    [raw("outcome-person-"+a,"entity.observed",{"entity_id":a,"entity_type":"person"},0)
+                        for a in ACTORS],received_at=utc(0))
+                plan=freeze_semantic_forecast_plan(dataset,store,panel_plan,outcomes,
+                    outcome_source=SOURCE,action="support",initial_history_waves=3,
+                    source_feature=SOURCE_FEATURE,
+                    candidate_algorithms=["ridge","lasso","elastic_net","gradient_boosting","random_forest"])
+                declared.append({"replicate_id":rid,"condition":condition,"seed":seed,
+                    "dataset":dataset,"store":store,"panel_plan":panel_plan,"outcomes":outcomes,"plan":plan})
+        study=freeze_forecast_replication(declared)
+        self.assertEqual(study["conditions"],{"heldout_shift":2,"stationary_noise":2})
+        self.assertFalse(study["independence_attested"])
+        with self.assertRaisesRegex(ValueError,"distinct replicate"):
+            freeze_forecast_replication(declared[:2]+[{**declared[2],"seed":17},declared[3]])
+        with self.assertRaisesRegex(ValueError,"distinct feature and outcome"):
+            freeze_forecast_replication(declared[:2]+[
+                {**declared[0],"replicate_id":"reused","seed":101}])
+        actual=[]
+        partial_study=None
+        for entry in declared:
+            rng=Random(entry["seed"])
+            dataset,store,panel_plan,outcomes,plan=(entry[k] for k in
+                ("dataset","store","panel_plan","outcomes","plan"))
+            panel=start_semantic_panel(dataset,store,panel_plan)
+            manifest=[]
+            values=[rng.randint(2,8) for a in ACTORS]
+            for i,slot in enumerate(schedule):
+                if i:
+                    shift=entry["condition"]=="heldout_shift" and i>=3
+                    values=[v+1+(8 if shift else 0)+(-2 if shift else 2)*int(a in SUPPORT[i-1])
+                        +expected_features(i-1,a)[1]+int(a in COOPERATE[i-1])+rng.randint(-1,1)
+                        for a,v in zip(ACTORS,values)]
+                self.assertTrue(all(SOURCE["minimum"]<=v<=SOURCE["maximum"] for v in values))
+                outcomes=ingest_records(outcomes,outcome_batch(i,values),received_at=slot["as_of"])
+                if manifest and manifest[-1]["target_cutoff"] is None:
+                    manifest[-1]["target_cutoff"]=len(outcomes.records)
+                if i==len(schedule)-1:
+                    break
+                previous=panel
+                dataset,store,panel=feature_wave(dataset,store,panel_plan,panel,i)
+                if i>=2:
+                    forecast=issue_semantic_forecast(dataset,store,panel_plan,panel,outcomes,plan,
+                        fold_id=schedule[i+1]["wave_id"])
+                    manifest.append({"panel":panel,"forecast":forecast,"target_cutoff":None})
+                if i==3 and entry is declared[-1]:
+                    # Legitimate late partial coverage at the second origin,
+                    # without rewriting the first issued feature wave prefix.
+                    change=interval(raw("cooperation-partial","coverage.observed",
+                        {"population":"control-team","layer":"cooperation",
+                            "actors":list(ACTORS),"status":"partial"},0),0,28)
+                    change.update(fact_id="cooperation-coverage",supersedes="cooperation-coverage")
+                    changed=ingest_records(dataset,[change],received_at=slot["as_of"])
+                    alternative=append_semantic_wave(changed,store,panel_plan,previous,
+                        wave_id=slot["wave_id"],activity_links=None)
+                    other=issue_semantic_forecast(changed,store,panel_plan,alternative,outcomes,plan,
+                        fold_id=schedule[i+1]["wave_id"])
+                    partial_study=(changed,alternative,other)
+            actual.append({**entry,"dataset":dataset,"store":store,"outcomes":outcomes,
+                "folds":manifest,"r5_path":None})
+        with patch("numpy.linalg.lstsq",side_effect=AssertionError("evaluation must not fit")):
+            report=evaluate_forecast_replication(study,actual)
+            self.assertEqual(report["replicate_count"],4)
+            self.assertFalse(report["confidence_intervals_computed"])
+            self.assertFalse(report["empirical_accuracy_established"])
+            self.assertFalse(report["model_selected"])
+            name="language_network_source_ols"
+            candidate=name.removesuffix("_ols")+"_ridge"
+            comparison=candidate+"_minus_"+name
+            for condition in study["conditions"]:
+                rows=[r["evaluation"] for r in report["replicates"] if r["condition"]==condition]
+                self.assertTrue(all(r["actor_forecast_count"]==8 for r in rows))
+                differences=[r["clipped_pooled_mae_differences"][comparison] for r in rows]
+                self.assertTrue(all(v is not None for v in differences))
+                summary=report["conditions"][condition]["paired_mae_differences"][comparison]
+                self.assertEqual(summary["n_planned"],2)
+                self.assertEqual(summary["difference"]["mean"],mean(differences))
+                self.assertEqual(summary["difference"]["sample_sd"],stdev(differences))
+                self.assertEqual(sum(summary["direction_counts"].values()),2)
+                self.assertEqual(len(report["conditions"][condition]["models"][candidate]["origins"]),2)
+            with self.assertRaisesRegex(ValueError,"replication plan does not replay"):
+                evaluate_forecast_replication(study,actual[::-1])
+            with self.assertRaisesRegex(ValueError,"replication plan does not replay"):
+                evaluate_forecast_replication(study,actual[:2])
+            # Do not report a favorable average from just the complete
+            # member of a condition after a genuine missing feature.
+            changed,alternative,other=partial_study
+            final=actual[-1]
+            modified={**final,"dataset":changed,"folds":[final["folds"][0],
+                {**final["folds"][1],"panel":alternative,"forecast":other}]}
+            incomplete=evaluate_forecast_replication(study,actual[:-1]+[modified])
+            summary=incomplete["conditions"]["heldout_shift"]["models"][candidate]
+            self.assertEqual(summary["n_available"],1)
+            self.assertIsNone(summary["metrics"])
+            self.assertEqual(summary["origins"][0]["n_available"],2)
+            self.assertEqual(summary["origins"][1]["n_available"],1)
+            self.assertIsNone(incomplete["conditions"]["heldout_shift"]["paired_mae_differences"][comparison]["difference"])
+            self.assertEqual(incomplete["conditions"]["stationary_noise"],report["conditions"]["stationary_noise"])
+        print("SEMANTIC_REPLICATION_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
