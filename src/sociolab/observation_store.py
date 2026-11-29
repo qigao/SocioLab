@@ -167,7 +167,7 @@ def _paths(root):
     return paths
 
 
-def _load(root,*,sequence=None):
+def _load(root,*,sequence=None,visitor=None):
     if sequence is not None and (type(sequence) is not int or sequence<0):
         raise ValueError("checkpoint sequence must be a nonnegative integer")
     state=None
@@ -185,6 +185,8 @@ def _load(root,*,sequence=None):
         state=_initial(saved["frozen"]) if i==0 else _next(state,saved["request"])
         if state["head"]!=saved:
             raise ValueError("observation checkpoint differs from exact receipt replay")
+        if visitor is not None:
+            visitor(state)
         if i==sequence:
             selected=saved
     if sequence is not None and selected is None:
