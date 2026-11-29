@@ -17,7 +17,7 @@ from .semantic_llm import _digest
 SCHEMA="sociolab.observation-journal-bridge.v1"
 POPULATION="registered-study-cohort"
 LAYER="measured-directed-relation"
-MAX_ACTORS=100
+MAX_ACTORS=1000
 MAX_WAVES=8
 MAX_CHECKPOINTS=65
 MAX_DERIVED_RECORDS=12000

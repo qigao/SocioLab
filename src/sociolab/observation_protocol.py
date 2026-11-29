@@ -23,7 +23,6 @@ UTC={"kind":"utc"}
 STREAMS=("relation","behavior")
 STATES=("PRESENT","ABSENT","UNKNOWN","WITHDRAWN")
 MAX_JSON_BYTES=64*1024*1024
-MAX_ACTORS=200
 MAX_WAVES=20
 
 
@@ -77,8 +76,8 @@ def _protocol(value):
     if retention<=registered:
         raise ValueError("retention deadline must follow registration")
     actors=value["actors"]
-    if type(actors) is not list or not 2<=len(actors)<=MAX_ACTORS:
-        raise ValueError("fixed cohort requires 2 to 200 pseudonymous actors")
+    if type(actors) is not list or not 2<=len(actors)<=blocks.MAX_ACTORS:
+        raise ValueError(f"fixed cohort requires 2 to {blocks.MAX_ACTORS} pseudonymous actors")
     if any(type(a) is not str or not re.fullmatch(r"p-[a-f0-9]{16}",a) for a in actors):
         raise ValueError("study requires opaque study-local actor tokens")
     if actors!=sorted(set(actors)):

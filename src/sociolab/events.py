@@ -239,16 +239,20 @@ def _fact_key(record: dict[str, object]) -> tuple[str, str]:
     return record["source"]["system"], record["fact_id"]
 
 
+def _declare_entity(entities: dict[str, str], payload: dict) -> None:
+    entity_id = payload["entity_id"]
+    if entity_id in entities:
+        raise ValueError("an entity ID requires one active declaration")
+    entities[entity_id] = payload["entity_type"]
+
+
 def _entity_state(active: tuple[dict[str, object], ...]) -> tuple[dict[str, str], dict[str, str]]:
     entities: dict[str, str] = {}
     direct: dict[str, str] = {}
     for record in active:
         payload = record["payload"]
         if record["kind"] == "entity.observed":
-            entity_id = payload["entity_id"]
-            if entity_id in entities:
-                raise ValueError("an entity ID requires one active declaration")
-            entities[entity_id] = payload["entity_type"]
+            _declare_entity(entities, payload)
         elif record["kind"] == "identity.mapped":
             alias = payload["alias"]
             if alias in direct:
@@ -368,7 +372,12 @@ def _accept_receipt(record, clock, expected_seq, previous_receipt, records_by_id
         _validate_historical_links(record, records_by_id)
     records_by_id[record_id] = record
     latest[key] = record
-    if record["kind"] in {"entity.observed", "identity.mapped"}:
+    if record["kind"] == "entity.observed" and predecessor_id is None:
+        # Adding a previously undeclared entity cannot invalidate any admitted
+        # reference or resolve an existing identity differently. Revisions and
+        # identity changes still recheck all affected active references.
+        _declare_entity(entities, record["payload"])
+    elif record["kind"] in {"entity.observed", "identity.mapped"}:
         active = tuple(item for item in latest.values() if item["operation"] == "assert")
         entities, identities = _entity_state(active)
         for item in active:

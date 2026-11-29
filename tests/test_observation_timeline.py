@@ -142,11 +142,18 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(a["isolate_count"],4)
         self.assertEqual(a["maximum_unweighted_betweenness"],0)
         self.assertIsNone(a["modularity"])
-        with patch.object(ot,"MAX_STRUCTURE_EDGES",2):
+        with patch.object(ot.tracking,"MAX_ANALYSIS_EDGES",2):
             r=ot.observation_timeline(f,p,as_of=at(29))
         self.assertEqual(r["waves"][0]["network_structure"]["status"],"OK")
         self.assertEqual(r["waves"][1]["network_structure"]["reason"],"structure_edge_budget_exceeded")
         self.assertEqual(r["waves"][1]["network_structure"]["directed_edge_count"],4)
+        with patch.object(ot.tracking,"MAX_ANALYSIS_NODES",3), \
+                patch("sociolab.observation_timeline.community_report",
+                    side_effect=AssertionError("node budget must precede graph analysis")):
+            r=ot.observation_timeline(f,p,as_of=at(29))
+        self.assertTrue(all(w["network_structure"]["reason"]=="structure_node_budget_exceeded"
+            for w in r["waves"]))
+        self.assertEqual(r["adjacent_changes"][0]["relation"]["known_overlap"],12)
 
     def test_roster_conflict_withdrawal_and_external_scope(self):
         f,p=fixture()

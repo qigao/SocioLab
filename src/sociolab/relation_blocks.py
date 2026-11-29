@@ -4,7 +4,7 @@ Known target runs are half-open actor-index ranges; positive targets are
 sparse sorted indices inside those runs. Every other dyad is unknown.
 """
 KIND="relation.block.observed"
-MAX_ACTORS=200
+MAX_ACTORS=1000
 
 
 def known_runs(mask):
