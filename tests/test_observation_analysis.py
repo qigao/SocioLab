@@ -1,11 +1,13 @@
 """Real committed-cursor analysis scheduling, not a timing-based smoke test."""
 from contextlib import redirect_stdout
 from copy import deepcopy
+from concurrent.futures.process import BrokenProcessPool
 import io
 import json
 import os
 from pathlib import Path
 from queue import Queue
+import signal
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
@@ -63,16 +65,23 @@ class ObservationAnalysisTests(unittest.TestCase):
     def test_slow_analysis_never_blocks_next_receipt_and_only_latest_cursor_publishes(self):
         entered,release=Event(),Event()
         seen=[]
-        actual=analysis._analyze
-        def delayed(job,**kwargs):
+        compute_pids=set()
+        actual=analysis._execute
+        def delayed(executor,job):
             seq=job[0]["sequence"]
             seen.append(seq)
             if seq==3:
+                # Submit the real compute job before holding its publication.
+                future=executor.submit(analysis._compute,job)
                 entered.set()
                 if not release.wait(15):
                     raise AssertionError("test did not release held analysis")
-            return actual(job,**kwargs)
-        with patch.object(analysis,"_analyze",side_effect=delayed):
+                pid,result=future.result()
+            else:
+                pid,result=actual(executor,job)
+            compute_pids.add(pid)
+            return pid,result
+        with patch.object(analysis,"_execute",side_effect=delayed):
             worker,inp,out,writer,errors=self.start()
             try:
                 rows=[self.send(inp,out,req) for req in self.wave(0)]
@@ -105,12 +114,17 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertEqual(result["result_hash"],_digest({k:v for k,v in result.items() if k!="result_hash"}))
             self.assertFalse({4,5}&set(seen))
             self.assertEqual(seen.count(6),1)
+            self.assertEqual(len(compute_pids),1)
+            self.assertNotIn(os.getpid(),compute_pids)
+            self.assertEqual(worker._compute_pid,next(iter(compute_pids)))
             result["timeline"]["waves"].clear()
             self.assertEqual(len(worker.wait_for(latest,timeout=0)["timeline"]["waves"]),2)
             inp.lines.put("")
             writer.join(15)
             self.assertFalse(writer.is_alive())
             self.assertTrue(errors.empty())
+            from multiprocessing import active_children
+            self.assertNotIn(worker._compute_pid,{child.pid for child in active_children()})
         expected=worker.wait_for(latest,timeout=0)
         self.assertEqual(analysis.analyze_observation_store(self.path),expected)
         output=io.StringIO()
@@ -122,14 +136,14 @@ class ObservationAnalysisTests(unittest.TestCase):
 
     def test_withdrawal_supersedes_running_analysis_and_withholds_current_result(self):
         entered,release=Event(),Event()
-        actual=analysis._analyze
-        def delayed(job,**kwargs):
+        actual=analysis._execute
+        def delayed(executor,job):
             if job[0]["sequence"]==3:
                 entered.set()
                 if not release.wait(15):
                     raise AssertionError("test did not release held analysis")
-            return actual(job,**kwargs)
-        with patch.object(analysis,"_analyze",side_effect=delayed):
+            return actual(executor,job)
+        with patch.object(analysis,"_execute",side_effect=delayed):
             worker,inp,out,writer,errors=self.start()
             try:
                 rows=[self.send(inp,out,req) for req in self.wave(0)]
@@ -154,22 +168,28 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertEqual(result["timeline"]["waves"],[])
             self.assertEqual(result["timeline"]["adjacent_changes"],[])
 
-    def test_worker_failure_propagates_without_rewriting_committed_receipt(self):
+    def test_compute_process_death_propagates_without_rewriting_committed_receipt(self):
         fail,entered=Event(),Event()
-        actual=analysis._analyze
-        def broken(job,**kwargs):
+        actual=analysis._execute
+        def broken(executor,job):
             if job[0]["sequence"]==3:
                 entered.set()
                 if not fail.wait(15):
                     raise AssertionError("test did not release held analysis")
-                raise ArithmeticError("injected graph computation failure")
-            return actual(job,**kwargs)
-        with patch.object(analysis,"_analyze",side_effect=broken):
+                # The real child has been killed while this job was selected.
+                # The next submission must fail; the owner never respawns.
+            return actual(executor,job)
+        with patch.object(analysis,"_execute",side_effect=broken):
             worker,inp,out,writer,errors=self.start()
             try:
+                initial=worker.latest_cursor()
+                worker.wait_for(initial,timeout=10)
+                pid=worker._compute_pid
+                self.assertNotEqual(pid,os.getpid())
                 rows=[self.send(inp,out,req) for req in self.wave(0)]
                 cursor=rows[-1]["change_event"]["cursor"]
                 self.assertTrue(entered.wait(10))
+                os.kill(pid,signal.SIGKILL)
             finally:
                 fail.set()
             with self.assertRaisesRegex(RuntimeError,"authoritative receipts remain committed"):
@@ -179,7 +199,7 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertFalse(writer.is_alive())
             error=errors.get(timeout=1)
             self.assertIsInstance(error,RuntimeError)
-            self.assertIsInstance(error.__cause__,ArithmeticError)
+            self.assertIsInstance(error.__cause__,BrokenProcessPool)
         saved=store.inspect_observation_store(self.path)
         self.assertEqual(saved["sequence"],3)
         self.assertEqual(saved["checkpoint_hash"],cursor["checkpoint_hash"])
