@@ -14,7 +14,7 @@ import socketserver
 import ssl
 import stat
 import sys
-from threading import BoundedSemaphore, Event, Lock
+from threading import BoundedSemaphore, Event, Lock, Timer
 
 from . import observation_store as store
 from .observation_analysis import ObservationAnalysisWorker, AnalysisSuperseded
@@ -33,6 +33,7 @@ MAX_CLIENTS=16
 MAX_WAITERS=8
 MAX_WAIT_MS=5000
 IO_TIMEOUT=10.0
+CONNECTION_LIFETIME_SECONDS=20.0
 
 
 class ObservationServiceError(ValueError):
@@ -146,7 +147,7 @@ class _Handler(socketserver.StreamRequestHandler):
             request=_read_frame(self.rfile,MAX_LINE_CHARACTERS)
         except ObservationServiceError as error:
             response=_error(error.code,str(error))
-        except (UnicodeError,ValueError):
+        except (UnicodeError,ValueError,RecursionError):
             response=_error("INVALID_REQUEST","invalid JSON request")
         except OSError:
             return
@@ -210,17 +211,38 @@ class _Server(socketserver.ThreadingMixIn):
             raise
 
     def process_request_thread(self,request,client_address):
+        timer=None
         try:
+            request.settimeout(IO_TIMEOUT)
             if self.tls_context is not None:
-                # Handshake inside the admitted handler, never in accept().
-                request.settimeout(IO_TIMEOUT)
                 try:
-                    request=self.tls_context.wrap_socket(request,server_side=True)
+                    request=self.tls_context.wrap_socket(request,server_side=True,
+                        do_handshake_on_connect=False)
+                except OSError:
+                    request.close()
+                    return
+            # The idle timeout alone permits a client to drip-feed forever.
+            # The independent socket lifetime watchdog covers handshake,
+            # frame read, dispatch wait and response write. Shut down the
+            # transport, never interrupt an authoritative commit.
+            def expire():
+                try:
+                    socket.socket.shutdown(request,socket.SHUT_RDWR)
+                except OSError:
+                    pass  # Peer or the handler may already have closed.
+            timer=Timer(CONNECTION_LIFETIME_SECONDS,expire)
+            timer.start()
+            if self.tls_context is not None:
+                try:
+                    request.do_handshake()
                 except OSError:
                     request.close()
                     return
             super().process_request_thread(request,client_address)
         finally:
+            if timer is not None:
+                timer.cancel()
+                timer.join()
             self.clients.release()
 
     def _authorize(self,connection,method):
