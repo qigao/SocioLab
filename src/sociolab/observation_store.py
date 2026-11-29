@@ -10,15 +10,15 @@ from pathlib import Path
 import stat
 
 from . import observation_protocol as op
-from .observation_timeline import _timeline
+from .observation_timeline import _endpoint_timeline
 from .semantic_llm import _digest
 from .tracking_store import (_locked_store, _publish, _fsync_directory, _write_receipt,
     _FINAL, _PENDING, MAX_LINE_CHARACTERS)
 from ._json import unique_object
 
-CHECKPOINT="sociolab.observation-store-checkpoint.v3"
+CHECKPOINT="sociolab.observation-store-checkpoint.v4"
 REQUEST="sociolab.observation-store-request.v2"
-RECEIPT="sociolab.observation-store-receipt.v2"
+RECEIPT="sociolab.observation-store-receipt.v3"
 MAX_REQUESTS=1024
 STREAM_CACHE=".observation-stream-cache.json"
 OPERATIONS=("submit","revise","retract","advance")
@@ -43,7 +43,7 @@ def _report(state,at,*,cache=None):
     instant=op._time(at)
     if not op._time(protocol["registered_at"])<=instant<op._time(protocol["retention_until"]):
         raise ValueError("observation store instant outside declared retention window")
-    return _timeline(frozen,protocol,spec,instant,state["active"],state["withdrawal"],at,cache=cache)
+    return _endpoint_timeline(frozen,protocol,spec,instant,state["active"],state["withdrawal"],at,cache=cache)
 
 
 def _slots(state):
@@ -253,7 +253,7 @@ def _commit(root,state,request,*,cache=None,prepare=None):
     return next_state,_receipt(next_state,next_state["head"],"APPLIED")
 
 
-def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None,_recovery=None,_feed=None,_emit_changes=False):
+def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None,_recovery=None,_feed=None,_emit_changes=False,_analysis_worker=None):
     """Commit one local receipt/control per JSONL line, acknowledge after publish.
 
     EOF stops normally. An invalid line stops without committing that line;
@@ -262,6 +262,8 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
     def invalid(_):
         raise ValueError("nonfinite request JSON number")
     processed=0
+    completed=False
+    analysis_started=False
     try:
         with _locked_store(path) as root:
             visitor=None if _projection is None else _projection.visit
@@ -269,6 +271,9 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
                 state,_=_load(root,visitor=visitor,cache=_timeline_cache)
             else:
                 state=_recovery.load(root)
+            if _analysis_worker is not None:
+                _analysis_worker._start(state)
+                analysis_started=True
             if _feed is not None:
                 _feed._start(root,_projection)
             while True:
@@ -276,6 +281,7 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
                 if not line:
                     if _recovery is not None:
                         _recovery.finish(root,state)
+                    completed=True
                     return processed
                 processed+=1
                 if len(line)>MAX_LINE_CHARACTERS:
@@ -287,6 +293,8 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
                     raise ValueError(f"observation input line {processed}: {error}") from error
                 event=None
                 if receipt["status"]=="APPLIED":
+                    if _analysis_worker is not None:
+                        _analysis_worker._offer(state)
                     if _feed is not None:
                         event=_feed._publish(state["head"],_projection.rows[-1])
                     if _recovery is not None:
@@ -299,3 +307,9 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
     finally:
         if _feed is not None:
             _feed._close()
+        if analysis_started:
+            # Join only after releasing the writer lock. EOF drains the
+            # latest committed job; failure cancels pending publication.
+            _analysis_worker._close(drain=completed)
+            if completed:
+                _analysis_worker._raise_failure()
