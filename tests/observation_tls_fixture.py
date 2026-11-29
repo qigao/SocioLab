@@ -70,7 +70,7 @@ def issue_client(root,name,authority,serial,trust):
 
 
 def benchmark_credentials(root):
-    """Separate read, submit and shutdown principals under an ephemeral CA."""
+    """Separate read, submit, health and shutdown principals under an ephemeral CA."""
     from sociolab.observation_service import TLS_SERVER
     ca=_authority(root,"benchmark-ca")
     cert,key=_certificate(root,"server",ca,2,server=True)
@@ -79,7 +79,8 @@ def benchmark_credentials(root):
     permissions={}
     for serial,(name,methods) in enumerate((
         ("reader",("head","changes","next","analysis")),
-        ("publisher",("submit",)),("administrator",("shutdown",))),3):
+        ("publisher",("submit",)),("operator",("health",)),
+        ("administrator",("shutdown",))),3):
         client=issue_client(root,name,ca,serial,trust)
         permissions[_fingerprint(Path(client["certificate"]))]=list(methods)
         for method in methods:
