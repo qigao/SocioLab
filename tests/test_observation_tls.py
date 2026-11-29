@@ -193,6 +193,16 @@ class ObservationTLSTests(unittest.TestCase):
             self.assertNotIn(actor,json.dumps([rows,page,result]))
 
     def test_missing_untrusted_wrong_hostname_and_plaintext_are_rejected(self):
+        fingerprint=next(iter(self.server_config["permissions"]))
+        for permissions in ({}, {"*":["head"]}, {fingerprint:["*"]},
+                            {fingerprint:["head","head"]}, {fingerprint.upper():["head"]}):
+            with self.subTest(permissions=permissions), self.assertRaises(ValueError):
+                service._server_tls({**self.server_config,"permissions":permissions})
+        exposed_key=self.root/"exposed.key"
+        exposed_key.write_bytes(Path(self.server_config["private_key"]).read_bytes())
+        exposed_key.chmod(0o644)
+        with self.assertRaisesRegex(ValueError,"private owned regular file"):
+            service._server_tls({**self.server_config,"private_key":str(exposed_key)})
         child=self.start()
         valid=self.clients["reader"]
         context=service._client_tls(valid)
