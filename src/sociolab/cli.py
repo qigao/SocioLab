@@ -419,6 +419,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_advance.add_argument("packets", help="complete retained packet set, including prior receipts")
     observation_advance.add_argument("previous", help="previous timeline JSON, or prior advance's next timeline")
     observation_advance.add_argument("--as-of", required=True)
+    observation_store_init = observation_actions.add_parser("store-init", help="initialize a private synthetic receipt store")
+    observation_store_init.add_argument("store")
+    observation_store_init.add_argument("frozen")
+    observation_store_run = observation_actions.add_parser("store-run", help="commit synthetic receipt/control JSONL from stdin")
+    observation_store_run.add_argument("store")
+    observation_store_inspect = observation_actions.add_parser("store-inspect", help="replay stored checkpoints, emit private aggregate receipt")
+    observation_store_inspect.add_argument("store")
+    observation_store_inspect.add_argument("--sequence", type=int)
 
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
@@ -536,7 +544,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             observation_packet_template, preflight_observations)
 
         try:
-            if args.action == "freeze":
+            if args.action in {"store-init", "store-run", "store-inspect"}:
+                from .observation_store import (initialize_observation_store,
+                    consume_observation_stream, inspect_observation_store)
+                if args.action == "store-init":
+                    report = initialize_observation_store(args.store, read_study_json(args.frozen))
+                elif args.action == "store-run":
+                    consume_observation_stream(args.store, sys.stdin, sys.stdout)
+                    return 0
+                else:
+                    report = inspect_observation_store(args.store, sequence=args.sequence)
+            elif args.action == "freeze":
                 report = freeze_observation_protocol(read_study_json(args.protocol))
             elif args.action == "template":
                 report = observation_packet_template(read_study_json(args.frozen),
