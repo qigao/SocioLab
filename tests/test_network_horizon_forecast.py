@@ -13,6 +13,7 @@ import unittest
 from sociolab import observation_protocol as op
 from sociolab import observation_store as receipts
 from sociolab import network_horizon_forecast as network
+from sociolab import network_monitor_study as study
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -499,3 +500,72 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         call("shutdown",{})
         out,err=child.communicate(timeout=20)
         self.assertEqual(child.returncode,0,(out,err))
+
+
+    def test_registered_dependent_network_monitor_replicates(self):
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(14)]
+        frozen=op.freeze_observation_protocol(spec)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=4,horizons=[1,2])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            brier_increase=.2,coverage_drop=.1,transition_rate_change=.2)
+        settings={"seeds":{"stationary":[101,102,103,104],"regime_change":[201,202,203,204],
+            "observation_loss":[301,302,303,304]},"change_wave_index":9,
+            "baseline_flip_rate":.04,"changed_flip_rate":.8,"missing_rows":3}
+        design=study.freeze_network_monitor_study(plan,monitor,**settings)
+        for invalid in ({"change_wave_index":8},{"change_wave_index":11},
+                {"changed_flip_rate":.01},{"missing_rows":12},
+                {"seeds":{**settings["seeds"],"stationary":[101,101,103,104]}}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                study.freeze_network_monitor_study(plan,monitor,**{**settings,**invalid})
+        tampered=deepcopy(design)
+        tampered["baseline_flip_rate"]=.05
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            study.run_network_monitor_study(tampered)
+        report=study.run_network_monitor_study(design)
+        self.assertEqual(report["replicate_count"],12)
+        self.assertEqual(len({row["protocol_hash"] for row in report["replicates"]}),12)
+        self.assertEqual(len({row["final_checkpoint_hash"] for row in report["replicates"]}),12)
+        self.assertTrue(all(row["committed_request_count"]==28 and row["forecast_count"]==9
+            for row in report["replicates"]))
+        persistence="model.persistence.brier_increase"
+        for i,h in enumerate((1,2)):
+            null,shift,loss=(report["conditions"][c]["horizons"][i]["signals"] for c in study.CONDITIONS)
+            self.assertEqual(report["conditions"]["stationary"]["horizons"][i]["horizon"],h)
+            self.assertEqual(null[persistence]["prechange_false_alarms"],
+                {"n_planned":4,"n_alarm":0,"n_no_alarm":4,"n_not_estimable":0,
+                    "alarm_fraction_all_planned":0.0,"alarm_fraction_bounds":[0.0,0.0]})
+            self.assertIsNone(null[persistence]["postchange_alarms"])
+            self.assertEqual(shift[persistence]["prechange_false_alarms"]["n_no_alarm"],4)
+            self.assertEqual(shift[persistence]["postchange_alarms"]["n_alarm"],4)
+            self.assertEqual(shift[persistence]["delay_among_detected_only"],
+                {"n_detected":4,"minimum_waves":0,"maximum_waves":0,"mean_waves":0})
+            self.assertEqual(shift["coverage.origin_coverage"]["postchange_alarms"]["n_no_alarm"],4)
+            self.assertEqual(shift["coverage.target_coverage_on_origin_risk"]["postchange_alarms"]["n_no_alarm"],4)
+            self.assertEqual(loss["coverage.target_coverage_on_origin_risk"]["postchange_alarms"]["n_alarm"],4)
+            self.assertEqual(loss["coverage.origin_coverage"]["postchange_alarms"]["n_alarm"],4)
+            self.assertEqual(loss["coverage.target_coverage_on_origin_risk"]["delay_among_detected_only"]["maximum_waves"],0)
+            self.assertEqual(loss["coverage.origin_coverage"]["delay_among_detected_only"]["maximum_waves"],h)
+            missing=loss[persistence]["postchange_alarms"]
+            self.assertEqual((missing["n_alarm"],missing["n_not_estimable"]),(0,4))
+            self.assertIsNone(missing["alarm_fraction_all_planned"])
+            self.assertEqual(missing["alarm_fraction_bounds"],[0.0,1.0])
+            self.assertEqual(loss["structure.formation_rate_complete"]["postchange_alarms"]["n_not_estimable"],4)
+            self.assertEqual(loss["coverage.issuance_coverage"]["postchange_alarms"]["n_no_alarm"],4)
+        for row in report["replicates"]:
+            for horizon in row["horizons"]:
+                for signal in horizon["signals"].values():
+                    self.assertEqual(len(signal["windows"]),6)
+                    if row["condition"]!="stationary":
+                        self.assertEqual(signal["prechange"]["n_windows"],3-horizon["horizon"])
+                        self.assertEqual(signal["prechange"]["n_windows"]+signal["postchange"]["n_windows"],6)
+        self.assertFalse(report["statistical_significance_established"])
+        self.assertFalse(report["live_transport_capacity_established"])
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        print("NETWORK_MONITOR_REPLICATION_JSON="+json.dumps({
+            "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
+            "replicates":[{k:v for k,v in row.items() if k!="horizons"} for row in report["replicates"]],
+            "conditions":report["conditions"]},sort_keys=True),flush=True)

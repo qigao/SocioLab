@@ -116,7 +116,7 @@ Check warm-up/maturity independently, old-window immutability, separate
 score/coverage/structure signals, missed issuance without loss of observed
 counts, plan tampering, late-revision stability and withdrawal eviction.
 
-Expected (pending exact-head CI): first rolling one-wave persistence Brier
+Verified by [native CI #57](https://github.com/qigao/SocioLab/actions/runs/46293219421) SUCCESS at exact head `a5cdf27027e9da2bb24c7f43ebe9b747356ade3e`: first rolling one-wave persistence Brier
 1/3 vs reference zero, formation .25, dissolution .5. The two-wave rolling
 window has 7 observed formations and 8 dissolutions, target coverage 23/24,
 complete dissolution rate 1 but unavailable complete formation rate and
@@ -132,8 +132,4 @@ gate. No merge claimed.
 
 ## Next
 
-R6f.4b: independent larger synthetic regime-change, null/stationary and
-missingness controls; calibrate false alarms, detection delay and power
-using a predeclared dependent-network evaluation protocol. Separately
-qualify any adaptive refit policy on future outcomes, not these same
-monitoring windows.
+[R6f.4b](observation-network-monitor-study.md) executes registered dependent-network replications, measuring study-level false alerts, detection delay and unavailability under stationary, changed and missing-observation conditions. Threshold tuning and independent holdout qualification remain subsequent work.

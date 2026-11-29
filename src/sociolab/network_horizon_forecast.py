@@ -552,6 +552,31 @@ def _monitor_report(plan,monitor,selected,scores,pin_count,cache):
     return result
 
 
+def _advance_network_forecasts(plan,cursors,selected,forecasts,scores,current):
+    """Issue at a committed origin and score matured horizons exactly once."""
+    forecasts=dict(forecasts)
+    scores=dict(scores)
+    for fold in plan["folds"]:
+        n=fold["history_wave_count"]
+        origin=fold["origin_wave_id"]
+        if n==len(cursors) and cursors[-1]==current and origin not in forecasts:
+            forecasts[origin]=_artifact(plan,fold,cursors,selected)
+        forecast=forecasts.get(origin)
+        if forecast is None:
+            continue
+        due=[estimate for estimate in forecast["horizon_forecasts"]
+            if n-1+estimate["horizon"]<len(cursors) and (origin,estimate["horizon"]) not in scores]
+        if due:
+            wave=selected[n-1][0]
+            partitions=_feature_partitions(wave,selected[n-2][0])
+            for estimate in due:
+                h=estimate["horizon"]
+                i=n-1+h
+                relation,meta=selected[i]
+                scores[origin,h]=_score_horizon(wave,partitions,estimate,cursors[i],relation,meta)
+    return forecasts,scores
+
+
 class NetworkForecastConsumer(_LiveObservationReader):
     """Caller-driven online issuance and per-horizon scoring over R5 receipts.
 
@@ -586,26 +611,8 @@ class NetworkForecastConsumer(_LiveObservationReader):
             self._monitor_cache.clear()
             raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
         selected={i:(point[0],point[2]) for i,point in self._selected.items()}
-        forecasts=dict(self._forecasts)
-        scores=dict(self._scores)
-        for fold in plan["folds"]:
-            n=fold["history_wave_count"]
-            origin=fold["origin_wave_id"]
-            if n==len(cursors) and cursors[-1]==current and origin not in forecasts:
-                forecasts[origin]=_artifact(plan,fold,cursors,selected)
-            forecast=forecasts.get(origin)
-            if forecast is None:
-                continue
-            due=[estimate for estimate in forecast["horizon_forecasts"]
-                if n-1+estimate["horizon"]<len(cursors) and (origin,estimate["horizon"]) not in scores]
-            if due:
-                wave=selected[n-1][0]
-                partitions=_feature_partitions(wave,selected[n-2][0])
-                for estimate in due:
-                    h=estimate["horizon"]
-                    i=n-1+h
-                    relation,meta=selected[i]
-                    scores[origin,h]=_score_horizon(wave,partitions,estimate,cursors[i],relation,meta)
+        forecasts,scores=_advance_network_forecasts(plan,cursors,selected,
+            self._forecasts,self._scores,current)
         self._forecasts=forecasts
         self._scores=scores
         return self._report(current,len(cursors))
