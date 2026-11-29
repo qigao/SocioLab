@@ -12,11 +12,7 @@ from sociolab import observation_timeline as ot
 from sociolab import observation_protocol as op
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
-from test_observation_protocol import fixture,protocol,at,ACTORS
-
-
-def relation_matrix(edges,n=4):
-    return [[None if i==j else int((i,j) in edges) for j in range(n)] for i in range(n)]
+from test_observation_protocol import fixture,protocol,at,ACTORS,relation_rows,set_relation
 
 
 class ObservationTimelineTests(unittest.TestCase):
@@ -61,8 +57,8 @@ class ObservationTimelineTests(unittest.TestCase):
         f,p=fixture()
         # One observed positive is no longer known; one observed zero
         # becomes unknown; next wave both become observed again.
-        p[2]["measurements"][0][1]=None
-        p[2]["measurements"][0][3]=None
+        set_relation(p[2],0,1,None)
+        set_relation(p[2],0,3,None)
         with patch("sociolab.observation_timeline.community_report",
                    wraps=ot.community_report) as graph_calls:
             r=ot.observation_timeline(f,p,as_of=at(29))
@@ -110,9 +106,9 @@ class ObservationTimelineTests(unittest.TestCase):
     def test_actual_community_merge_and_split_are_aggregated(self):
         f,p=fixture()
         mutual={(0,1),(1,0),(2,3),(3,2)}
-        p[0]["measurements"]=relation_matrix(mutual)
-        p[2]["measurements"]=relation_matrix({(i,j) for i in range(4) for j in range(4) if i!=j})
-        p[4]["measurements"]=relation_matrix(mutual)
+        p[0]["measurements"]=relation_rows(mutual)
+        p[2]["measurements"]=relation_rows({(i,j) for i in range(4) for j in range(4) if i!=j})
+        p[4]["measurements"]=relation_rows(mutual)
         r=ot.observation_timeline(f,p,as_of=at(29))
         self.assertEqual(r["waves"][0]["network_structure"]["community_sizes"],[2,2])
         self.assertEqual(r["waves"][1]["network_structure"]["community_sizes"],[4])
@@ -137,7 +133,7 @@ class ObservationTimelineTests(unittest.TestCase):
 
     def test_known_edgeless_graph_and_budget_are_not_missing_coverage(self):
         f,p=fixture()
-        p[0]["measurements"]=relation_matrix(set())
+        p[0]["measurements"]=relation_rows(set())
         r=ot.observation_timeline(f,p,as_of=at(29))
         a=r["waves"][0]["network_structure"]
         self.assertEqual(a["status"],"OK")
@@ -205,7 +201,7 @@ class ObservationTimelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"does not replay"):
             ot.advance_observation_timeline(f,[],first,as_of=at(10))
         edited=deepcopy(p[:1])
-        edited[0]["measurements"][0][1]=0
+        set_relation(edited[0],0,1,0)
         with self.assertRaisesRegex(ValueError,"does not replay"):
             ot.advance_observation_timeline(f,edited,first,as_of=at(10))
         forged=deepcopy(first)
