@@ -121,6 +121,7 @@ def select_key_group(
         raise RuntimeError("upstream search and group-centrality disagreement")
     result.update({
         "kind": "GROUP_SELECTION", "algorithm": "networkx.prominent_group",
+        "score_algorithm": "sociolab.shortest_path_group_betweenness",
         "selection": "greedy_heuristic", "global_optimum_claim": False,
         "selection_score_rounded": upstream_score,
         "settings": {
