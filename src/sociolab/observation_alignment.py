@@ -24,20 +24,7 @@ BINDING="sociolab.synthetic-cross-store-binding.v1"
 REPORT="sociolab.synthetic-cross-store-analysis.v1"
 
 
-def _bind(dataset,plan,frozen,binding):
-    op._fields(binding,"schema protocol_hash plan_hash actor_map clock wave_map state_directions",
-        "cross-store binding")
-    if (binding["schema"]!=BINDING or binding["protocol_hash"]!=frozen["protocol_hash"] or
-            binding["plan_hash"]!=plan["plan_hash"]):
-        raise ValueError("binding must identify the exact frozen protocol and semantic plan")
-    protocol=frozen["protocol"]
-    actors=protocol["actors"]
-    mapping=binding["actor_map"]
-    if (type(mapping) is not dict or set(mapping)!=set(actors) or
-            any(type(a) is not str for a in mapping.values()) or
-            sorted(mapping.values())!=plan["settings"]["actors"]):
-        raise ValueError("explicit bijection between both complete frozen actor rosters required")
-    clock=binding["clock"]
+def _clock_alignment(dataset,clock):
     if dataset.clock["kind"]=="utc":
         op._fields(clock,"kind","UTC clock binding")
         if clock["kind"]!="utc":
@@ -52,6 +39,23 @@ def _bind(dataset,plan,frozen,binding):
         epoch=op._time(clock["epoch_utc"])
         def aligned(value):
             return epoch+parse_time(value,dataset.clock)*clock["tick_seconds"]*1000000
+    return aligned
+
+
+def _bind(dataset,plan,frozen,binding):
+    op._fields(binding,"schema protocol_hash plan_hash actor_map clock wave_map state_directions",
+        "cross-store binding")
+    if (binding["schema"]!=BINDING or binding["protocol_hash"]!=frozen["protocol_hash"] or
+            binding["plan_hash"]!=plan["plan_hash"]):
+        raise ValueError("binding must identify the exact frozen protocol and semantic plan")
+    protocol=frozen["protocol"]
+    actors=protocol["actors"]
+    mapping=binding["actor_map"]
+    if (type(mapping) is not dict or set(mapping)!=set(actors) or
+            any(type(a) is not str for a in mapping.values()) or
+            sorted(mapping.values())!=plan["settings"]["actors"]):
+        raise ValueError("explicit bijection between both complete frozen actor rosters required")
+    aligned=_clock_alignment(dataset,binding["clock"])
     state_directions=binding["state_directions"]
     if (type(state_directions) is not dict or set(state_directions)!={"cooperation","trust"} or
             any(type(v) is not bool for v in state_directions.values())):
@@ -171,27 +175,80 @@ def _alignment_report(dataset,plan,saved,binding,positions,selected,current,with
     return result
 
 
-def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursors):
-    """Verify the complete stopped store and selected declared prefixes."""
-    saved=verify_semantic_panel(dataset,store,plan,panel)
-    issued=saved["waves"]
+def _replay_alignment(path,dataset,plan,issued,binding,cursors,*,issuance_cursor=None):
+    """One exact stopped-store replay for analysis and private forecast features."""
     wanted=_selected_sequences(cursors,len(issued),len(issued))
     selected={}
-    protocol=points=positions=None
+    protocol=points=positions=issuance=None
+    if issuance_cursor is not None:
+        _selected_sequences([issuance_cursor],1,1)
+        if cursors and issuance_cursor["sequence"]<cursors[-1]["sequence"]:
+            raise ValueError("issuance head precedes selected observation cursor")
     def capture(state):
-        nonlocal protocol,points,positions
-        seq=state["head"]["sequence"]
+        nonlocal protocol,points,positions,issuance
+        head=state["head"]
+        seq=head["sequence"]
         if seq==0:
             protocol,points,positions=_bind(dataset,plan,state["frozen"],binding)
         if seq in wanted:
             i=wanted[seq]
             selected[i]=_capture_point(state,protocol,points[i],plan["schedule"][i],cursors[i])
+        if issuance_cursor is not None and seq==issuance_cursor["sequence"]:
+            if issuance_cursor!=_cursor(head,state["frozen"]["protocol_hash"]):
+                raise ValueError("issuance head does not identify an exact replayed commit")
+            issuance=(deepcopy(issuance_cursor),head["timeline"]["as_of"])
     with _locked_store(path) as root:
         state,_=receipts._load(root,visitor=capture,cache=timeline._TimelineCache())
     if len(selected)!=len(issued):
         raise ValueError("selected observation cursor not found in replayed history")
     current=_cursor(state["head"],state["frozen"]["protocol_hash"])
-    return _alignment_report(dataset,plan,saved,binding,positions,selected,current,state["withdrawal"])
+    if issuance_cursor is None:
+        issuance=(current,state["head"]["timeline"]["as_of"])
+    elif issuance is None:
+        raise ValueError("issuance head not found in replayed history")
+    return selected,positions,current,state["withdrawal"],issuance
+
+
+def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursors):
+    """Verify the complete stopped store and selected declared prefixes."""
+    saved=verify_semantic_panel(dataset,store,plan,panel)
+    selected,positions,current,withdrawn,_=_replay_alignment(
+        path,dataset,plan,saved["waves"],binding,cursors)
+    return _alignment_report(dataset,plan,saved,binding,positions,selected,current,withdrawn)
+
+
+def _forecast_point_series(path,dataset,plan,saved,binding,cursors,measure,*,issuance_cursor=None):
+    """Private exact point values in semantic roster order; no new public raw API."""
+    selected,positions,_,withdrawn,issuance=_replay_alignment(path,dataset,plan,
+        saved["waves"],binding,cursors,issuance_cursor=issuance_cursor)
+    if withdrawn:
+        raise ValueError("R5 withdrawal requires governance review before forecast or scoring")
+    series=[]
+    for i in range(len(saved["waves"])):
+        relation,behavior,metadata=selected[i]
+        if metadata["actor_status_disagreement_count"]:
+            values=[None]*len(positions)
+        elif measure=="ordinal_behavior":
+            values=behavior
+        else:
+            # An empty positive bitset over the same known masks is solely
+            # an arithmetic reference to count positives, not an observed
+            # extra wave or an imputation of unknown dyads.
+            zero=timeline._EndpointWave(relation.time_index,relation.source_revision,
+                tuple((known,0) for known,_ in relation.masks))
+            incoming,outgoing=timeline._incident_partner_changes(zero,relation)
+            pairs=incoming if measure=="incoming_degree" else outgoing
+            values=[None if pair is None else pair[0] for pair in pairs]
+        row=[None]*len(positions)
+        for j,position in enumerate(positions):
+            row[position]=values[j]
+        series.append(row)
+    evidence={"binding_hash":_digest(binding),"measure":measure,
+        "cursors":deepcopy(cursors),"issuance_head":issuance[0],
+        "issuance_as_of":issuance[1],"selected_point_metadata_hash":_digest(
+            [selected[i][2] for i in range(len(saved["waves"]))]),
+        "feature_series_hash":_digest(series)}
+    return evidence,series
 
 
 class CrossStoreAlignmentConsumer:
