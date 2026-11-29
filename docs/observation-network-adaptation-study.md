@@ -131,13 +131,9 @@ fixed/triggered equality without refits. Do not require the adaptive
 model to outperform all comparators; preserve actual paired differences.
 An independent local calculation of generated complete endpoint changes
 was used to check the expected alarm schedule; full local checkout fails
-GitHub DNS. Native CI on the exact new HEAD is still pending. No new
+GitHub DNS. [Native CI #60](https://github.com/qigao/SocioLab/actions/runs/46322817053) SUCCESS at exact head `24552cb426d4c0d28ac9a6f2f688f55831ef930b`. The [retained native evidence](experiments/2026-11-28-llm/native-run-60-network-adaptation.json) verifies all asserted schedules. On changed-regime late origins, the mean drift-triggered minus fixed Brier is -0.0754066/-0.0975793 at horizons 1/2; versus expanding -0.0355333/-0.0445306; versus rolling +0.00221054/+0.00502337. Four logical fits per horizon including initialization versus 11 for rolling/expanding. Stationary and observation-loss conditions have no refits. Full-risk scores under missing observations remain unavailable. These are synthetic comparisons, not actual execution-time savings. No new
 dependency or workflow, no installer/consumer tests.
 
 ## Next R6f.5b
 
-Evaluate adaptation across broader preregistered change mechanisms, weaker
-shifts and longer horizons, including inappropriate-update risks, training
-support and refit-budget sensitivity. Only after adequate evidence, design
-the explicit production live update/epoch contract with immutable
-prospective issuance and withdrawal handling.
+[R6f.5b](observation-network-adaptation-sensitivity.md) compares matched training-window, minimum-gap and support-floor variants across weak/moderate sustained flip-rate shifts and three horizons. Transient, gradual and recovery mechanisms remain separate work before production policy qualification.

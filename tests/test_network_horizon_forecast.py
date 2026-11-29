@@ -16,6 +16,7 @@ from sociolab import network_horizon_forecast as network
 from sociolab import network_monitor_study as study
 from sociolab import network_monitor_calibration as calibration
 from sociolab import network_adaptation_study as adaptation
+from sociolab import network_adaptation_sensitivity as sensitivity
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -807,3 +808,125 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "conditions":result["conditions"],
             "replicates":[{k:v for k,v in r.items() if k not in ("forecasts","scores")}
                 for r in result["replicates"]]},sort_keys=True),flush=True)
+
+
+    def test_matched_network_adaptation_window_gap_and_support_sensitivity(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-60-network-adaptation.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["head_sha"],"24552cb426d4c0d28ac9a6f2f688f55831ef930b")
+        self.assertEqual(evidence["source_run_id"],46322817053)
+        policy=evidence["selected_policy"]
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(160)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(20)]
+        plan=network.freeze_network_forecast_plan(op.freeze_observation_protocol(spec),
+            initial_history_waves=6,horizons=[1,2,3])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **policy["thresholds"])
+        scenarios=[]
+        for name,offset,rate in (("weak",700,.16),("moderate",800,.32)):
+            frozen=study.freeze_network_monitor_study(plan,monitor,
+                seeds={"stationary":[offset+1,offset+2],"regime_change":[offset+11,offset+12],
+                    "observation_loss":[offset+21,offset+22]},change_wave_index=12,
+                baseline_flip_rate=.06,changed_flip_rate=rate,missing_rows=3)
+            scenarios.append({"scenario_id":name,"study":frozen})
+        variants=[{"variant_id":name,"rolling_history_waves":window,
+            "minimum_refit_gap_waves":gap,"minimum_known_pairs_per_state":support}
+            for name,window,gap,support in (("reference",4,2,8),("frequent",4,1,8),
+                ("longer_window",6,2,8),("unsupported",4,2,10000))]
+        settings={"selected_policy":policy,"excluded_seeds":evidence["declared_prior_seeds"],
+            "variants":variants,"reference_variant":"reference"}
+        design=sensitivity.freeze_network_adaptation_sensitivity(scenarios,**settings)
+        with self.assertRaisesRegex(ValueError,"distinct variant"):
+            sensitivity.freeze_network_adaptation_sensitivity(scenarios,
+                **{**settings,"variants":variants+[dict(variants[0],variant_id="duplicate")]})
+        with self.assertRaisesRegex(ValueError,"distinct scenario"):
+            sensitivity.freeze_network_adaptation_sensitivity([scenarios[0],scenarios[0]],**settings)
+        forged=deepcopy(design)
+        forged["reference_variant"]="frequent"
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            sensitivity.run_network_adaptation_sensitivity(forged)
+        with patch.object(study,"_run_replication",wraps=study._run_replication) as runs:
+            report=sensitivity.run_network_adaptation_sensitivity(design)
+        # Four policies share each real committed trajectory and monitor.
+        # Do not generate or replay different random outcomes per variant.
+        self.assertEqual(runs.call_count,12)
+        self.assertEqual(report["trajectory_count"],12)
+        self.assertEqual(report["plan_hash"],design["plan_hash"])
+        for scenario in report["scenario_results"]:
+            self.assertEqual([v["variant_id"] for v in scenario["variants"]],
+                [v["variant_id"] for v in variants])
+            ref=scenario["variants"][0]["replicates"]
+            for variant,settings_row in zip(scenario["variants"],variants):
+                rows=variant["replicates"]
+                self.assertEqual(len(rows),6)
+                self.assertEqual(len({r["final_checkpoint_hash"] for r in rows}),6)
+                for row,baseline in zip(rows,ref):
+                    self.assertEqual((row["condition"],row["seed"]),(baseline["condition"],baseline["seed"]))
+                    for key in ("forecast_plan_hash","monitor_plan_hash","monitor_report_hash",
+                            "final_checkpoint_hash","canonical_forecast_hashes","canonical_score_hashes"):
+                        self.assertEqual(row[key],baseline[key])
+                    self.assertEqual(row["committed_request_count"],40)
+                    self.assertEqual(row["forecast_count"],12)
+                    self.assertEqual(row["score_count"],36)
+                    self.assertEqual([g["horizon"] for g in row["horizons"]],[1,2,3])
+                    for group,base_group in zip(row["horizons"],baseline["horizons"]):
+                        h=group["horizon"]
+                        refits=group["refit_origin_indices"]
+                        self.assertEqual(len(refits),group["refit_count"])
+                        gap=settings_row["minimum_refit_gap_waves"]
+                        self.assertTrue(all(b-a>=gap for a,b in zip([5]+refits,refits)))
+                        self.assertEqual(sum(group["decision_counts"].values()),12)
+                        self.assertEqual(group["decision_counts"].get("REFIT",0),len(refits))
+                        self.assertEqual(group["logical_training_work"]["drift_triggered"]["logical_fit_count"],
+                            1+len(refits))
+                        self.assertEqual(group["logical_training_work"]["rolling"]["logical_fit_count"],12)
+                        self.assertEqual(group["logical_training_work"]["rolling"]["logical_training_endpoint_pairs"],
+                            12*(settings_row["rolling_history_waves"]-h))
+                        self.assertEqual(group["all_origins"]["origin_count"],12)
+                        self.assertEqual(group["late_origins"]["origin_count"],5)
+                        if variant["variant_id"]=="unsupported":
+                            self.assertFalse(refits)
+                            self.assertIsNone(group["all_origins"]["models"]["drift_triggered"]["brier_full_universe"])
+                        else:
+                            for phase in ("all_origins","late_origins"):
+                                for arm in ("fixed","expanding"):
+                                    self.assertEqual(group[phase]["models"][arm],base_group[phase]["models"][arm])
+                        if row["condition"]=="observation_loss":
+                            self.assertTrue(all(i<12 for i in refits))
+                            self.assertTrue(all(m["brier_full_universe"] is None
+                                for m in group["late_origins"]["models"].values()))
+                            self.assertGreater(group["decision_counts"].get("KEEP_UNAVAILABLE_SENTINEL",0),0)
+                for condition,summary in variant["conditions"].items():
+                    subset=[r for r in rows if r["condition"]==condition]
+                    reference=[r for r in ref if r["condition"]==condition]
+                    for i,group in enumerate(summary["matched_variant_comparisons"]):
+                        for phase in ("all_origins","late_origins"):
+                            actual=group["versus_reference"][phase]
+                            values=[]
+                            for row,other in zip(subset,reference):
+                                a=row["horizons"][i][phase]["models"]["drift_triggered"]["brier_full_universe"]
+                                b=other["horizons"][i][phase]["models"]["drift_triggered"]["brier_full_universe"]
+                                values.append(None if a is None or b is None else a-b)
+                            self.assertEqual(actual["n_available"],sum(v is not None for v in values))
+                            if any(v is None for v in values):
+                                self.assertIsNone(actual["mean_difference"])
+                            else:
+                                self.assertAlmostEqual(actual["mean_difference"],sum(values)/len(values))
+                            self.assertEqual(actual["n_lower"]+actual["n_equal"]+actual["n_higher"],
+                                actual["n_available"])
+                        self.assertEqual(group["refit_timing"]["total_refits"],
+                            sum(r["horizons"][i]["refit_count"] for r in subset))
+                        self.assertEqual(group["refit_timing"]["n_postchange_refit"],
+                            sum(bool(r["horizons"][i]["postchange_refits"]) for r in subset))
+        self.assertFalse(report["policy_selected"])
+        self.assertFalse(report["production_model_update"])
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        print("NETWORK_ADAPTATION_SENSITIVITY_JSON="+json.dumps({
+            "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
+            "scenarios":[{"scenario_id":x["scenario_id"],"changed_flip_rate":x["changed_flip_rate"],
+                "variants":[{"variant_id":v["variant_id"],"conditions":v["conditions"]}
+                    for v in x["variants"]]} for x in report["scenario_results"]]},sort_keys=True),flush=True)
