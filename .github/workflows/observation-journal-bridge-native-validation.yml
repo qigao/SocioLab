@@ -14,6 +14,7 @@ on:
       - feat/observation-incremental-journal-validation
       - feat/observation-shared-prefix
       - feat/observation-sparse-relation-blocks
+      - feat/observation-sparse-ingress
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -434,31 +435,53 @@ jobs:
           report=json.loads(Path("validation-results/observation-scaling-benchmark.json").read_text())
           assert report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
           assert [r["case"] for r in report["rows"]]==list(CASES)
-          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-12-observation-sparse-block-metrics.json").read_text())
-          assert baseline["head_sha"]=="9a25b47985f4f7b1b8927d383625629088c757a2"
-          assert baseline["run_id"]==46237415273 and baseline["core_tests"]==482
+          from sociolab.network_tracking import MAX_ANALYSIS_NODES
+          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-15-observation-sparse-ingress-metrics.json").read_text())
+          assert baseline["head_sha"]=="53d2c05a419085eef5e990769d5a7b36f86b9a8c"
+          assert baseline["run_id"]==46240039299 and baseline["core_tests"]==488
           previous={r["case"]:r for r in baseline["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
               v=row["correctness"]
               n,w=c["actors"],c["waves"]
               dyads=n*(n-1)
-              degree=1 if c["graph"]=="sparse" else n//2
+              partial=c["graph"]=="sparse-partial"
+              known=3*n if partial else dyads
+              degree=n//2 if c["graph"]=="dense" else 1
               edges=n*degree
+              assert c["dyad_universe_per_wave"]==dyads and c["observed_dyads_per_wave"]==known
               assert v["all_live_and_retry_bridge_rows_match_full_replay"]
               assert v["all_live_events_match_offline_events"]
               assert v["event_count"]==c["live_requests"]+c["uncheckpointed_tail"]+1
               assert v["consumer_events"]==c["live_requests"]
-              assert v["live_known_dyad_counts"]==[dyads]*w
-              assert v["live_known_zero_counts"]==[dyads-edges]*w
+              assert v["live_known_dyad_counts"]==[known]*w
+              assert v["live_known_zero_counts"]==[known-edges]*w
               assert v["live_edge_counts"]==[edges]*w
-              assert v["final_known_dyad_counts"]==[dyads]*(w-1)+[0]
+              assert v["final_known_dyad_counts"]==[known]*(w-1)+[0]
               assert v["final_edge_counts"]==[edges]*(w-1)+[0]
               assert v["final_known_behavior_counts"]==[n]*(w-1)+[0]
-              expected={"absent":{"absent":dyads-edges-n,"present":n,"unknown":0},
-                        "present":{"absent":n,"present":edges-n,"unknown":0},
-                        "unknown":{"absent":0,"present":0,"unknown":0}}
+              if partial:
+                  expected={"absent":{"absent":0,"present":n,"unknown":n},
+                            "present":{"absent":n,"present":0,"unknown":0},
+                            "unknown":{"absent":n,"present":0,"unknown":dyads-4*n}}
+              else:
+                  expected={"absent":{"absent":dyads-edges-n,"present":n,"unknown":0},
+                            "present":{"absent":n,"present":edges-n,"unknown":0},
+                            "unknown":{"absent":0,"present":0,"unknown":0}}
               assert v["live_endpoint_counts"]==[expected]*(w-1)
+              reason=("incomplete_relation_coverage" if partial else
+                      "structure_node_budget_exceeded" if n>MAX_ANALYSIS_NODES else None)
+              assert v["live_structure_reasons"]==[reason]*w
+              assert v["live_adjacent_structure_status"]==[("NOT_RUN" if reason else "OK")]*(w-1)
+              comparison=("incomplete_before_or_after_coverage" if partial else
+                          "analysis_budget_exceeded" if n>MAX_ANALYSIS_NODES else None)
+              assert v["final_adjacent_tracking_reasons"]==[comparison]*(w-2)+["incomplete_before_or_after_coverage"]
+              probes=[]
+              for i in range(w):
+                  probes.extend([{"probe":"POINT","edge_count":edges if i<w-1 else 0,
+                                  "complete":not partial and i<w-1},
+                                 {"probe":"AFTER_POINT","edge_count":0,"complete":False}])
+              assert v["final_source_time_probes"]==probes
               work=row["work"]
               assert work["live"]["network_records_indexed"]==n+w*(n+2)
               assert work["live"]["dirty_point_records_selected"]==w*(n+2)
@@ -480,26 +503,29 @@ jobs:
               storage=row["storage"]
               assert storage["receipt_files"]==v["event_count"]
               assert storage["relation_packets"]==w+c["predeadline_revisions"]+1
-              assert storage["known_runs"]==storage["relation_packets"]*(2*n-2)
+              assert storage["known_runs"]==storage["relation_packets"]*((n+2) if partial else (2*n-2))
               assert storage["relation_measurement_bytes"]>0
               if c["predeadline_revisions"]==0:
                   assert storage["positive_indices"]==storage["relation_packets"]*edges
-              # Compare only unchanged semantics, not obsolete packet or
-              # derived record identities from the replaced source format.
+              # All previously qualified workloads preserve exact outputs;
+              # the same source format and below-budget algorithms remain.
               old=previous.get(row["case"])
               if old is not None:
-                  assert c==old["configuration"]
-                  changed={"network_state_hash","behavior_journal_hash","head_checkpoint_hash",
-                      "live_known_zero_counts","live_endpoint_counts"}
-                  assert {k:x for k,x in v.items() if k not in changed}=={
-                      k:x for k,x in old["correctness"].items() if k not in changed}
+                  old_config=old["configuration"]
+                  assert {k:x for k,x in c.items() if k not in {"dyad_universe_per_wave","observed_dyads_per_wave"}}=={
+                      k:x for k,x in old_config.items() if k!="complete_observed_dyads_per_wave"}
+                  assert old_config["complete_observed_dyads_per_wave"]==dyads
+                  assert {k:v[k] for k in old["correctness"]}==old["correctness"]
                   assert work==old["work"]
-              print("OBSERVATION_SPARSE_INGRESS_JSON="+json.dumps({
-                  "case":row["case"],"actors":n,"known_dyads_per_wave":dyads,
-                  "positive_edges_per_wave":edges,"network_records":work["live"]["network_records_indexed"],
-                  "relation_measurement_bytes":storage["relation_measurement_bytes"],
-                  "known_runs":storage["known_runs"],"checkpoint_bytes":storage["checkpoint_bytes"],
-                  "receipt_bytes":storage["receipt_bytes"],"live_ns":row["timing"]["live"]["wall_ns"],
+                  assert storage["receipt_bytes"]==old["storage"]["receipt_bytes"]
+              print("OBSERVATION_LARGE_SPARSE_JSON="+json.dumps({
+                  "case":row["case"],"actors":n,"known_dyads_per_wave":known,
+                  "unknown_dyads_per_wave":dyads-known,"positive_edges_per_wave":edges,
+                  "network_records":work["live"]["network_records_indexed"],
+                  "analysis_reason":reason,"relation_measurement_bytes":storage["relation_measurement_bytes"],
+                  "checkpoint_bytes":storage["checkpoint_bytes"],"receipt_bytes":storage["receipt_bytes"],
+                  "live_ns":row["timing"]["live"]["wall_ns"],
+                  "replay_ns":row["timing"]["full_bridge_replay"]["wall_ns"],
                   "semantic_parity_verified":True},sort_keys=True))
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
