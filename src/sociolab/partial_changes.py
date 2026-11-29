@@ -6,30 +6,54 @@ declared complement of the two observed sets, not absent relationships.
 
 from __future__ import annotations
 
-from .partial_panels import PartialNetworkPanel, PartialNetworkWave
+from dataclasses import dataclass
+from .partial_panels import PartialNetworkPanel
 
 
 _STATES = ("absent", "present", "unknown")
 
 
-def _period_report(
-    before: PartialNetworkWave, after: PartialNetworkWave, dyad_count: int,
-) -> dict[str, object]:
-    old_present, old_absent = set(before.observed_present), set(before.observed_absent)
-    new_present, new_absent = set(after.observed_present), set(after.observed_absent)
-    old_known, new_known = old_present | old_absent, new_present | new_absent
+@dataclass(frozen=True, slots=True)
+class _EndpointWave:
+    time_index: int
+    source_revision: str
+    masks: tuple[tuple[int,int], ...]  # known, positive per source actor
 
-    # Only supplied observations are materialized. Even an entirely unknown
-    # large roster needs no N-by-N matrix or explicit unknown-dyad set.
-    aa = len(old_absent & new_absent)
-    ap = len(old_absent & new_present)
-    au = len(old_absent - new_known)
-    pa = len(old_present & new_absent)
-    pp = len(old_present & new_present)
-    pu = len(old_present - new_known)
-    ua = len(new_absent - old_known)
-    up = len(new_present - old_known)
-    uu = dyad_count - len(old_known | new_known)
+
+def _endpoint_wave(wave,positions):
+    # The public partial panel declares individual measured pairs. Convert
+    # those sparse pairs once into the same endpoint arithmetic used by
+    # canonical relation blocks; do not enumerate the unknown universe.
+    known=[0]*len(positions)
+    positive=[0]*len(positions)
+    for source,target in wave.observed_present:
+        i,j=positions[source],positions[target]
+        known[i]|=1<<j
+        positive[i]|=1<<j
+    for source,target in wave.observed_absent:
+        known[positions[source]]|=1<<positions[target]
+    return _EndpointWave(wave.time_index,wave.source_revision,tuple(zip(known,positive)))
+
+
+def _period_report(before: _EndpointWave, after: _EndpointWave, dyad_count: int) -> dict[str, object]:
+    aa=ap=au=pa=pp=pu=ua=up=union=0
+    old_known_count=new_known_count=old_positive_count=new_positive_count=0
+    for (ok,op),(nk,np) in zip(before.masks,after.masks):
+        oa,na=ok ^ op,nk ^ np
+        aa+=(oa & na).bit_count()
+        ap+=(oa & np).bit_count()
+        au+=(oa & ~nk).bit_count()
+        pa+=(op & na).bit_count()
+        pp+=(op & np).bit_count()
+        pu+=(op & ~nk).bit_count()
+        ua+=(na & ~ok).bit_count()
+        up+=(np & ~ok).bit_count()
+        union+=(ok | nk).bit_count()
+        old_known_count+=ok.bit_count()
+        new_known_count+=nk.bit_count()
+        old_positive_count+=op.bit_count()
+        new_positive_count+=np.bit_count()
+    uu=dyad_count-union
     transition_counts = {
         "absent": {"absent": aa, "present": ap, "unknown": au},
         "present": {"absent": pa, "present": pp, "unknown": pu},
@@ -50,11 +74,11 @@ def _period_report(
         "coverage_gained": ua + up,
         "coverage_lost": au + pu,
         "unknown_both": uu,
-        "observed_before": len(old_known),
-        "observed_after": len(new_known),
-        "positive_count_before": len(old_present),
-        "positive_count_after": len(new_present),
-        "positive_count_change": len(new_present) - len(old_present),
+        "observed_before": old_known_count,
+        "observed_after": new_known_count,
+        "positive_count_before": old_positive_count,
+        "positive_count_after": new_positive_count,
+        "positive_count_change": new_positive_count - old_positive_count,
         "positive_net_change_decomposition": {
             "observed_additions_minus_removals": ap - pa,
             "coverage_gained_present_minus_lost_present": up - pu,
@@ -85,6 +109,8 @@ def partial_panel_report(panel: PartialNetworkPanel) -> dict[str, object]:
             "state_counts": {"absent": absent, "present": present, "unknown": dyad_count - present - absent},
             "observed_dyad_count": present + absent,
         })
+    positions={actor:i for i,actor in enumerate(panel.actors)}
+    endpoints=[_endpoint_wave(wave,positions) for wave in panel.waves]
     return {
         "kind": "PARTIAL_NETWORK_OBSERVATION_REPORT",
         "dataset_id": panel.dataset_id,
@@ -102,7 +128,7 @@ def partial_panel_report(panel: PartialNetworkPanel) -> dict[str, object]:
         "waves": waves,
         "periods": [
             _period_report(before, after, dyad_count)
-            for before, after in zip(panel.waves, panel.waves[1:])
+            for before, after in zip(endpoints, endpoints[1:])
         ],
         "graph_analyses": {"status": "NOT_RUN", "reason": "observation-state counts only; no graph constructed"},
         "unknown_dyads_imputed": False,
