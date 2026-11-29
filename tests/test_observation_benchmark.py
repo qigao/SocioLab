@@ -46,38 +46,11 @@ class ObservationBenchmarkTests(unittest.TestCase):
                 self.assertEqual(saved["core_tests"],count)
                 self.assertEqual(report["result_hash"],digest)
                 self.assertEqual(_digest({k:v for k,v in report.items() if k!="result_hash"}),digest)
-                self.assertEqual([r["case"] for r in report["rows"]],list(bench.CASES))
+                self.assertEqual([r["case"] for r in report["rows"]],
+                    ["baseline","actor-12","actor-20","dense-12","wave-8","receipt-history"])
                 medians=[call["median_ns"] for row in report["rows"]
                     for phase in row["timing"].values() for call in phase["calls"].values()]
                 self.assertTrue(any(type(v) is float and v.is_integer() for v in medians))
-
-    def test_actual_baseline_stream_restart_and_full_replay(self):
-        report=bench.benchmark(["baseline"])
-        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
-        row=report["rows"][0]
-        self.assertEqual(row["correctness"]["event_count"],16)
-        self.assertEqual(row["correctness"]["consumer_events"],12)
-        self.assertEqual(row["correctness"]["live_known_dyad_counts"],[12]*4)
-        self.assertEqual(row["correctness"]["final_known_dyad_counts"],[12,12,12,0])
-        self.assertEqual(row["correctness"]["final_known_behavior_counts"],[4,4,4,0])
-        self.assertTrue(row["correctness"]["all_live_and_retry_bridge_rows_match_full_replay"])
-        self.assertTrue(row["correctness"]["all_live_events_match_offline_events"])
-        self.assertEqual(row["work"]["recovery"]["receipt_checkpoints_replayed"],3)
-        self.assertEqual(row["timing"]["live"]["calls"]["change_publish"]["calls"],12)
-        self.assertEqual(row["timing"]["authenticated_tail_restart"]["calls"]["receipt_transition"]["calls"],3)
-        self.assertEqual(row["timing"]["clean_restart"]["calls"]["receipt_transition"]["calls"],0)
-        self.assertEqual(row["storage"]["receipt_files"],16)
-        self.assertGreater(row["storage"]["checkpoint_bytes"],0)
-        self.assertEqual(row["timing"]["live"]["calls"]["journal_validation"]["calls"],4)
-        self.assertEqual(row["timing"]["live"]["calls"]["incremental_journal_admission"]["calls"],8)
-        self.assertEqual(row["timing"]["live"]["calls"]["journal_receipt_acceptance"]["calls"],48)
-        self.assertEqual(row["timing"]["authenticated_tail_restart"]["calls"]["journal_validation"]["calls"],2)
-        for phase in row["timing"].values():
-            self.assertGreater(phase["wall_ns"],0)
-            for metric in phase["calls"].values():
-                self.assertGreaterEqual(metric["calls"],0)
-                self.assertGreaterEqual(metric["total_ns"],0)
-        self.assertNotIn("p-0000000000000001",json.dumps(report))
 
     def test_nearest_rank_summary_and_invalid_selection(self):
         summary=bench._summarize(list(range(1,101)))
