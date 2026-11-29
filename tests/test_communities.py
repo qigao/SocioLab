@@ -9,7 +9,7 @@ from unittest.mock import patch
 import networkx as nx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from sociolab.communities import karate_community_report
+from sociolab.communities import karate_community_report, compare_communities
 from sociolab.cli import main
 from sociolab.references import karate_club_report
 
@@ -51,6 +51,23 @@ class CommunityReferenceTest(unittest.TestCase):
         report = json.loads(output.getvalue())
         self.assertEqual(report['algorithm'], 'networkx.community.greedy_modularity_communities')
         self.assertFalse(report['causal_effect_identified'])
+
+    def test_sparse_lineage_preserves_every_nonempty_intersection_and_optimal_weight(self):
+        # 990 unchanged singleton communities plus a small split/merge
+        # component. Only actual common-member overlaps are retained.
+        stable = [[f"p{i:04d}"] for i in range(990)]
+        a = [f"p{i:04d}" for i in range(990, 1000)]
+        before = stable + [a[:4], a[4:7], a[7:]]
+        after = stable + [a[:2], a[2:7], a[7:]]
+        report = compare_communities(before, after)
+        self.assertEqual(len(report["lineage"]), 994)
+        self.assertEqual(sum(row["overlap_count"] for row in report["lineage"]), 1000)
+        self.assertEqual(sum(row["overlap_count"] for row in report["matches"]), 998)
+        self.assertEqual(report["membership_stability"]["matched_member_fraction"], .998)
+        self.assertFalse(report["membership_stability"]["same_partition"])
+        self.assertEqual(sum("split" in row["events"] for row in report["lineage"]), 2)
+        self.assertEqual(sum("merge" in row["events"] for row in report["lineage"]), 2)
+        self.assertEqual(report, compare_communities(list(reversed(before)), list(reversed(after))))
 
     def test_fixed_reference_is_reproducible(self):
         a = karate_community_report()
