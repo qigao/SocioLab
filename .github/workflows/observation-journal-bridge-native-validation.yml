@@ -520,6 +520,35 @@ jobs:
                               "positive_maximum_betweenness_set_overlap_count",
                               "positive_maximum_betweenness_set_entered_count",
                               "positive_maximum_betweenness_set_left_count"))
+              community_joint=row["live_joint_community_behavior"]
+              assert len(community_joint)==w-1
+              for i,(joint,structure) in enumerate(zip(community_joint,v["live_adjacent_structure_summaries"])):
+                  assert joint["actor_count"]==n
+                  assert joint["behavior_missing_only"]==joint["both_missing"]==0
+                  if reason is not None:
+                      assert joint["status"]=="NOT_RUN" and joint["reason"]=="adjacent_complete_structure_required"
+                      assert joint["comparable_actors"]==0 and joint["community_unavailable_only"]==n
+                      assert joint["lineage_counts"] is None and joint["alignment_counts"] is None
+                      continue
+                  assert joint["status"]=="COMPARABLE" and joint["reason"] is None
+                  assert joint["comparable_actors"]==n and joint["community_unavailable_only"]==0
+                  lineage=joint["lineage_counts"]
+                  alignment=joint["alignment_counts"]
+                  decreases=sum((actor+i)%5==4 for actor in range(n))
+                  expected_rows={"decreased":decreases,"same":0,"increased":n-decreases}
+                  assert set(lineage)==set(alignment)==set(expected_rows)
+                  for behavior,count in expected_rows.items():
+                      events,anchors=lineage[behavior],alignment[behavior]
+                      assert set(events)=={"same_member_set","split_only","merge_only","split_and_merge"}
+                      assert set(anchors)=={"same_member_set","reciprocal_anchor","between_distinct_anchors",
+                          "tied_largest_overlap","unresolved_correspondence"}
+                      assert all(type(x) is int and x>=0 for x in (*events.values(),*anchors.values()))
+                      assert sum(events.values())==sum(anchors.values())==count
+                      assert events["same_member_set"]==anchors["same_member_set"]
+                      assert anchors["between_distinct_anchors"]<=events["split_and_merge"]
+                      if structure["same_partition"]:
+                          assert events["same_member_set"]==count
+                  assert (sum(c["same_member_set"] for c in lineage.values())==n)==structure["same_partition"]
               joint=row["live_joint_degree_behavior"]
               assert len(joint)==w-1
               for i,pair in enumerate(joint):
@@ -571,7 +600,7 @@ jobs:
               calls=row["timing"]["live"]["calls"]
               structural_metrics=("community_detection","community_lineage","component_structure",
                                   "exact_betweenness","community_structure","adjacent_community","upstream_louvain",
-                                  "joint_degree_behavior")
+                                  "joint_degree_behavior","joint_community_behavior")
               for phase in ("initialize","live","clean_restart","authoritative_tail_append",
                             "authenticated_tail_restart","offline_change_page"):
                   assert all(row["timing"][phase]["calls"][key]["calls"]==0 for key in structural_metrics)
@@ -582,6 +611,7 @@ jobs:
               assert derived["exact_betweenness"]["calls"]==(w if exact else 0)
               assert derived["upstream_louvain"]["calls"]==(w if reason is None else 0)
               assert derived["joint_degree_behavior"]["calls"]==w-1
+              assert derived["joint_community_behavior"]["calls"]==w-1
               assert calls["serialized_snapshot_admission"]["calls"]==0
               assert calls["journal_validation"]["calls"]==4
               assert calls["incremental_journal_admission"]["calls"]==2*w
@@ -673,6 +703,7 @@ jobs:
                   for field in ("live_edge_counts","live_known_dyad_counts","live_structure_summaries","live_adjacent_structure_summaries"):
                       assert v[field]==expected[field]
                   assert v["live_joint_degree_behavior"]==old["live_joint_degree_behavior"]
+                  assert v["live_joint_community_behavior"]==old["live_joint_community_behavior"]
                   assert v["receipt_bytes"]==old["storage"]["receipt_bytes"]
                   assert v["receipt_files"]==old["storage"]["receipt_files"]
                   assert len(v["event_hashes"])==c["live_requests"]+c["tail_requests"]
