@@ -64,22 +64,24 @@ class ObservationAnalysisWorker:
         self._latest=None
         self._result=None
         self._failure=None
+        self._closing=False
         self._closed=False
 
     def _start(self,state):
         with self._condition:
-            if self._thread is not None or self._closed:
+            if self._thread is not None or self._closing:
                 raise RuntimeError("analysis worker already used")
             self._pending=_job(state)
             self._latest=self._pending[0]
             self._thread=Thread(target=self._run,name="observation-analysis")
             self._thread.start()
+            self._condition.notify_all()
 
     def _offer(self,state):
         job=_job(state)
         with self._condition:
             self._raise_failure_locked()
-            if self._closed or self._thread is None:
+            if self._closing or self._thread is None:
                 raise RuntimeError("analysis worker is not running")
             if (job[0]["protocol_hash"]!=self._latest["protocol_hash"] or
                     job[0]["sequence"]!=self._latest["sequence"]+1):
@@ -93,8 +95,10 @@ class ObservationAnalysisWorker:
         cache=timeline._TimelineCache()
         while True:
             with self._condition:
-                self._condition.wait_for(lambda:self._pending is not None or self._closed)
+                self._condition.wait_for(lambda:self._pending is not None or self._closing)
                 if self._pending is None:
+                    self._closed=True
+                    self._condition.notify_all()
                     return
                 job=self._pending
                 self._pending=None
@@ -105,6 +109,7 @@ class ObservationAnalysisWorker:
                     self._failure=error
                     self._pending=None
                     self._result=None
+                    self._closing=True
                     self._closed=True
                     self._condition.notify_all()
                 return
@@ -157,7 +162,7 @@ class ObservationAnalysisWorker:
 
     def _close(self,*,drain):
         with self._condition:
-            self._closed=True
+            self._closing=True
             if not drain:
                 self._pending=None
                 self._latest=None
