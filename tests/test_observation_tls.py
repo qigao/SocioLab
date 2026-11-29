@@ -3,7 +3,6 @@
 All certificates are generated for this run in a temporary private directory.
 No production key, remote service, or mocked TLS handshake is involved.
 """
-from copy import deepcopy
 from hashlib import sha256
 import json
 import os
@@ -270,7 +269,9 @@ class ObservationTLSTests(unittest.TestCase):
                     with self.assertRaises(OSError):
                         self.call("reader","head",{})
                 self.assertTrue(finished.wait(10))
+                finished.clear()
                 self.assertEqual(self.call("reader","head",{})["receipt"]["sequence"],0)
+                self.assertTrue(finished.wait(10))
             finally:
                 if owner.is_alive():
                     self.call("administrator","shutdown",{})
