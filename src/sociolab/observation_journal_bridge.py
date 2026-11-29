@@ -10,7 +10,6 @@ from . import observation_store as store
 from .events import EventDataset, ingest_records
 from .network_tracking import initialize_network_tracking, apply_network_tracking_batch
 from .temporal_tracking import initialize_temporal_tracking, advance_temporal_tracking, _format_time
-from .snapshots import NetworkSnapshot
 from .tracking_store import _locked_store
 from .semantic_llm import _digest
 
@@ -164,14 +163,7 @@ def _limits(protocol):
 
 
 def _snapshot_summary(view):
-    snapshot=NetworkSnapshot.from_mapping(view["snapshot"])
-    value=snapshot.to_dict()
-    return _snapshot_summary_value(view,value)
-
-
-def _snapshot_summary_value(view,value):
-    # Value is already validated by the caller, or created by the owned
-    # stream. The summary neither mutates nor exports its private records.
+    value=view["snapshot"]
     return {"view_id":view["view_id"],"snapshot_hash":value["content_hash"],
         "source_time":value["view"]["at"],"complete":value["coverage"]["complete"],
         "registered_person_count":len(value["persons"]),"edge_count":len(value["edges"]),
@@ -182,7 +174,7 @@ def _snapshot_summary_value(view,value):
         "coverage_fingerprint":view["fingerprints"]["coverage"]}
 
 
-def _verify_projection(state,network_state,behavior_dataset,*,lookup=None,_owned=False):
+def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
     """Cross-check the existing materializer against independent packet counts."""
     timeline=state["head"]["timeline"]
     protocol=state["frozen"]["protocol"]
@@ -196,9 +188,7 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None,_owned
             return [r for r in records if r["kind"]==kind and op._time(r["occurred_at"])==at]
     rows=[]
     for view,wave,report in zip(network_state["views"],protocol["waves"],timeline["preflight"]["waves"]):
-        # Keep independent packet checks on every wave. Only the private
-        # stream may reuse a snapshot validated at creation or restoration.
-        value=view["snapshot"] if _owned else NetworkSnapshot.from_mapping(view["snapshot"]).to_dict()
+        value=view["snapshot"]
         at=op._time(wave["observed_at"])
         relations=lookup("relation.observed",at)
         measures=lookup("actor.attribute.observed",at)
@@ -231,7 +221,7 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None,_owned
             if (actual!=expected or actual_behavior!=expected_behavior or
                     {(e["source"],e["target"]) for e in value["edges"]}!={p for p,x in expected.items() if x==1}):
                 raise RuntimeError("projected relation or ordinal values differ from source packet")
-        rows.append({**_snapshot_summary_value(view,value),"known_dyad_count":len(relations),
+        rows.append({**_snapshot_summary(view),"known_dyad_count":len(relations),
             "explicit_zero_dyad_count":zeros,"known_behavior_count":len(measures)})
     return rows
 
