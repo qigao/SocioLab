@@ -282,7 +282,8 @@ class ForecastControlTests(unittest.TestCase):
             journals[effect]=initial[effect]
             plans[effect]=freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
                 self.panel_plan,initial[effect],outcome_source=SOURCE,action="support",
-                initial_history_waves=4,source_feature=SOURCE_FEATURE,r5_feature=feature)
+                initial_history_waves=4,source_feature=SOURCE_FEATURE,r5_feature=feature,
+                regularized_algorithms=["ridge","lasso","elastic_net"])
         with self.assertRaisesRegex(ValueError,"separate from both R5"):
             freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
                 self.panel_plan,initial[0],outcome_source={**SOURCE,"system":spec["relation"]["source_system"]},
@@ -324,6 +325,14 @@ class ForecastControlTests(unittest.TestCase):
                 model=forecast["models"]["language_network_source_r5_ols"]
                 self.assertEqual(model["status"],"OK")
                 self.assertEqual(model["rank"],6)
+                for candidate,specification in plans[effect]["candidate_models"].items():
+                    base=specification["baseline"]
+                    self.assertEqual(base,"language_network_source_r5_ols")
+                    self.assertEqual(forecast["models"][candidate]["status"],"OK")
+                    self.assertEqual(forecast["input"]["training_feature_hashes"][candidate],
+                        forecast["input"]["training_feature_hashes"][base])
+                    self.assertEqual(forecast["input"]["forecast_feature_hashes"][candidate],
+                        forecast["input"]["forecast_feature_hashes"][base])
                 for got,want in zip(model["coefficients"],(1,1,2,1,1,effect)):
                     self.assertAlmostEqual(got,want,places=9)
                 manifests[effect].append({"panel":panel,"forecast":forecast,"target_cutoff":None})
@@ -354,6 +363,8 @@ class ForecastControlTests(unittest.TestCase):
                 for name in ("r5_ols","language_network_r5_ols","language_network_source_r5_ols"):
                     self.assertEqual(missing["models"][name]["reason"],"missing_required_feature")
                 self.assertEqual(missing["models"]["persistence"]["status"],"OK")
+                for name in plans[2]["candidate_models"]:
+                    self.assertEqual(missing["models"][name]["reason"],"missing_required_feature")
             if i==4:
                 earlier_dataset,earlier_store,earlier_panel=self.history[3]
                 with self.assertRaisesRegex(ValueError,"issuance head is unavailable"):
@@ -371,6 +382,9 @@ class ForecastControlTests(unittest.TestCase):
                 full=report["models"]["language_network_source_r5_ols"]
                 base=report["models"]["language_network_source_ols"]
                 self.assertEqual(full["n_evaluated"],12)
+                for candidate,specification in plans[effect]["candidate_models"].items():
+                    self.assertEqual(report["models"][candidate]["n_evaluated"],12)
+                    self.assertIsNotNone(report["clipped_pooled_mae_differences"][candidate+"_minus_"+specification["baseline"]])
                 self.assertAlmostEqual(full["metrics"]["raw"]["mae"],0,places=9)
                 if effect:
                     self.assertGreater(base["metrics"]["raw"]["mae"],.1)

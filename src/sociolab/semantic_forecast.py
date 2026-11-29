@@ -4,7 +4,9 @@ Keep saved semantic-panel features at their issued versions. Train only on
 past outcome records and score separately on explicitly selected later receipts.
 """
 from copy import deepcopy
+from importlib.metadata import version
 from math import fsum, isfinite, sqrt
+import warnings
 
 import numpy as np
 
@@ -20,8 +22,8 @@ from . import observation_protocol as observation_protocol
 from .observation_alignment import _bind, _clock_alignment, _forecast_point_series
 
 UTC = {"kind": "utc"}
-PLAN = "sociolab.semantic-forecast-plan.v3"
-FORECAST = "sociolab.semantic-forecast-artifact.v3"
+PLAN = "sociolab.semantic-forecast-plan.v4"
+FORECAST = "sociolab.semantic-forecast-artifact.v4"
 MODELS = {
     "persistence": ("own_lag",),
     "own_lag_ols": ("intercept", "own_lag"),
@@ -29,6 +31,41 @@ MODELS = {
     "language_network_ols": ("intercept", "own_lag", "selected_topic_expression_count",
                              "coattendance_neighbors"),
 }
+
+
+REGULARIZED = {
+    "ridge":{"algorithm":"sklearn.linear_model.Ridge",
+        "parameters":{"alpha":1.0,"solver":"svd","fit_intercept":True}},
+    "lasso":{"algorithm":"sklearn.linear_model.Lasso",
+        "parameters":{"alpha":0.1,"fit_intercept":True,"max_iter":10000,
+            "tol":1e-8,"selection":"cyclic"}},
+    "elastic_net":{"algorithm":"sklearn.linear_model.ElasticNet",
+        "parameters":{"alpha":0.1,"l1_ratio":0.5,"fit_intercept":True,"max_iter":10000,
+            "tol":1e-8,"selection":"cyclic"}},
+}
+
+
+def _candidate_models(models,algorithms):
+    """Freeze a same-column algorithm comparison; no search on held-out data."""
+    if type(algorithms) is not list or any(type(a) is not str or a not in REGULARIZED
+            for a in algorithms) or len(set(algorithms))!=len(algorithms):
+        raise ValueError("explicit distinct registered regularized algorithms required")
+    base=next(reversed(models))
+    candidates={}
+    for key in REGULARIZED:
+        if key not in algorithms:
+            continue
+        name=base.removesuffix("_ols")+"_"+key
+        candidates[name]={"baseline":base,**deepcopy(REGULARIZED[key]),
+            "preprocessing":"TRAINING_ONLY_STANDARD_SCALER_UNPENALIZED_INTERCEPT"}
+    return candidates
+
+
+def _forecast_runtime(plan):
+    runtime=_runtime()
+    if plan["candidate_models"]:
+        runtime.update(sklearn=version("scikit-learn"),scipy=version("scipy"))
+    return runtime
 
 
 def _fields(value, names, label):
@@ -127,7 +164,7 @@ def _behavior_spec(actors, source, cutoff, target_at):
 
 
 def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
-          initial_history_waves, registration_outcome_cutoff, source_feature,r5_feature):
+          initial_history_waves, registration_outcome_cutoff, source_feature,r5_feature,regularized_algorithms):
     verify_panel_plan(dataset, store, panel_plan)
     source = _source(outcome_source)
     source_feature = _source_feature(source_feature)
@@ -162,6 +199,9 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
         folds.append({"fold_id": target["wave_id"], "history_wave_count": i,
             "origin_wave_id": origin["wave_id"], "origin_as_of": origin["as_of"],
             "target_at": target["end"], "score_as_of": target["as_of"]})
+    models=_model_features(source_feature,r5_feature)
+    candidates=_candidate_models(models,regularized_algorithms)
+    models.update({name:models[spec["baseline"]][:] for name,spec in candidates.items()})
     result = {"schema": PLAN, "profile": "SYNTHETIC_RESEARCH_ONLY",
         "panel_plan_hash": panel_plan["plan_hash"], "actors": actors,
         "outcome_source": source, "outcome_dataset": ctx["prefix_envelope"],
@@ -169,7 +209,8 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
         "registration_outcome_prefix_hash": ctx["prefix_content_hash"],
         "action": action, "initial_history_waves": initial_history_waves, "folds": folds,
         "source_feature":source_feature,"r5_feature":r5_feature,
-        "model_features":_model_features(source_feature,r5_feature),
+        "regularized_algorithms":[a for a in REGULARIZED if a in regularized_algorithms],
+        "candidate_models":candidates,"model_features":models,
         "outcome_independence": "SEPARATE_DECLARED_SOURCE_NOT_EXTERNALLY_VERIFIED",
         "primary_metric": "clipped_pooled_mae_all_planned_folds",
         "qualification_status": "NOT_ESTABLISHED"}
@@ -178,14 +219,15 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
 
 
 def freeze_semantic_forecast_plan(dataset, store, panel_plan, outcomes, *, outcome_source,
-                                  action, initial_history_waves, source_feature=None,r5_feature=None):
+                                  action, initial_history_waves, source_feature=None,r5_feature=None,regularized_algorithms=None):
     """Freeze model features and all future folds against the initial prefixes."""
     reg = panel_plan["registration"]
     if len(dataset.records) != reg["journal_cutoff"] or len(store.records) != reg["observation_cutoff"]:
         raise ValueError("forecast registration requires exact panel registration prefixes")
     return _plan(dataset, store, panel_plan, outcomes, outcome_source=outcome_source,
         action=action, initial_history_waves=initial_history_waves,
-        registration_outcome_cutoff=len(outcomes.records),source_feature=source_feature,r5_feature=r5_feature)
+        registration_outcome_cutoff=len(outcomes.records),source_feature=source_feature,r5_feature=r5_feature,
+        regularized_algorithms=[] if regularized_algorithms is None else regularized_algorithms)
 
 
 def _verify_plan(dataset, store, panel_plan, outcomes, plan):
@@ -196,7 +238,7 @@ def _verify_plan(dataset, store, panel_plan, outcomes, plan):
         outcome_source=plan["outcome_source"], action=plan["action"],
         initial_history_waves=plan["initial_history_waves"],
         registration_outcome_cutoff=plan["registration_outcome_cutoff"],source_feature=plan["source_feature"],
-        r5_feature=plan["r5_feature"])
+        r5_feature=plan["r5_feature"],regularized_algorithms=plan["regularized_algorithms"])
     if rebuilt != plan:
         raise ValueError("forecast plan does not replay exactly")
 
@@ -309,6 +351,46 @@ def _fit(train, last, y, source, name):
         "clipped_predictions": clipped, "clipping_count": count}
 
 
+def _regularized_reason(train,last):
+    if _missing(train) or _missing(last):
+        return "missing_required_feature"
+    if len(train)<=len(train[0]):
+        return "insufficient_training_rows"
+    return None
+
+
+def _fit_regularized(train,last,y,source,spec):
+    """Use upstream estimators; save only a raw-coordinate affine predictor."""
+    reason=_regularized_reason(train,last)
+    coefficients=None
+    raw=clipped=count=None
+    if reason is None:
+        from sklearn.exceptions import ConvergenceWarning
+        from sklearn.linear_model import Ridge,Lasso,ElasticNet
+        from sklearn.preprocessing import StandardScaler
+        classes={"sklearn.linear_model.Ridge":Ridge,"sklearn.linear_model.Lasso":Lasso,
+            "sklearn.linear_model.ElasticNet":ElasticNet}
+        x=np.asarray(train,dtype=np.float64)[:,1:]
+        scaler=StandardScaler()
+        scaled=scaler.fit_transform(x)
+        estimator=classes[spec["algorithm"]](**spec["parameters"])
+        # Nonconvergence is an explicit error, never an accepted estimate.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error",ConvergenceWarning)
+            estimator.fit(scaled,y)
+        slopes=np.asarray(estimator.coef_,dtype=np.float64)/scaler.scale_
+        intercept=float(estimator.intercept_-scaler.mean_@slopes)
+        coefficients=[intercept,*slopes.tolist()]
+        if not np.isfinite(coefficients).all():
+            raise ValueError("nonfinite regularized coefficients")
+        raw,clipped,count=_predictions(np.asarray(last,dtype=np.float64)@np.asarray(coefficients),
+            source["minimum"],source["maximum"])
+    return {"status":"OK" if reason is None else "NOT_ESTIMABLE","reason":reason,
+        "algorithm":spec["algorithm"],"coefficients":coefficients,
+        "rank":None,"singular_values":None,"condition_number":None,
+        "raw_predictions":raw,"clipped_predictions":clipped,"clipping_count":count}
+
+
 def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *, fold_id,
         r5_path=None,r5_cursors=None):
     """Fit on the supplied historical prefix only; no target argument exists."""
@@ -319,14 +401,16 @@ def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *
         raise ValueError("issue from the exact feature journal and sidecar origin prefixes")
     result = {"schema": FORECAST, "profile": "SYNTHETIC_RESEARCH_ONLY",
         "plan_hash": plan["plan_hash"], "actors": plan["actors"], "input": binding,
-        "models": {name: _fit(train, last, y, plan["outcome_source"], name) for name in plan["model_features"]},
-        "runtime": _runtime(), "external_issuance_attested": False,
+        "models": {name: (_fit_regularized(train[name],last[name],y,plan["outcome_source"],
+            plan["candidate_models"][name]) if name in plan["candidate_models"] else
+            _fit(train,last,y,plan["outcome_source"],name)) for name in plan["model_features"]},
+        "runtime": _forecast_runtime(plan), "external_issuance_attested": False,
         "qualification_status": "NOT_ESTABLISHED"}
     result["forecast_hash"] = _digest(result)
     return result
 
 
-def _validate_models(models, train, last, y, source, model_features):
+def _validate_models(models, train, last, y, source, model_features,candidates):
     """Check saved predictions against their declared coefficients; never refit."""
     if type(models) is not dict or set(models) != set(model_features):
         raise ValueError("exact frozen forecast model set required")
@@ -339,6 +423,21 @@ def _validate_models(models, train, last, y, source, model_features):
                 raise ValueError("invalid persistence diagnostics")
             reason = None
             expected = _predictions(np.asarray(last[name],dtype=np.float64)[:,0],low,high)
+        elif name in candidates:
+            if model["algorithm"]!=candidates[name]["algorithm"] or any(
+                    model[f] is not None for f in ("rank","singular_values","condition_number")):
+                raise ValueError("invalid saved regularized algorithm or diagnostics")
+            reason=_regularized_reason(train[name],last[name])
+            coef=model["coefficients"]
+            if reason is not None:
+                if coef is not None:
+                    raise ValueError("unavailable regularized model cannot have fitted coefficients")
+                expected=(None,None,None)
+            else:
+                if (type(coef) is not list or len(coef)!=len(model_features[name]) or
+                        any(type(v) not in (int,float) or not isfinite(v) for v in coef)):
+                    raise ValueError("invalid saved regularized coefficients")
+                expected=_predictions(np.asarray(last[name],dtype=np.float64)@np.asarray(coef),low,high)
         else:
             if model["algorithm"] != "numpy.linalg.lstsq":
                 raise ValueError("unexpected forecast algorithm")
@@ -371,7 +470,7 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
     _fields(forecast, "schema profile plan_hash actors input models runtime external_issuance_attested qualification_status forecast_hash", "forecast")
     if (forecast["schema"] != FORECAST or forecast["profile"] != "SYNTHETIC_RESEARCH_ONLY" or
             forecast["plan_hash"] != plan["plan_hash"] or forecast["actors"] != plan["actors"] or
-            forecast["runtime"] != _runtime() or forecast["external_issuance_attested"] is not False or
+            forecast["runtime"] != _forecast_runtime(plan) or forecast["external_issuance_attested"] is not False or
             forecast["qualification_status"] != "NOT_ESTABLISHED"):
         raise ValueError("forecast profile, plan, roster or runtime mismatch")
     original = forecast["input"]
@@ -388,7 +487,8 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
         r5_issuance=None if r5_evidence is None else r5_evidence["issuance_head"])
     if binding != original:
         raise ValueError("forecast input does not replay exactly")
-    _validate_models(forecast["models"], train, last, y, plan["outcome_source"],plan["model_features"])
+    _validate_models(forecast["models"], train, last, y, plan["outcome_source"],plan["model_features"],
+        plan["candidate_models"])
     fold = binding["fold"]
     if type(target_cutoff) is not int or target_cutoff <= k:
         raise ValueError("target outcome cutoff must be later than forecast history")
@@ -417,7 +517,7 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
             "n_evaluated":len(target) if ok else 0,
             "raw":_errors(model["raw_predictions"],target) if ok else None,
             "clipped":_errors(model["clipped_predictions"],target) if ok else None}
-    result = {"schema":"sociolab.semantic-forecast-score.v3","profile":"SYNTHETIC_RESEARCH_ONLY",
+    result = {"schema":"sociolab.semantic-forecast-score.v4","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"fold_id":fold["fold_id"],"forecast_hash":forecast["forecast_hash"],
         "target_cutoff":target_cutoff,"target_prefix_hash":ctx["prefix_content_hash"],
         "target_evidence_hash":_digest(evidence),"actor_count":len(target),"models":scores,
@@ -483,10 +583,11 @@ def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, fold
         if plan["source_feature"] is not None:
             pairs.extend((("language_network_source_r5_ols","language_network_source_ols"),
                 ("language_network_source_r5_ols","language_network_r5_ols")))
+    pairs.extend((name,spec["baseline"]) for name,spec in plan["candidate_models"].items())
     for name,base in pairs:
         a,b = models[name]["metrics"],models[base]["metrics"]
         comparisons[name+"_minus_"+base] = None if a is None or b is None else a["clipped"]["mae"]-b["clipped"]["mae"]
-    result = {"schema":"sociolab.semantic-forecast-evaluation.v3","profile":"SYNTHETIC_RESEARCH_ONLY",
+    result = {"schema":"sociolab.semantic-forecast-evaluation.v4","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"fold_count":len(scores),"actor_forecast_count":total,
         "scores":scores,"models":models,"clipped_pooled_mae_differences":comparisons,
         "qualification_status":"NOT_ESTABLISHED","external_issuance_attested":False,
