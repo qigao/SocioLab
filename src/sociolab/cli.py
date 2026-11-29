@@ -441,6 +441,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_rpc.add_argument("params", help="JSON file containing the exact method parameters")
     observation_audit = observation_actions.add_parser("audit-inspect", help="verify a stopped private operation audit and report aggregate status")
     observation_audit.add_argument("audit")
+    observation_audit.add_argument("--expected-sha256", help="independently retained exact audit file digest")
+    observation_archive = observation_actions.add_parser("audit-archive", help="copy one verified stopped audit into a private bounded archive directory")
+    observation_archive.add_argument("audit")
+    observation_archive.add_argument("destination")
+    observation_archive.add_argument("--max-archive-bytes", type=int, required=True)
     observation_analyze = observation_actions.add_parser("analyze", help="analyze a verified committed snapshot outside the writer lock")
     observation_analyze.add_argument("store")
     observation_bridge = observation_actions.add_parser("bridge", help="replay a synthetic store through existing journal and network tracking engines")
@@ -615,7 +620,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     tls_config=None if args.tls_config is None else read_study_json(args.tls_config))
             elif args.action == "audit-inspect":
                 from .observation_audit import inspect_operation_audit
-                report = inspect_operation_audit(args.audit)
+                report = inspect_operation_audit(args.audit,expected_sha256=args.expected_sha256)
+            elif args.action == "audit-archive":
+                from .observation_audit import archive_operation_audit
+                report = archive_operation_audit(args.audit,args.destination,max_archive_bytes=args.max_archive_bytes)
             elif args.action == "analyze":
                 from .observation_analysis import analyze_observation_store
                 report = analyze_observation_store(args.store)
