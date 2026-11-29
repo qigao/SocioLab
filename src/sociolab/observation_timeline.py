@@ -1,0 +1,199 @@
+"""Private read-only wave checkpoints on a frozen observation protocol.
+
+Reuse partial endpoint and community analysis. This is not event-time
+tracking, source authentication, participant admission or causal inference.
+"""
+from collections import Counter
+from copy import deepcopy
+from importlib.metadata import version
+
+import networkx as nx
+
+from . import observation_protocol as op
+from .changes import _structure
+from .communities import community_report, compare_communities
+from .partial_changes import _period_report
+from .partial_panels import PartialNetworkWave
+from .semantic_llm import _digest
+
+SCHEMA="sociolab.observation-timeline.v1"
+ADVANCE="sociolab.observation-timeline-advance.v1"
+MAX_STRUCTURE_EDGES=2000
+
+
+def _usable(packet):
+    return packet is not None and packet["on_time"]
+
+
+def _relation_wave(protocol_hash,wave,actors,packet):
+    present,absent=[],[]
+    if _usable(packet):
+        for i,row in enumerate(packet["data"]["measurements"]):
+            for j,x in enumerate(row):
+                if i!=j and x==1:
+                    present.append((actors[i],actors[j]))
+                elif i!=j and x==0:
+                    absent.append((actors[i],actors[j]))
+    # A missing or late packet is entirely unknown; no effective source
+    # measurement is invented. Keep the packet status in the preflight.
+    revision=_digest([protocol_hash,wave["wave_id"],"relation",
+        packet["hash"] if _usable(packet) else None])
+    return PartialNetworkWave(wave["time_index"],revision,tuple(present),tuple(absent))
+
+
+def _behavior_values(packet,n):
+    return packet["data"]["measurements"][:] if _usable(packet) else [None]*n
+
+
+def _behavior_summary(values):
+    known=[v for v in values if v is not None]
+    return {"known_actor_count":len(known),"unknown_actor_count":len(values)-len(known),
+        "observed_level_counts":{str(k):v for k,v in sorted(Counter(known).items())},
+        "status":"OBSERVED" if known else "NO_KNOWN_BEHAVIOR"}
+
+
+def _behavior_changes(before,after):
+    pairs=[(a,b) for a,b in zip(before,after) if a is not None and b is not None]
+    return {"status":"COMPARABLE" if pairs else "NO_KNOWN_OVERLAP",
+        "known_overlap":len(pairs),"increased":sum(b>a for a,b in pairs),
+        "decreased":sum(b<a for a,b in pairs),"same":sum(a==b for a,b in pairs),
+        "coverage_gained":sum(a is None and b is not None for a,b in zip(before,after)),
+        "coverage_lost":sum(a is not None and b is None for a,b in zip(before,after)),
+        "unknown_both":sum(a is None and b is None for a,b in zip(before,after)),
+        "meaning":"ORDINAL_ENDPOINT_DIRECTION_NOT_BEHAVIOR_EVENT_COUNT"}
+
+
+def _structure_summary(actors,wave,coverage,conflict):
+    if coverage["status"]!="ON_TIME" or coverage["present_actors"]!=len(actors) or coverage["unknown"]:
+        return {"status":"NOT_RUN","reason":"incomplete_relation_coverage"},None,None
+    if conflict:
+        return {"status":"NOT_RUN","reason":"actor_status_disagreement"},None,None
+    edges=len(wave.observed_present)
+    if edges>MAX_STRUCTURE_EDGES:
+        return {"status":"NOT_RUN","reason":"structure_edge_budget_exceeded",
+            "directed_edge_count":edges,"directed_density":edges/(len(actors)*(len(actors)-1))},None,None
+    graph=nx.DiGraph()
+    graph.add_nodes_from(actors)
+    graph.add_edges_from(wave.observed_present)
+    structure=_structure(graph)
+    community=community_report(graph,algorithm="louvain",seed=0,resolution=1.0,weight=None)
+    centrality=nx.betweenness_centrality(graph,normalized=True,weight=None)
+    maximum=max(centrality.values())
+    top={a for a,v in centrality.items() if v==maximum} if maximum>0 else set()
+    result={"status":"OK","reason":None,"directed_edge_count":edges,
+        "directed_density":float(nx.density(graph)),
+        "weak_component_count":structure["weak_component_count"],
+        "strong_component_count":structure["strong_component_count"],
+        "isolate_count":len(structure["isolates"]),
+        "community_status":community["status"],"community_count":community["community_count"],
+        "community_sizes":sorted(len(g) for g in community["communities"]),
+        "modularity":community["modularity"],
+        "maximum_unweighted_betweenness":maximum,
+        "positive_betweenness_actor_count":sum(v>0 for v in centrality.values()),
+        "positive_maximum_betweenness_actor_count":len(top)}
+    return result,community["communities"],top
+
+
+def _community_changes(actors,before,after,top_before,top_after):
+    if before is None or after is None:
+        return {"status":"NOT_RUN","reason":"adjacent_complete_structure_required"}
+    lineage=compare_communities(before,after,observable=actors)
+    splits={x["before_index"] for x in lineage["lineage"] if "split" in x["events"]}
+    merges={x["after_index"] for x in lineage["lineage"] if "merge" in x["events"]}
+    return {"status":"OK","reason":None,
+        "same_partition":lineage["membership_stability"]["same_partition"],
+        "matched_member_fraction":lineage["membership_stability"]["matched_member_fraction"],
+        "split_source_community_count":len(splits),"merge_destination_community_count":len(merges),
+        "equal_weight_matching_candidate_count":len(lineage["matching_ambiguity"]["equal_weight_candidates"]),
+        "positive_maximum_betweenness_set_same":top_before==top_after,
+        "positive_maximum_betweenness_set_overlap_count":len(top_before&top_after),
+        "positive_maximum_betweenness_set_entered_count":len(top_after-top_before),
+        "positive_maximum_betweenness_set_left_count":len(top_before-top_after),
+        "meaning":"PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE"}
+
+
+def observation_timeline(frozen,packets,*,as_of):
+    """Build aggregate wave timeline only from available closed synthetic packets."""
+    protocol,spec,instant,selected,withdrawal=op._collect_packets(frozen,packets,as_of)
+    preflight=op._preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of)
+    result={"schema":SCHEMA,"protocol_hash":frozen["protocol_hash"],"as_of":as_of,
+        "preflight":preflight,"analysis_status":"OK","analysis_reason":None,
+        "analysis_settings":{"engine":"networkx","engine_version":version("networkx"),
+            "algorithm":"louvain","seed":0,"resolution":1.0,"weight":None,
+            "maximum_structure_edges":MAX_STRUCTURE_EDGES},
+        "waves":[],"adjacent_changes":[],
+        "semantic_status":"NOT_REQUESTED_NO_MESSAGE_EVIDENCE",
+        "activity_projection_status":"NOT_REQUESTED_NO_ACTIVITY_OBSERVATIONS",
+        "source_time_policy":"CLOSED_PLANNED_WAVES_ONLY",
+        "interpretation":"OBSERVED_ENDPOINT_AND_COVERAGE_CHANGES_NOT_CONTINUOUS_EVENTS",
+        "authorization_verified":False,"observations_admitted":False,
+        "historical_timestamp_authenticated":False,"individual_measurements_exported":False,
+        "actor_tokens_exported":False,"model_fitted":False,"forecast_validated":False,
+        "causal_effect_identified":False,"graph_mutated":False,"public_release_safe":False}
+    if withdrawal:
+        result.update(analysis_status="WITHHELD",analysis_reason="withdrawal_requires_governance_review")
+    elif protocol["origin"]!="synthetic":
+        result.update(analysis_status="WITHHELD",analysis_reason="external_observation_requires_separate_admission")
+    else:
+        actors=protocol["actors"]
+        n=len(actors)
+        previous=None
+        for wave,coverage in zip(protocol["waves"],preflight["waves"]):
+            if not coverage["receipt_window_closed"]:
+                continue
+            wid=wave["wave_id"]
+            relation=_relation_wave(frozen["protocol_hash"],wave,actors,selected.get((wid,"relation")))
+            behavior=_behavior_values(selected.get((wid,"behavior")),n)
+            structure,partition,top=_structure_summary(actors,relation,coverage["stream_coverage"]["relation"],
+                coverage["actor_status_disagreement_count"])
+            row={"wave_id":wid,"time_index":wave["time_index"],
+                "relation_observation_fingerprint":relation.source_revision,
+                "relation_coverage":deepcopy(coverage["stream_coverage"]["relation"]),
+                "behavior_coverage":deepcopy(coverage["stream_coverage"]["behavior"]),
+                "actor_status_disagreement_count":coverage["actor_status_disagreement_count"],
+                "network_structure":structure,"behavior":_behavior_summary(behavior)}
+            result["waves"].append(row)
+            if previous is not None:
+                old_id,old_relation,old_behavior,old_partition,old_top=previous
+                changes=_period_report(old_relation,relation,n*(n-1))
+                changes["status"]="COMPARABLE" if changes["known_overlap"] else "NO_KNOWN_OVERLAP"
+                result["adjacent_changes"].append({"from_wave_id":old_id,"to_wave_id":wid,
+                    "relation":changes,"behavior":_behavior_changes(old_behavior,behavior),
+                    "structure":_community_changes(actors,old_partition,partition,old_top,top)})
+            previous=wid,relation,behavior,partition,top
+        if not result["waves"]:
+            result.update(analysis_status="PENDING",analysis_reason="no_closed_planned_wave")
+    result["result_hash"]=_digest(result)
+    return result
+
+
+def advance_observation_timeline(frozen,packets,previous,*,as_of):
+    """Replay the entire prior checkpoint; reject silent past edits or receipts.
+
+    The caller retains original packets and checkpoint privately. This does
+    not authenticate receipt times or persist data, and is not a deletion API.
+    """
+    if type(previous) is not dict or previous.get("schema")!=SCHEMA:
+        raise ValueError("previous observation timeline required")
+    if previous.get("protocol_hash")!=frozen["protocol_hash"]:
+        raise ValueError("previous timeline protocol mismatch")
+    old=op._time(previous["as_of"])
+    if op._time(as_of)<=old:
+        raise ValueError("advance requires a strictly later analysis instant")
+    # Validate all packets before selecting the historical receipt prefix.
+    _,_,_,selected,_=op._collect_packets(frozen,packets,as_of)
+    prior=[p["data"] for p in selected.values() if op._time(p["data"]["received_at"])<=old]
+    if observation_timeline(frozen,prior,as_of=previous["as_of"])!=previous:
+        raise ValueError("previous timeline does not replay exactly from retained receipts")
+    current=observation_timeline(frozen,packets,as_of=as_of)
+    new=[p for p in selected.values() if op._time(p["data"]["received_at"])>old]
+    before_closed=sum(w["receipt_window_closed"] for w in previous["preflight"]["waves"])
+    after_closed=sum(w["receipt_window_closed"] for w in current["preflight"]["waves"])
+    result={"schema":ADVANCE,"protocol_hash":frozen["protocol_hash"],
+        "previous_result_hash":previous["result_hash"],"next":current,
+        "new_packet_count":len(new),"new_late_packet_count":sum(not p["on_time"] for p in new),
+        "newly_closed_wave_count":after_closed-before_closed,
+        "historical_receipt_prefix_replayed":True,"external_timestamp_authenticated":False,
+        "retained_previous_report_erased":False,"graph_mutated":False}
+    result["result_hash"]=_digest(result)
+    return result
