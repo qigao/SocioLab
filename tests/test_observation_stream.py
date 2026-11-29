@@ -164,7 +164,7 @@ class ObservationStreamTests(unittest.TestCase):
         self.assertEqual(local.call_count,4)
         for call in local.call_args_list:
             dataset,view,cutoff,selected,entities,prefix=call.args
-            self.assertEqual(len(selected),17)
+            self.assertEqual(len(selected),6)
             self.assertEqual(set(entities),set(ACTORS))
             self.assertTrue(all(r["occurred_at"]==view["at"] for r in selected))
             self.assertEqual(cutoff,len(dataset.records))
@@ -172,12 +172,12 @@ class ObservationStreamTests(unittest.TestCase):
             self.assertEqual(snapshots._materialize_indexed_point(*call.args).to_dict(),
                 snapshots.materialize_snapshot(dataset,view,knowledge_cutoff=cutoff).to_dict())
         work=rows[-1]["work"]
-        self.assertEqual(work["network_records_indexed"],72)
+        self.assertEqual(work["network_records_indexed"],28)
         self.assertEqual(work["behavior_records_indexed"],20)
-        self.assertEqual(work["dirty_point_records_selected"],68)
+        self.assertEqual(work["dirty_point_records_selected"],24)
         self.assertEqual(work["point_verification_lookups"],112)
-        self.assertEqual(rows[-2]["work"]["network_records_indexed"],72)
-        self.assertEqual(rows[-2]["work"]["dirty_point_records_selected"],68)
+        self.assertEqual(rows[-2]["work"]["network_records_indexed"],28)
+        self.assertEqual(rows[-2]["work"]["dirty_point_records_selected"],24)
         self.assert_oracle(rows)
 
     def test_exact_effective_heads_and_point_buckets_after_revision_retraction_and_withdrawal(self):
@@ -233,7 +233,7 @@ class ObservationStreamTests(unittest.TestCase):
             store._load(root,visitor=indexed.visit)
         index=indexed.network_index
         dataset=EventDataset.from_mapping(indexed.network_state["dataset"])
-        prior=next(r for r in dataset.as_known() if r["kind"]=="relation.observed")
+        prior=next(r for r in dataset.as_known() if r["kind"]==online.KIND)
         raw={**deepcopy(bridge._body(prior)),"operation":"assert",
             "supersedes":prior["record_id"],"record_id":_digest(["moved",prior["record_id"]])}
         raw["occurred_at"]=self.f["protocol"]["waves"][1]["observed_at"]
@@ -295,4 +295,4 @@ class ObservationStreamTests(unittest.TestCase):
         projection.visit(state)
         self.assertIs(projection._load_network(),changed)
         self.assertEqual(len(initial.records),len(ACTORS))
-        self.assertEqual(len(changed.records),len(ACTORS)+17)
+        self.assertEqual(len(changed.records),len(ACTORS)+6)

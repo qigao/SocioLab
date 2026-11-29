@@ -15,6 +15,7 @@ import networkx as nx
 from ._json import unique_object
 from .dataset import ORIGINS
 from .events import EventDataset, parse_time
+from . import relation_blocks as blocks
 from .annotation_schema import LABELS, validate_method, validate_taxonomy
 
 
@@ -689,28 +690,71 @@ def _materialize_from_temporal(dataset, view, temporal, cutoff, prefix):
     annotation_summary = None
     if mode == "state":
         by_relation: dict[tuple[str, str], list[dict]] = {}
+        block_rows = []
         for record in temporal.records:
-            if record["kind"] not in {"relation.observed", "relation.changed"}:
+            kind = record["kind"]
+            if kind not in {"relation.observed", "relation.changed", blocks.KIND}:
                 continue
             payload = record["payload"]
             if payload["layer"] != view["layer"]:
                 continue
-            if payload["directed"] != view["directed"]:
+            if (True if kind == blocks.KIND else payload["directed"]) != view["directed"]:
                 raise ValueError("a relation layer cannot silently change direction")
+            if kind == blocks.KIND:
+                if not temporal.contains(record, at):
+                    continue
+                actors = [temporal.identity(a) for a in payload["actors"]]
+                positions = {a: i for i, a in enumerate(actors)}
+                eligible_mask = sum(1 << i for i, a in enumerate(actors) if a in people)
+                known_masks, positives = [], []
+                participating = 0
+                for i, row in enumerate(payload["rows"]):
+                    mask = blocks.known_mask(row)
+                    targets = set(row["positive"])
+                    known_masks.append(mask)
+                    positives.append(targets)
+                    if not eligible_mask & (1 << i):
+                        continue
+                    eligible_known = mask & eligible_mask
+                    if eligible_known:
+                        participating |= (1 << i) | eligible_known
+                    for j in row["positive"]:
+                        if eligible_mask & (1 << j):
+                            by_relation.setdefault((actors[i], actors[j]), [])
+                if participating:
+                    # A known-zero-only block is still selected evidence.
+                    # Detect an explicit unobserved declaration without
+                    # materializing every zero dyad as an edge candidate.
+                    temporal.ensure_observed(tuple(a for i, a in enumerate(actors)
+                        if participating & (1 << i)), at=at)
+                    selected.add(record["record_id"])
+                block_rows.append((record["record_id"], positions, known_masks, positives))
+                continue
             a, b = temporal.identity(payload["source"]), temporal.identity(payload["target"])
             if not view["directed"] and b < a:
                 a, b = b, a
             by_relation.setdefault((a, b), []).append(record)
+        # Only explicit single-dyad facts and positive block entries need
+        # candidates. A known zero can conflict with a positive assertion,
+        # but can never create an edge by itself.
         for (a, b), relation_records in by_relation.items():
-            effective = temporal.state_candidates(relation_records, at)
-            if a not in people or b not in people or not effective:
+            if a not in people or b not in people:
                 continue
+            effective = temporal.state_candidates(relation_records, at)
             strengths = {r["payload"]["strength"] for r in effective}
+            evidence = [r["record_id"] for r in effective]
+            if effective:
+                temporal.ensure_observed((a, b), at=at)
+            for rid, positions, known_masks, positives in block_rows:
+                i, j = positions.get(a), positions.get(b)
+                if i is not None and j is not None and known_masks[i] & (1 << j):
+                    strengths.add(int(j in positives[i]))
+                    evidence.append(rid)
+            if not strengths:
+                continue
             if len(strengths) != 1:
                 raise ValueError("conflicting simultaneous or overlapping relation assertions")
-            evidence = [r["record_id"] for r in effective]
-            temporal.ensure_observed((a, b), at=at)
-            selected.update(evidence)  # explicit zero state is evidence, not an edge
+            selected.update(evidence)
             strength = next(iter(strengths))
             if strength > 0:
                 add_edge(a, b, strength, evidence)

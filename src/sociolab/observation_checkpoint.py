@@ -19,7 +19,7 @@ from . import observation_journal_bridge as bridge
 from .tracking_store import _fsync_directory
 from ._json import unique_object
 
-SCHEMA="sociolab.observation-stream-cache.v2"
+SCHEMA="sociolab.observation-stream-cache.v3"
 
 
 def _canonical(value):

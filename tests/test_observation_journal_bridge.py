@@ -12,6 +12,7 @@ from unittest.mock import patch
 from sociolab import observation_journal_bridge as bridge
 from sociolab import observation_store as store
 from sociolab.events import EventDataset
+from sociolab import relation_blocks as blocks
 from sociolab.tracking_store import _locked_store
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
@@ -75,10 +76,10 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         before={p.name:p.read_bytes() for p in self.path.glob("*.json")}
         r=bridge.replay_observation_journal_bridge(self.path)
         self.assertEqual(r["head_checkpoint_hash"],closed["checkpoint_hash"])
-        self.assertEqual(r["network_knowledge_cutoff"],21)
+        self.assertEqual(r["network_knowledge_cutoff"],10)
         self.assertEqual(r["behavior_knowledge_cutoff"],8)
         last=r["checkpoints"][-1]
-        self.assertEqual((last["network_records_appended"],last["behavior_records_appended"]),(17,4))
+        self.assertEqual((last["network_records_appended"],last["behavior_records_appended"]),(6,4))
         first=last["waves"][0]
         self.assertTrue(first["complete"])
         self.assertEqual((first["known_dyad_count"],first["explicit_zero_dyad_count"],first["edge_count"]),(12,8,4))
@@ -100,9 +101,11 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         b=p.behavior
         self.assertNotEqual(n.dataset_id,b.dataset_id)
         self.assertEqual(n.clock,b.clock)
-        relation=[x for x in n.as_known() if x["kind"]=="relation.observed"]
+        relation=[x for x in n.as_known() if x["kind"]==blocks.KIND]
         behavior=[x for x in b.as_known() if x["kind"]=="actor.attribute.observed"]
-        self.assertEqual(len(relation),12)
+        self.assertEqual(len(relation),1)
+        self.assertEqual(relation[0]["payload"]["actors"],ACTORS)
+        self.assertEqual(blocks.counts(relation[0]["payload"]),(12,4))
         self.assertEqual(len(behavior),4)
         self.assertTrue(all(x["valid_interval"] is None and x["occurred_at"]==when(7)
             and x["recorded_at"]==when(8) for x in relation+behavior))
@@ -164,7 +167,7 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         self.assertEqual(r["checkpoints"][:-1],before["checkpoints"])
         last=r["checkpoints"][-1]
         self.assertEqual(last["receipt_sequence"],closed["sequence"]+1)
-        self.assertEqual(last["tracking_transition"]["source"]["retraction_count"],12)
+        self.assertEqual(last["tracking_transition"]["source"]["retraction_count"],1)
         self.assertEqual(last["tracking_transition"]["source"]["revised_assertion_count"],1)
         row=last["waves"][0]
         self.assertFalse(row["complete"])
@@ -203,7 +206,7 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         self.assertTrue(all(w["known_dyad_count"]==0 and w["known_behavior_count"]==0
             and not w["complete"] for w in r["checkpoints"][-1]["waves"]))
         self.assertTrue(all(p["snapshot"]["edge_count"]==0 for p in r["source_time_probes"]))
-        self.assertEqual(r["checkpoints"][-1]["tracking_transition"]["source"]["retraction_count"],17)
+        self.assertEqual(r["checkpoints"][-1]["tracking_transition"]["source"]["retraction_count"],6)
 
     def test_actor_status_disagreement_conservatively_blocks_complete_graph(self):
         self.p[1]["actor_status"][0]="ABSENT"

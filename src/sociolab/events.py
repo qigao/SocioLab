@@ -16,6 +16,7 @@ import math
 import re
 
 from ._json import unique_object
+from . import relation_blocks as blocks
 from .annotation_schema import (
     ANNOTATION_FIELDS, CONTENT_FIELDS,
     validate_annotation_payload, validate_content_payload,
@@ -43,6 +44,7 @@ _PAYLOAD_FIELDS = {
     "interaction.observed": {"actor", "target", "action", "topic"},
     "relation.observed": {"layer", "source", "target", "directed", "strength"},
     "relation.changed": {"layer", "source", "target", "directed", "strength"},
+    blocks.KIND: {"layer", "actors", "rows"},
     "coverage.observed": {"population", "layer", "actors", "status"},
     "content.observed": CONTENT_FIELDS,
     "annotation.recorded": ANNOTATION_FIELDS,
@@ -166,6 +168,16 @@ def _validate_payload(kind: str, payload: object) -> None:
             if type(payload["directed"]) is not bool:
                 raise ValueError("relation directed must be boolean")
             _nonnegative_number(payload["strength"], "relation strength")
+        case "relation.block.observed":
+            _text(payload["layer"], "relation block layer")
+            actors = payload["actors"]
+            if type(actors) is not list or not 2 <= len(actors) <= blocks.MAX_ACTORS:
+                raise ValueError("relation block actor budget exceeded")
+            for actor in actors:
+                _text(actor, "relation block actor")
+            if actors != sorted(set(actors)):
+                raise ValueError("relation block actors must be sorted and unique")
+            blocks.validate_rows(payload["rows"], len(actors))
         case "coverage.observed":
             _text(payload["population"], "coverage population")
             _text(payload["layer"], "coverage layer")
@@ -199,7 +211,7 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         start = parse_time(interval[0], clock)
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
-        if record["kind"] in {"content.observed", "annotation.recorded"}:
+        if record["kind"] in {"content.observed", "annotation.recorded", blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -306,6 +318,10 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
     elif kind in {"relation.observed", "relation.changed"}:
         if entity(payload["source"], "person") == entity(payload["target"], "person"):
             raise ValueError("relation becomes a self-tie after identity resolution")
+    elif kind == blocks.KIND:
+        actors = [entity(actor, "person") for actor in payload["actors"]]
+        if len(set(actors)) != len(actors):
+            raise ValueError("relation block actors duplicate an identity after resolution")
     elif kind == "coverage.observed":
         actors = [entity(actor, "person") for actor in payload["actors"]]
         if len(set(actors)) != len(actors):
@@ -511,7 +527,7 @@ class _FixedRosterJournal:
         self._value = dataset.to_dict()
         self._kinds = frozenset(kinds)
         if not self._kinds <= {"membership.observed", "coverage.observed",
-                               "relation.observed", "actor.attribute.observed"}:
+                               blocks.KIND, "relation.observed", "actor.attribute.observed"}:
             raise ValueError("incremental admission requires a fixed-roster observation profile")
         self._by_id = {}
         self._latest = {}

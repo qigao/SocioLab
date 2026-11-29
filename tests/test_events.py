@@ -58,6 +58,38 @@ def interaction(record_id="speech", **kwargs):
 
 
 class EventDatasetTest(unittest.TestCase):
+    def test_relation_block_canonical_admission_rejects_ambiguous_or_invalid_dyads(self):
+        base=ingest_records(empty_dataset(),[entity_record(a) for a in ("A","B","C")],
+            received_at=RECEIPT)
+        payload={"layer":"trust","actors":["A","B","C"],"rows":[
+            {"known":[[1,3]],"positive":[2]},
+            {"known":[[0,1]],"positive":[]},
+            {"known":[],"positive":[]}]}
+        record=raw_record("block","relation.block.observed",payload)
+        accepted=ingest_records(base,[record],received_at=LATER)
+        self.assertEqual(accepted.records[-1]["payload"],payload)
+        malformed=[]
+        for key,value in (("known",[[1,2],[2,3]]),("known",[[0,1]]),
+                ("known",[[1,4]]),("known",[[True,3]]),("positive",[0]),
+                ("positive",[2,2]),("positive",[2,1])):
+            bad=deepcopy(record)
+            bad["payload"]["rows"][0][key]=value
+            malformed.append(bad)
+        unknown=deepcopy(record)
+        unknown["payload"]["actors"]=["A","B","D"]
+        malformed.append(unknown)
+        unsorted=deepcopy(record)
+        unsorted["payload"]["actors"]=["B","A","C"]
+        malformed.append(unsorted)
+        interval={**record,"valid_interval":[0,1]}
+        malformed.append(interval)
+        for bad in malformed:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ingest_records(base,[bad],received_at=LATER)
+        alias=raw_record("alias","identity.mapped",{"alias":"A","canonical":"B"})
+        with self.assertRaisesRegex(ValueError,"duplicate an identity"):
+            ingest_records(accepted,[alias],received_at=LATER)
+
     def test_exact_roundtrip_and_public_values_do_not_mutate_journal(self):
         original = populated_dataset().to_dict()
         dataset = EventDataset.from_mapping(original)
