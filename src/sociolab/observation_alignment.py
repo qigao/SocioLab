@@ -224,30 +224,36 @@ def _forecast_point_series(path,dataset,plan,saved,binding,cursors,measure,*,iss
     return _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,issuance)
 
 
-def _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,issuance):
+def _point_values(point,positions,measure):
+    relation,behavior,metadata=point
+    if metadata["actor_status_disagreement_count"]:
+        values=[None]*len(positions)
+    elif measure=="ordinal_behavior":
+        values=behavior
+    else:
+        # Arithmetic reference with identical known masks; never impute unknowns.
+        zero=timeline._EndpointWave(relation.time_index,relation.source_revision,
+            tuple((known,0) for known,_ in relation.masks))
+        incoming,outgoing=timeline._incident_partner_changes(zero,relation)
+        pairs=incoming if measure=="incoming_degree" else outgoing
+        values=[None if pair is None else pair[0] for pair in pairs]
+    row=[None]*len(positions)
+    for j,position in enumerate(positions):
+        row[position]=values[j]
+    return row
+
+
+def _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,issuance,*,cache=None):
     """Single feature arithmetic for stopped and sampled live histories."""
     if withdrawn:
         raise ValueError("R5 withdrawal requires governance review before forecast or scoring")
     series=[]
-    for i in range(len(saved["waves"])):
-        relation,behavior,metadata=selected[i]
-        if metadata["actor_status_disagreement_count"]:
-            values=[None]*len(positions)
-        elif measure=="ordinal_behavior":
-            values=behavior
-        else:
-            # An empty positive bitset over the same known masks is solely
-            # an arithmetic reference to count positives, not an observed
-            # extra wave or an imputation of unknown dyads.
-            zero=timeline._EndpointWave(relation.time_index,relation.source_revision,
-                tuple((known,0) for known,_ in relation.masks))
-            incoming,outgoing=timeline._incident_partner_changes(zero,relation)
-            pairs=incoming if measure=="incoming_degree" else outgoing
-            values=[None if pair is None else pair[0] for pair in pairs]
-        row=[None]*len(positions)
-        for j,position in enumerate(positions):
-            row[position]=values[j]
-        series.append(row)
+    for i,wave in enumerate(saved["waves"]):
+        def compute():
+            return _point_values(selected[i],positions,measure)
+        signature=(selected[i][2]["cursor"],measure)
+        series.append(compute() if cache is None else cache.remember(
+            ("forecast_point_wave",wave["wave_id"]),signature,compute))
     evidence={"binding_hash":_digest(binding),"measure":measure,
         "cursors":deepcopy(cursors),"issuance_head":issuance[0],
         "issuance_as_of":issuance[1],"selected_point_metadata_hash":_digest(
@@ -277,6 +283,7 @@ class CrossStoreAlignmentConsumer:
         self._binding=deepcopy(binding)
         self._tls_config=deepcopy(tls_config)
         self._state=None
+        self._commits={}
         self._selected={}
         self._cursors=[]
         self._panel=None
@@ -290,18 +297,39 @@ class CrossStoreAlignmentConsumer:
         return deepcopy(_alignment_report(dataset,self._plan,saved,self._binding,positions,
             self._selected,current,self._state["withdrawal"],cache=self._analysis_cache))
 
-    def _forecast_series(self,dataset,saved,cursors,measure):
-        # saved was verified against this consumer's bound plan by the
-        # caller's forecast history reconstruction. No public raw-row API.
+    def _forecast_series(self,dataset,saved,cursors,measure,*,issuance_cursor=None):
+        # Both paths receive verified semantic waves from forecast history.
         _selected_sequences(cursors,len(saved["waves"]),len(saved["waves"]))
-        positions,current=self._advance(dataset,saved,cursors)
-        issuance=(current,self._state["head"]["timeline"]["as_of"])
+        if issuance_cursor is not None:
+            _selected_sequences([issuance_cursor],1,1)
+            if issuance_cursor["sequence"]<cursors[-1]["sequence"]:
+                raise ValueError("issuance head precedes selected observation cursor")
+        positions,current=self._advance(dataset,saved,cursors,historical=issuance_cursor is not None)
+        if self._state["withdrawal"]:
+            raise ValueError("R5 withdrawal requires governance review before forecast or scoring")
+        expected=current if issuance_cursor is None else issuance_cursor
+        issuance=self._commits.get(expected["sequence"])
+        if issuance is None or issuance[0]!=expected:
+            raise ValueError("issuance head does not identify an exact replayed commit")
         return _point_series(self._selected,positions,saved,self._binding,cursors,measure,
-            self._state["withdrawal"],issuance)
+            self._state["withdrawal"],issuance,cache=self._analysis_cache)
 
-    def _advance(self,dataset,saved,cursors):
+    def _advance(self,dataset,saved,cursors,*,historical=False):
         """Verify one committed head and retain the selected point prefix."""
         plan,binding=self._plan,self._binding
+        if historical:
+            # An older scored origin must be an exact prefix; retain later
+            # issued waves and pins when sampling the current governance head.
+            if self._panel is not None and len(saved["waves"])<len(self._panel["waves"]):
+                previous=self._panel
+                if (previous["waves"][:len(saved["waves"])]!=saved["waves"] or
+                        previous["receipts"][:len(saved["receipts"])]!=saved["receipts"]):
+                    raise ValueError("previously issued semantic waves cannot change")
+                saved=previous
+            if len(cursors)<len(self._cursors):
+                if self._cursors[:len(cursors)]!=cursors:
+                    raise ValueError("previously pinned observation cursors cannot change")
+                cursors=self._cursors
         issued=saved["waves"]
         wanted=_selected_sequences(cursors,len(plan["schedule"]),len(issued))
         if cursors[:len(self._cursors)]!=self._cursors:
@@ -326,10 +354,13 @@ class CrossStoreAlignmentConsumer:
                 stat.S_IMODE(info.st_mode)&0o077 or (info.st_dev,info.st_ino)!=self._identity):
             raise ValueError("live observation directory identity or ownership changed")
         selected=dict(self._selected)
+        commits=dict(self._commits)
         protocol=points=positions=None
         def capture(current):
             nonlocal protocol,points,positions
-            at=current["head"]["sequence"]
+            head=current["head"]
+            at=head["sequence"]
+            commits[at]=(_cursor(head,current["frozen"]["protocol_hash"]),head["timeline"]["as_of"])
             if protocol is None:
                 protocol,points,positions=_bind(dataset,plan,current["frozen"],binding)
             i=wanted.get(at)
@@ -360,6 +391,7 @@ class CrossStoreAlignmentConsumer:
             self._analysis_cache.entries.clear()
             selected={i:(None,None,point[2]) for i,point in selected.items()}
         self._state=state
+        self._commits=commits
         self._selected=selected
         self._cursors=deepcopy(cursors)
         self._panel=saved
