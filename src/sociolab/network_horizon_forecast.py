@@ -120,7 +120,7 @@ def _risk(wave):
     return {"absent":known-present,"present":present}
 
 
-def _fit_horizons(plan,fold,selected):
+def _fit_horizons(fold,selected):
     """Two state strata, fitted separately at each direct horizon."""
     n=fold["history_wave_count"]
     origin=selected[n-1][0]
@@ -153,7 +153,7 @@ def _artifact(plan,fold,cursors,selected):
         "plan_hash":plan["plan_hash"],"fold":deepcopy(fold),
         "history_cursors":deepcopy(cursors),"issuance_head":deepcopy(cursors[-1]),
         "history_metadata_hash":_digest([selected[i][1] for i in range(len(cursors))]),
-        "horizon_forecasts":_fit_horizons(plan,fold,selected),
+        "horizon_forecasts":_fit_horizons(fold,selected),
         "external_issuance_attested":False,"empirical_accuracy_established":False}
     result["forecast_hash"]=_digest(result)
     return result
@@ -194,6 +194,8 @@ def _score_model(probabilities,table,risk):
 
 def score_network_forecast(path,plan,forecast,*,target_cursors):
     protocol=_verify_plan(plan)
+    if type(target_cursors) is not list:
+        raise ValueError("explicit target cursor list required")
     if type(forecast) is not dict or forecast.get("schema")!=FORECAST:
         raise ValueError("invalid network horizon forecast")
     fold=_fold(plan,forecast["fold"]["origin_wave_id"])
