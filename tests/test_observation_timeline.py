@@ -47,6 +47,12 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(change["behavior"]["known_overlap"],4)
         self.assertEqual(change["behavior"]["increased"],3)
         self.assertEqual(change["behavior"]["decreased"],1)
+        joint=change["joint_degree_behavior"]
+        self.assertEqual(joint["status"],"COMPARABLE")
+        for direction in ("incoming","outgoing"):
+            self.assertEqual(joint[direction]["comparable_actors"],4)
+            self.assertEqual(joint[direction]["counts"]["increased"]["same"],3)
+            self.assertEqual(joint[direction]["counts"]["decreased"]["same"],1)
         self.assertEqual(result,ot.observation_timeline(f,list(reversed(packets)),as_of=at(29)))
         for actor in ACTORS:
             self.assertNotIn(actor,json.dumps(result))
@@ -76,6 +82,46 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(second["transition_counts"]["unknown"]["present"],1)
         self.assertEqual(second["observed_additions"],3)
         self.assertTrue(all(row["structure"]["status"]=="NOT_RUN" for row in r["adjacent_changes"][:2]))
+        for pair in r["adjacent_changes"][:2]:
+            joint=pair["joint_degree_behavior"]
+            self.assertEqual(joint["outgoing"]["comparable_actors"],3)
+            self.assertEqual(joint["outgoing"]["relation_coverage_missing_only"],1)
+            self.assertEqual(joint["incoming"]["comparable_actors"],2)
+            self.assertEqual(joint["incoming"]["relation_coverage_missing_only"],2)
+            for direction in ("incoming","outgoing"):
+                self.assertEqual(sum(sum(row.values()) for row in joint[direction]["counts"].values()),
+                    joint[direction]["comparable_actors"])
+
+    def test_joint_degree_behavior_direction_and_coverage_partitions(self):
+        f,p=fixture()
+        p[0]["measurements"]=relation_rows({(0,1),(0,2),(1,0),(2,3)})
+        p[2]["measurements"]=relation_rows({(0,1),(1,2),(2,0),(2,3),(3,0)})
+        p[3]["measurements"]=[2,2,3,4]
+        r=ot.observation_timeline(f,p,as_of=at(29))
+        joint=r["adjacent_changes"][0]["joint_degree_behavior"]
+        self.assertEqual(joint["outgoing"]["counts"],{
+            "decreased":{"decreased":0,"same":0,"increased":2},
+            "same":{"decreased":0,"same":1,"increased":0},
+            "increased":{"decreased":1,"same":0,"increased":0}})
+        self.assertEqual(joint["incoming"]["counts"],{
+            "decreased":{"decreased":0,"same":2,"increased":0},
+            "same":{"decreased":0,"same":1,"increased":0},
+            "increased":{"decreased":0,"same":0,"increased":1}})
+        # Lose one incident dyad and an independent behavior measurement.
+        # Source 0 and target 1 affect distinct directional denominators.
+        set_relation(p[2],0,1,None)
+        p[3]["measurements"][1]=None
+        r=ot.observation_timeline(f,p,as_of=at(29))
+        joint=r["adjacent_changes"][0]["joint_degree_behavior"]
+        self.assertEqual([joint["outgoing"][key] for key in ("comparable_actors",
+            "relation_coverage_missing_only","behavior_coverage_missing_only","both_coverage_missing")],[2,1,1,0])
+        self.assertEqual([joint["incoming"][key] for key in ("comparable_actors",
+            "relation_coverage_missing_only","behavior_coverage_missing_only","both_coverage_missing")],[3,0,0,1])
+        self.assertEqual(joint["outgoing"]["counts"]["decreased"]["increased"],2)
+        self.assertEqual(joint["incoming"]["counts"]["increased"]["increased"],1)
+        self.assertEqual(joint["incoming"]["counts"]["decreased"]["same"],2)
+        for actor in ACTORS:
+            self.assertNotIn(actor,json.dumps(joint))
 
     def test_missing_relation_is_unknown_not_empty_graph_and_no_gap_bridge(self):
         f,p=fixture()
@@ -91,6 +137,11 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(second["relation"]["observed_additions"],0)
         self.assertEqual(first["structure"]["status"],"NOT_RUN")
         self.assertEqual(second["structure"]["status"],"NOT_RUN")
+        for pair in (first,second):
+            joint=pair["joint_degree_behavior"]
+            self.assertEqual(joint["status"],"NO_KNOWN_OVERLAP")
+            for direction in ("incoming","outgoing"):
+                self.assertEqual(joint[direction]["relation_coverage_missing_only"],4)
         self.assertEqual(r["adjacent_changes"][2]["structure"]["status"],"OK")
 
     def test_complete_relation_independent_of_missing_behavior(self):
@@ -105,6 +156,11 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(c["behavior"]["coverage_lost"],4)
         self.assertEqual(c["behavior"]["status"],"NO_KNOWN_OVERLAP")
         self.assertEqual(r["adjacent_changes"][1]["behavior"]["coverage_gained"],4)
+        for pair in r["adjacent_changes"][:2]:
+            joint=pair["joint_degree_behavior"]
+            self.assertEqual(joint["status"],"NO_KNOWN_OVERLAP")
+            for direction in ("incoming","outgoing"):
+                self.assertEqual(joint[direction]["behavior_coverage_missing_only"],4)
 
     def test_actual_community_merge_and_split_are_aggregated(self):
         f,p=fixture()
@@ -183,6 +239,10 @@ class ObservationTimelineTests(unittest.TestCase):
         p[1]["measurements"][0]=None
         r=ot.observation_timeline(f,p,as_of=at(29))
         self.assertEqual(r["waves"][0]["network_structure"]["reason"],"actor_status_disagreement")
+        joint=r["adjacent_changes"][0]["joint_degree_behavior"]
+        self.assertEqual(joint["reason"],"actor_status_disagreement")
+        self.assertIsNone(joint["incoming"])
+        self.assertIsNone(joint["outgoing"])
         p[-1]["actor_status"][0]="WITHDRAWN"
         p[-1]["measurements"][0]=None
         with patch("sociolab.observation_timeline.community_report",side_effect=AssertionError("withheld")):
