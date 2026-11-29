@@ -153,7 +153,7 @@ def _page(events,after,limit):
     if type(limit) is not int or not 1<=limit<=MAX_CAPACITY:
         raise ValueError("change page limit outside supported bounds")
     start=_after(events,after)
-    page=events[start:start+limit]
+    page=list(events[start:start+limit])
     result={"schema":PAGE,"events":page,"next_cursor":page[-1]["cursor"] if page else after,
         "head_cursor":events[-1]["cursor"],"has_more":start+len(page)<len(events),
         "public_release_safe":False}
@@ -241,6 +241,12 @@ class ObservationChangeFeed:
         with self._condition:
             self._condition.wait_for(lambda:self._started or self._closed,timeout)
             return self._started
+
+    def require_cursor(self,cursor):
+        with self._condition:
+            if not self._started or cursor is None:
+                raise ValueError("exact committed change cursor required")
+            _after(self._events,cursor)
 
     def page(self,*,after=None,limit=16):
         """Read a retained committed page without replaying or locking the store."""
