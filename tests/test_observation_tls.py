@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
+import signal
 import socket
 import ssl
 import subprocess
@@ -39,6 +40,7 @@ class ObservationTLSTests(unittest.TestCase):
         ca=_authority(root,"trusted-ca")
         other=_authority(root,"untrusted-ca")
         server_cert,server_key=_certificate(root,"server",ca,2,server=True)
+        cls.renewed_server_cert,cls.renewed_server_key=_certificate(root,"server-renewed",ca,90,server=True)
         trust=_trust_bundle(root,"trusted",ca)
         other_trust=_trust_bundle(root,"untrusted",other)
         clients={}
@@ -241,7 +243,13 @@ class ObservationTLSTests(unittest.TestCase):
         request0=self.wave()[0]
         committed=self.call("publisher","submit",{"request":request0})
         self.denied("replacement","submit",{"request":self.wave()[1]})
-        self.stop(first)
+        # An updated client CRL must reject the original server certificate.
+        renewed_reader={**self.clients["reader"],"trust_bundle":self.revoked_server_trust}
+        with self.assertRaises(OSError):
+            service.call_observation_service(self.address,"head",{},tls_config=renewed_reader)
+        first.send_signal(signal.SIGTERM)
+        out,err=first.communicate(timeout=20)
+        self.assertEqual(first.returncode,0,(out,err))
         old=self.audit_records(self.audit_path)
         old_bytes=self.audit_path.read_bytes()
         with self.assertRaises(FileExistsError):
@@ -258,8 +266,13 @@ class ObservationTLSTests(unittest.TestCase):
         permissions=self.server_config["permissions"]
         permissions[_fingerprint(Path(self.clients["replacement"]["certificate"]))]=["submit"]
         self.server_config.update(trust_bundle=self.revoked_publisher_trust,
+            certificate=str(self.renewed_server_cert),private_key=str(self.renewed_server_key),
             audit_file=str(self.audit_path))
         self.config.write_text(json.dumps(self.server_config))
+        # New client configuration trusts the renewed server and revokes the
+        # original leaf. Keep other tests' class fixture immutable.
+        self.clients={role:{**config,"trust_bundle":self.revoked_server_trust}
+            for role,config in self.clients.items()}
         second=self.start()
         with self.assertRaises(OSError):
             self.call("publisher","submit",{"request":self.wave()[1]})
@@ -274,6 +287,7 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertEqual((self.root/"operations.jsonl").read_bytes(),old_bytes)
         self.assertEqual(new[-1]["status"],"CLOSED")
         self.assertEqual(new[-1]["incomplete_intents"],[])
+        self.assertFalse(any(r.get("method")=="shutdown" for r in old))
         self.assertEqual(store.inspect_observation_store(self.path)["sequence"],2)
         for actor in ACTORS:
             self.assertNotIn(actor,json.dumps(old+new))
