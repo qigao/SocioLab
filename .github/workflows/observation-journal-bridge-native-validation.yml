@@ -655,6 +655,7 @@ jobs:
                   assert outcomes["submit"]=={"OK":c["live_requests"]+c["tail_requests"]+1}
                   assert outcomes["next"]["OK"]==SUBSCRIBERS*(c["live_requests"]+c["tail_requests"])
                   assert outcomes["analysis"]["OK"]==3
+                  assert outcomes["health"]=={"OK":1} and t["health_ns"]>0
                   assert outcomes["shutdown"]=={"OK":1}
                   assert all(set(codes)<={"OK","TIMEOUT"} for codes in outcomes.values())
                   assert row["checkpoint_bytes"]>0
