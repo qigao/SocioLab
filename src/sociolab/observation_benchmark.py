@@ -28,7 +28,7 @@ from . import observation_journal_bridge as bridge
 from . import observation_checkpoint as checkpoint
 from . import observation_changes as changes
 from . import observation_timeline as timeline
-from . import snapshots, network_tracking
+from . import snapshots, network_tracking, events
 from .semantic_llm import _digest
 
 SCHEMA="sociolab.observation-scaling-benchmark.v1"
@@ -84,8 +84,6 @@ def _workload(case):
         relation["actor_status"]=["PRESENT"]*n
         relation["source_revision"]=f"relation-{i}"
         degree=1 if density=="sparse" else n//2
-        relation["measurements"]=[[None if a==b else int(
-            (b-a-1-i) % n < degree) for b in range(n)] for a in range(n)]
         # Ensure every row has exactly the declared number of off-diagonal
         # edges even when the rotating offset wraps across the diagonal.
         offsets=[x for x in ((i+j)%n for j in range(1,n+1)) if x][:degree]
@@ -110,7 +108,17 @@ def _workload(case):
     last_day=7*waves
     for i in range(advances):
         requests.append(_request(f"clock-{i}","advance",_at(last_day,7201+i)))
-    tail=[_request(f"tail-{i}","advance",_at(last_day,8000+i)) for i in range(TAIL)]
+    # One late relation replacement invalidates prior on-time evidence;
+    # one behavior retraction removes its measured values; then clock only.
+    late=deepcopy(relation)
+    late["source_revision"]="tail-late-relation"
+    tail=[_request("tail-revise","revise",_at(last_day,8000),late,
+                _digest({**relation,"received_at":received})),
+          _request("tail-retract","retract",_at(last_day,8001),
+                predecessor=_digest({**behavior,"received_at":_at(last_day,3660)})),
+          _request("tail-clock","advance",_at(last_day,8002))]
+    if len(tail)!=TAIL:
+        raise RuntimeError("benchmark tail definition changed")
     if len(requests)+len(tail)>=bridge.MAX_CHECKPOINTS:
         raise ValueError("benchmark workload exceeds bridge checkpoint budget")
     return frozen,requests,tail
@@ -136,14 +144,19 @@ TARGETS=(
     ("timeline",store,"_report"),
     ("community_structure",timeline,"_structure_summary"),
     ("adjacent_community",timeline,"_community_changes"),
-    ("network_import",stream,"ingest_records"),
-    ("bridge_import",bridge,"ingest_records"),
+    ("indexed_journal_import",stream,"ingest_records"),
+    ("bridge_journal_import",bridge,"ingest_records"),
+    ("original_journal_import",network_tracking,"ingest_records"),
+    ("journal_validation",events,"_validate_dataset"),
+    ("packet_validation",op,"_packet"),
+    ("packet_projection_verification",bridge,"_verify_projection"),
     ("snapshot_materialization",snapshots,"_materialize_from_temporal"),
     ("snapshot_prefix",snapshots,"_snapshot_prefix"),
     ("tracking_transition",network_tracking,"_transition"),
     ("durable_receipt_publish",store,"_publish"),
     ("checkpoint_write",checkpoint,"_write_cache"),
     ("checkpoint_restore",stream._IncrementalProjection,"restore"),
+    ("checkpoint_prefix_file_hash",checkpoint,"_file_hash"),
     ("change_history",changes,"_history"),
     ("change_publish",changes.ObservationChangeFeed,"_publish"),
     ("acknowledgement_write",store,"_write_receipt"),
@@ -267,6 +280,11 @@ def benchmark_case(case):
             if event["cursor"]["sequence"]!=i or (i and event["previous_cursor"]!=events[i-1]["cursor"]):
                 raise RuntimeError("benchmark event history is not contiguous")
         final=oracle["checkpoints"][-1]
+        if (final["waves"][-1]["known_dyad_count"]!=0 or
+                final["waves"][-1]["known_behavior_count"]!=0 or
+                final["waves"][-1]["complete"] or
+                recovered[0]["work"]["snapshot_materializations"]<1):
+            raise RuntimeError("benchmark tail did not invalidate the affected point")
         return {"case":case,"configuration":{"actors":n,"waves":waves,"graph":density,
                 "predeadline_revisions":revisions,"clock_only_advances":advances,
                 "uncheckpointed_tail":len(tail),"live_requests":len(requests),
@@ -277,8 +295,11 @@ def benchmark_case(case):
                 "head_checkpoint_hash":oracle["head_checkpoint_hash"],
                 "network_state_hash":final["network_state_hash"],
                 "behavior_journal_hash":final["behavior_journal_hash"],
-                "edge_counts":[w["edge_count"] for w in final["waves"]],
-                "known_dyad_counts":[w["known_dyad_count"] for w in final["waves"]]},
+                "live_edge_counts":[w["edge_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
+                "live_known_dyad_counts":[w["known_dyad_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
+                "final_edge_counts":[w["edge_count"] for w in final["waves"]],
+                "final_known_dyad_counts":[w["known_dyad_count"] for w in final["waves"]],
+                "final_known_behavior_counts":[w["known_behavior_count"] for w in final["waves"]]},
             "work":{"live":rows[-1]["work"],"clean_restart":clean[0]["work"],
                 "tail_restart":recovered[0]["work"],"recovery":recovery},
             "storage":{"receipt_files":len(list(path.glob("[0-9]*.json"))),
