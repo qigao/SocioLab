@@ -1,13 +1,14 @@
 """Real committed-cursor analysis scheduling, not a timing-based smoke test."""
 from contextlib import redirect_stdout
 from copy import deepcopy
-from concurrent.futures.process import BrokenProcessPool
 import io
 import json
 import os
 from pathlib import Path
 from queue import Queue
 import signal
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
@@ -23,7 +24,7 @@ from test_observation_store import request, when
 from test_observation_changes import _Input, _Output
 
 
-@unittest.skipUnless(os.name=="posix","shared receipt store requires POSIX flock")
+@unittest.skipUnless(sys.platform=="linux","supervised live analysis requires Linux")
 class ObservationAnalysisTests(unittest.TestCase):
     def setUp(self):
         self.temp=TemporaryDirectory()
@@ -66,22 +67,19 @@ class ObservationAnalysisTests(unittest.TestCase):
         entered,release=Event(),Event()
         seen=[]
         compute_pids=set()
-        actual=analysis._execute
-        def delayed(executor,job):
+        actual=analysis._ComputeProcess.execute
+        def delayed(compute,job):
             seq=job[0]["sequence"]
             seen.append(seq)
+            pid,result=actual(compute,job)
             if seq==3:
-                # Submit the real compute job before holding its publication.
-                future=executor.submit(analysis._compute,job)
+                # Hold the actual child result at the publication boundary.
                 entered.set()
                 if not release.wait(15):
                     raise AssertionError("test did not release held analysis")
-                pid,result=future.result()
-            else:
-                pid,result=actual(executor,job)
             compute_pids.add(pid)
             return pid,result
-        with patch.object(analysis,"_execute",side_effect=delayed):
+        with patch.object(analysis._ComputeProcess,"execute",delayed):
             worker,inp,out,writer,errors=self.start()
             try:
                 rows=[self.send(inp,out,req) for req in self.wave(0)]
@@ -136,14 +134,14 @@ class ObservationAnalysisTests(unittest.TestCase):
 
     def test_withdrawal_supersedes_running_analysis_and_withholds_current_result(self):
         entered,release=Event(),Event()
-        actual=analysis._execute
-        def delayed(executor,job):
+        actual=analysis._ComputeProcess.execute
+        def delayed(compute,job):
             if job[0]["sequence"]==3:
                 entered.set()
                 if not release.wait(15):
                     raise AssertionError("test did not release held analysis")
-            return actual(executor,job)
-        with patch.object(analysis,"_execute",side_effect=delayed):
+            return actual(compute,job)
+        with patch.object(analysis._ComputeProcess,"execute",delayed):
             worker,inp,out,writer,errors=self.start()
             try:
                 rows=[self.send(inp,out,req) for req in self.wave(0)]
@@ -170,16 +168,16 @@ class ObservationAnalysisTests(unittest.TestCase):
 
     def test_compute_process_death_propagates_without_rewriting_committed_receipt(self):
         fail,entered=Event(),Event()
-        actual=analysis._execute
-        def broken(executor,job):
+        actual=analysis._ComputeProcess.execute
+        def broken(compute,job):
             if job[0]["sequence"]==3:
                 entered.set()
                 if not fail.wait(15):
                     raise AssertionError("test did not release held analysis")
                 # The real child has been killed while this job was selected.
                 # The next submission must fail; the owner never respawns.
-            return actual(executor,job)
-        with patch.object(analysis,"_execute",side_effect=broken):
+            return actual(compute,job)
+        with patch.object(analysis._ComputeProcess,"execute",broken):
             worker,inp,out,writer,errors=self.start()
             try:
                 initial=worker.latest_cursor()
@@ -199,9 +197,90 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertFalse(writer.is_alive())
             error=errors.get(timeout=1)
             self.assertIsInstance(error,RuntimeError)
-            self.assertIsInstance(error.__cause__,BrokenProcessPool)
+            self.assertIsInstance(error.__cause__,analysis.ComputeProcessError)
         saved=store.inspect_observation_store(self.path)
         self.assertEqual(saved["sequence"],3)
         self.assertEqual(saved["checkpoint_hash"],cursor["checkpoint_hash"])
         self.assertTrue(out.rows.empty())
         self.assertEqual(analysis.analyze_observation_store(self.path)["cursor"],cursor)
+
+
+    def test_hard_deadline_kills_stopped_compute_and_preserves_committed_receipt(self):
+        worker,inp,out,writer,errors=self.start()
+        initial=worker.latest_cursor()
+        worker.wait_for(initial,timeout=10)
+        pid=worker._compute_pid
+        self.assertNotEqual(pid,os.getpid())
+        # The initial result proves startup completed. Stop the real child
+        # before submitting another job; no cooperative cancellation can work.
+        os.kill(pid,signal.SIGSTOP)
+        try:
+            with patch.object(analysis,"ANALYSIS_JOB_TIMEOUT_SECONDS",1):
+                row=self.send(inp,out,self.wave(0)[0])
+                cursor=row["change_event"]["cursor"]
+                with self.assertRaisesRegex(RuntimeError,"authoritative receipts remain committed") as raised:
+                    worker.wait_for(cursor,timeout=10)
+                self.assertIsInstance(raised.exception.__cause__,analysis.AnalysisDeadlineExceeded)
+                inp.lines.put(json.dumps(self.wave(0)[1])+"\n")
+                writer.join(15)
+                self.assertFalse(writer.is_alive())
+                self.assertIsInstance(errors.get(timeout=1).__cause__,analysis.AnalysisDeadlineExceeded)
+        finally:
+            # Resume only a still-live child owned by this worker after a
+            # failed assertion, so test cleanup cannot strand it stopped.
+            if writer.is_alive():
+                try:
+                    os.kill(pid,signal.SIGCONT)
+                except ProcessLookupError:
+                    pass
+        from multiprocessing import active_children
+        self.assertNotIn(pid,{child.pid for child in active_children()})
+        saved=store.inspect_observation_store(self.path)
+        self.assertEqual(saved["sequence"],1)
+        self.assertEqual(saved["checkpoint_hash"],cursor["checkpoint_hash"])
+        self.assertTrue(out.rows.empty())
+
+    def test_kernel_owner_death_guard_terminates_even_stopped_child(self):
+        # Use a distinct owner process and its real spawned computation.
+        # A stopped child cannot run a Python watchdog; the kernel guard
+        # must still end it when the creating owner dies.
+        code="""
+import signal
+from sociolab import observation_analysis as a
+from sociolab import observation_store as s
+from test_observation_protocol import fixture
+with a._ComputeProcess() as child:
+    frozen,_=fixture()
+    pid,result=child.execute(a._job(s._initial(frozen)))
+    print(pid,flush=True)
+    signal.pause()
+"""
+        owner=subprocess.Popen([sys.executable,"-c",code],stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,text=True)
+        pidfd=None
+        try:
+            from select import select
+            self.assertTrue(select([owner.stdout],[],[],15)[0])
+            line=owner.stdout.readline()
+            self.assertTrue(line.strip().isdigit(),line)
+            pid=int(line)
+            self.assertNotEqual(pid,owner.pid)
+            # Use a process descriptor, never a subsequently recycled PID,
+            # for both the death observation and failure cleanup.
+            pidfd=os.pidfd_open(pid)
+            signal.pidfd_send_signal(pidfd,signal.SIGSTOP)
+            owner.kill()
+            owner.wait(timeout=10)
+            self.assertTrue(select([pidfd],[],[],10)[0],
+                "compute child still executing after owner death")
+        finally:
+            if owner.poll() is None:
+                owner.kill()
+                owner.wait(timeout=10)
+            if pidfd is not None:
+                try:
+                    if not select([pidfd],[],[],0)[0]:
+                        signal.pidfd_send_signal(pidfd,signal.SIGKILL)
+                finally:
+                    os.close(pidfd)
+            owner.communicate(timeout=10)

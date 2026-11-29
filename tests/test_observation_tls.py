@@ -59,7 +59,7 @@ def _fingerprint(cert):
     return sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
 
 
-@unittest.skipUnless(os.name=="posix","TLS observation owner requires POSIX storage")
+@unittest.skipUnless(sys.platform=="linux","supervised TLS owner requires Linux")
 class ObservationTLSTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -260,6 +260,7 @@ class ObservationTLSTests(unittest.TestCase):
             except BaseException as error:
                 errors.put(error)
         with patch.object(service,"MAX_CLIENTS",1), \
+                patch.object(service,"CONNECTION_LIFETIME_SECONDS",2.0), \
                 patch.object(service._TLSServer,"process_request_thread",observed):
             owner=Thread(target=run)
             owner.start()
@@ -278,7 +279,10 @@ class ObservationTLSTests(unittest.TestCase):
                     # A TCP connection stalled before TLS is already counted.
                     with self.assertRaises(OSError):
                         self.call("reader","head",{})
-                self.assertTrue(finished.wait(10))
+                    # Keep the original TCP client open. The total
+                    # lifetime, not its close or the 10-second idle timer,
+                    # must reclaim the admitted handshake slot.
+                    self.assertTrue(finished.wait(6))
                 finished.clear()
                 self.assertEqual(self.call("reader","head",{})["receipt"]["sequence"],0)
                 self.assertTrue(finished.wait(10))

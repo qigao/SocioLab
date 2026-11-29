@@ -20,6 +20,7 @@ on:
       - feat/observation-analysis-scheduler
       - feat/observation-local-service
       - feat/observation-process-analysis
+      - feat/observation-mtls-service
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -291,6 +292,7 @@ jobs:
           set -euo pipefail
           python -m unittest discover -s tests -p test_communities.py -v 2>&1 | tee validation-results/original-communities.log
           python -m unittest discover -s tests -p test_changes.py -v 2>&1 | tee validation-results/original-changes.log
+          python -m unittest discover -s tests -p test_keyplayers.py -v 2>&1 | tee validation-results/original-keyplayers.log
           python -m unittest discover -s tests -p test_network_tracking.py -v 2>&1 | tee validation-results/original-network-tracking.log
           python -m unittest discover -s tests -p test_temporal_tracking.py -v 2>&1 | tee validation-results/original-temporal-tracking.log
           python -m unittest discover -s tests -p test_tracking_store.py -v 2>&1 | tee validation-results/original-tracking-store.log

@@ -458,13 +458,14 @@ computation with **Python 3.12.14 / NetworkX 3.7**, together with actual NDlib
 and other platforms still require separate execution. See the
 [execution record](docs/validation-2026-11-27.md).
 
-## Group-key-player reference (NetworkX only)
+## Group-key-player reference
 
 `python -m sociolab keyplayers --size 2` directly executes
-`networkx.prominent_group(greedy=True)` and then uses
-`networkx.group_betweenness_centrality` on the original undirected Zachary
-Karate Club network. It records the selected actors, actual upstream group
-betweenness, the rounded search score, and the published dataset SHA-256.
+`networkx.prominent_group(greedy=True)` on the original undirected Zachary
+Karate Club topology. It scores the selected group by counting shortest
+paths on the NetworkX BFS predecessor DAG. It records the selected actors,
+`group_betweenness`, the scoring algorithm, the rounded upstream search
+score, and the published dataset SHA-256.
 The greedy search is **not guaranteed optimal** and group betweenness is
 **not** a universal measure of leadership or a causal effect. This does **not**
 claim equivalence with Borgatti's complete KPP-Pos/KPP-Neg family.
@@ -481,9 +482,14 @@ undirected reference tests. The new generic **scoring** API separately supports
 directed and disconnected simple unit-strength graphs; generic **selection**
 remains connected and undirected because the pinned selection routine fails
 on some directed inputs. Nonempty exclusions are also outside its qualified
-scope after an observed upstream inconsistency. Tests compare selection and scores with
-the actual installed upstream version, rather than freezing a result from
-the previous NetworkX 3.6.1 environment.
+scope after an observed upstream inconsistency. The 3.7 group-scoring matrix updates also exhibit iteration-order dependence
+on small string-ID graphs. The single production scoring implementation
+therefore counts all shortest paths and paths avoiding the group, with exact
+integer counts and normalization over ordered outside-node pairs. It does
+not clip, retry, or fall back to the old scorer. The bounded upstream greedy
+search remains unchanged; disagreement with the exact score raises an error.
+Tests use independent shortest-path enumeration on small graphs and the
+singleton equivalence to ordinary node betweenness.
 
 ## Two-mode observational research: Davis Southern Women
 
