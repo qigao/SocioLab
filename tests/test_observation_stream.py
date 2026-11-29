@@ -13,7 +13,7 @@ from sociolab import observation_journal_bridge as bridge
 from sociolab import observation_store as store
 from sociolab import observation_stream as online
 from sociolab import observation_timeline as timeline
-from sociolab import snapshots
+from sociolab import snapshots, events
 from sociolab.events import EventDataset, ingest_records
 from sociolab.observation_protocol import _time
 from sociolab.tracking_store import _locked_store
@@ -241,3 +241,44 @@ class ObservationStreamTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"contiguous accepted tail"):
             index.append(dataset.records[-1:])
         self.assertEqual(index.count,count)
+
+    def test_owned_stream_does_not_readmit_validated_snapshots_or_unchanged_journals(self):
+        requests=[r for i in range(4) for r in self.wave(i)]
+        with patch.object(snapshots.NetworkSnapshot,"from_mapping",
+                wraps=snapshots.NetworkSnapshot.from_mapping) as snapshot_admission, \
+                patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as journal_admission:
+            rows=self.run_stream(*requests)
+        # Every snapshot is created through the strict original constructor;
+        # no same-point complete-to-complete comparison needs readmission.
+        self.assertEqual(snapshot_admission.call_count,0)
+        # Two empty envelopes, two entity journals, and two changed
+        # journals for each of the four closed observation points.
+        self.assertEqual(journal_admission.call_count,12)
+        with patch.object(snapshots.NetworkSnapshot,"from_mapping",
+                wraps=snapshots.NetworkSnapshot.from_mapping) as oracle_admission:
+            self.assert_oracle(rows)
+        self.assertGreater(oracle_admission.call_count,0)
+        self.assertEqual(rows[-1]["work"]["snapshot_materializations"],8)
+
+    def test_owned_projection_retains_exact_admitted_dataset_until_network_changes(self):
+        projection=online._IncrementalProjection(timeline._TimelineCache())
+        with _locked_store(self.path) as root:
+            state,_=store._load(root,visitor=projection.visit)
+        initial=projection._load_network()
+        first=self.wave(0)[0]
+        state=store._next(state,first)
+        projection.visit(state)
+        self.assertIs(projection._load_network(),initial)
+        state=store._next(state,self.wave(0)[1])
+        projection.visit(state)
+        self.assertIs(projection._load_network(),initial)
+        state=store._next(state,self.wave(0)[2])
+        projection.visit(state)
+        changed=projection._load_network()
+        self.assertIsNot(changed,initial)
+        self.assertEqual(changed.to_dict(),projection.network_state["dataset"])
+        state=store._next(state,request("clock-only","advance",when(9)))
+        projection.visit(state)
+        self.assertIs(projection._load_network(),changed)
+        self.assertEqual(len(initial.records),len(ACTORS))
+        self.assertEqual(len(changed.records),len(ACTORS)+17)

@@ -9,6 +9,7 @@ on:
       - feat/observation-point-index
       - feat/observation-persistent-checkpoint
       - feat/observation-change-subscription
+      - feat/observation-scaling-benchmark
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -428,6 +429,9 @@ jobs:
           report=json.loads(Path("validation-results/observation-scaling-benchmark.json").read_text())
           assert report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
           assert [r["case"] for r in report["rows"]]==list(CASES)
+          prior=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-6-observation-benchmark.json").read_text())["report"]
+          assert prior["result_hash"]==_digest({k:v for k,v in prior.items() if k!="result_hash"})
+          previous={row["case"]:row for row in prior["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
               v=row["correctness"]
@@ -439,6 +443,16 @@ jobs:
               assert row["work"]["recovery"]["receipt_checkpoints_replayed"]==3
               assert row["timing"]["clean_restart"]["calls"]["receipt_transition"]["calls"]==0
               assert row["timing"]["authenticated_tail_restart"]["calls"]["receipt_transition"]["calls"]==3
+              old=previous[row["case"]]
+              assert row["configuration"]==old["configuration"]
+              assert row["correctness"]==old["correctness"]
+              assert row["work"]==old["work"]
+              calls=row["timing"]["live"]["calls"]
+              assert calls["serialized_snapshot_admission"]["calls"]==0
+              assert calls["journal_validation"]["calls"]==4+2*c["waves"]
+              assert calls["journal_validation"]["calls"]<old["timing"]["live"]["calls"]["journal_validation"]["calls"]
+              assert row["timing"]["clean_restart"]["calls"]["serialized_snapshot_admission"]["calls"]==c["waves"]
+              print("OBSERVATION_OWNED_REUSE_JSON="+json.dumps({"case":row["case"],"previous_journal_validations":old["timing"]["live"]["calls"]["journal_validation"]["calls"],"current_journal_validations":calls["journal_validation"]["calls"],"current_live_serialized_snapshot_admissions":calls["serialized_snapshot_admission"]["calls"],"previous_live_ns":old["timing"]["live"]["wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])

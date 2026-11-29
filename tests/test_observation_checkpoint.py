@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from sociolab import observation_checkpoint as checkpoint
+from sociolab import snapshots
 from sociolab import observation_journal_bridge as bridge
 from sociolab import observation_store as store
 from sociolab import observation_stream as online
@@ -56,6 +57,16 @@ class ObservationCheckpointTests(unittest.TestCase):
             self.assertEqual(row["result_hash"],_digest({k:v for k,v in row.items() if k!="result_hash"}))
             for actor in ACTORS:
                 self.assertNotIn(actor,json.dumps(row))
+
+    def test_authenticated_restore_validates_each_snapshot_once_before_owned_use(self):
+        first=self.run_stream(*self.wave(0),*self.wave(1))
+        with patch.object(snapshots.NetworkSnapshot,"from_mapping",
+                wraps=snapshots.NetworkSnapshot.from_mapping) as admission:
+            rows=self.run_stream(self.wave(0)[0])
+        self.assertEqual(admission.call_count,4)
+        self.assertEqual(rows[0]["receipt"]["status"],"DUPLICATE")
+        self.assertEqual(rows[0]["recovery"]["receipt_checkpoints_replayed"],0)
+        self.assert_oracle(first+rows)
 
     def test_clean_restart_skips_all_historical_projection_visits_and_exact_retry(self):
         first=self.run_stream(*self.wave(0),*self.wave(1))
