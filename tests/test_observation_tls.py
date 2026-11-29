@@ -218,6 +218,12 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertEqual(summary["file_sha256"],sha256(self.audit_path.read_bytes()).hexdigest())
         self.assertEqual(summary["remaining_intent_budget"],audit.MAX_AUDIT_REQUESTS-summary["intents"])
         self.assertFalse(summary["externally_authenticated"])
+        self.assertEqual(summary["schema"],"sociolab.observation-operation-audit-inspection.v2")
+        invalid_archive=self.root/"invalid-archive"
+        invalid_archive.mkdir(mode=0o700)
+        with self.assertRaisesRegex(ValueError,"hash chain"):
+            audit.archive_operation_audit(corrupted,invalid_archive/"invalid.jsonl",max_archive_bytes=1024*1024)
+        self.assertEqual(list(invalid_archive.iterdir()),[])
         corrupted.write_bytes(self.audit_path.read_bytes()[:-1])
         with self.assertRaisesRegex(ValueError,"incomplete frame"):
             audit.inspect_operation_audit(corrupted)
@@ -321,6 +327,12 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertEqual(second_report["archive_files"],2)
         self.assertEqual(second_report["archive_bytes"],budget)
         self.assertEqual(archived_new.read_bytes(),new_bytes)
+        unprotected=self.root/"unprotected-archive"
+        unprotected.mkdir(mode=0o755)
+        unprotected.chmod(0o755)
+        with self.assertRaisesRegex(ValueError,"private and owned"):
+            audit.archive_operation_audit(old_path,unprotected/"bad.jsonl",max_archive_bytes=budget)
+        self.assertEqual(list(unprotected.iterdir()),[])
         with self.assertRaises(FileExistsError):
             audit.archive_operation_audit(old_path,archived_old,max_archive_bytes=3*budget)
         with self.assertRaisesRegex(ValueError,"SHA-256 differs"):
