@@ -10,15 +10,17 @@ from importlib.metadata import version
 import networkx as nx
 
 from . import observation_protocol as op
-from . import network_tracking as tracking
-from .changes import _structure
+from .changes import _component_structure
 from .communities import community_report, compare_communities
 from .partial_changes import _period_report, _EndpointWave
 from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.observation-timeline.v1"
-ADVANCE="sociolab.observation-timeline-advance.v1"
+SCHEMA="sociolab.observation-timeline.v2"
+ADVANCE="sociolab.observation-timeline-advance.v2"
+MAX_COMMUNITY_NODES=1000
+MAX_COMMUNITY_EDGES=2000
+MAX_CENTRALITY_WORK=2_000_000
 
 
 def _usable(packet):
@@ -60,18 +62,29 @@ def _structure_summary(actors,wave,coverage,conflict):
     if conflict:
         return {"status":"NOT_RUN","reason":"actor_status_disagreement"},None,None
     edges=sum(positive.bit_count() for _,positive in wave.masks)
-    reason=tracking.analysis_budget_reason(len(actors),edges)
+    nodes=len(actors)
+    reason=("structure_node_budget_exceeded" if nodes>MAX_COMMUNITY_NODES else
+            "structure_edge_budget_exceeded" if edges>MAX_COMMUNITY_EDGES else None)
     if reason is not None:
-        return {"status":"NOT_RUN","reason":"structure_"+reason,
-            "directed_edge_count":edges,"directed_density":edges/(len(actors)*(len(actors)-1))},None,None
+        return {"status":"NOT_RUN","reason":reason,
+            "directed_edge_count":edges,"directed_density":edges/(nodes*(nodes-1))},None,None
     graph=nx.DiGraph()
     graph.add_nodes_from(actors)
     graph.add_edges_from(blocks.mask_edges(actors,wave.masks))
-    structure=_structure(graph)
+    structure=_component_structure(graph)
     community=community_report(graph,algorithm="louvain",seed=0,resolution=1.0,weight=None)
-    centrality=nx.betweenness_centrality(graph,normalized=True,weight=None)
-    maximum=max(centrality.values())
-    top={a for a,v in centrality.items() if v==maximum} if maximum>0 else set()
+    centrality_work=nodes*(nodes+edges)
+    top=None
+    maximum=positive_count=top_count=None
+    centrality_reason=None
+    if centrality_work>MAX_CENTRALITY_WORK:
+        centrality_reason="exact_betweenness_work_budget_exceeded"
+    else:
+        centrality=nx.betweenness_centrality(graph,normalized=True,weight=None)
+        maximum=max(centrality.values())
+        top={a for a,v in centrality.items() if v==maximum} if maximum>0 else set()
+        positive_count=sum(v>0 for v in centrality.values())
+        top_count=len(top)
     result={"status":"OK","reason":None,"directed_edge_count":edges,
         "directed_density":float(nx.density(graph)),
         "weak_component_count":structure["weak_component_count"],
@@ -80,9 +93,12 @@ def _structure_summary(actors,wave,coverage,conflict):
         "community_status":community["status"],"community_count":community["community_count"],
         "community_sizes":sorted(len(g) for g in community["communities"]),
         "modularity":community["modularity"],
+        "centrality_status":"OK" if centrality_reason is None else "NOT_RUN",
+        "centrality_reason":centrality_reason,
+        "centrality_work_units":centrality_work,
         "maximum_unweighted_betweenness":maximum,
-        "positive_betweenness_actor_count":sum(v>0 for v in centrality.values()),
-        "positive_maximum_betweenness_actor_count":len(top)}
+        "positive_betweenness_actor_count":positive_count,
+        "positive_maximum_betweenness_actor_count":top_count}
     return result,community["communities"],top
 
 
@@ -92,15 +108,18 @@ def _community_changes(actors,before,after,top_before,top_after):
     lineage=compare_communities(before,after,observable=actors)
     splits={x["before_index"] for x in lineage["lineage"] if "split" in x["events"]}
     merges={x["after_index"] for x in lineage["lineage"] if "merge" in x["events"]}
+    centrality_comparable=top_before is not None and top_after is not None
     return {"status":"OK","reason":None,
         "same_partition":lineage["membership_stability"]["same_partition"],
         "matched_member_fraction":lineage["membership_stability"]["matched_member_fraction"],
         "split_source_community_count":len(splits),"merge_destination_community_count":len(merges),
         "equal_weight_matching_candidate_count":len(lineage["matching_ambiguity"]["equal_weight_candidates"]),
-        "positive_maximum_betweenness_set_same":top_before==top_after,
-        "positive_maximum_betweenness_set_overlap_count":len(top_before&top_after),
-        "positive_maximum_betweenness_set_entered_count":len(top_after-top_before),
-        "positive_maximum_betweenness_set_left_count":len(top_before-top_after),
+        "centrality_status":"OK" if centrality_comparable else "NOT_RUN",
+        "centrality_reason":None if centrality_comparable else "adjacent_exact_centrality_required",
+        "positive_maximum_betweenness_set_same":top_before==top_after if centrality_comparable else None,
+        "positive_maximum_betweenness_set_overlap_count":len(top_before&top_after) if centrality_comparable else None,
+        "positive_maximum_betweenness_set_entered_count":len(top_after-top_before) if centrality_comparable else None,
+        "positive_maximum_betweenness_set_left_count":len(top_before-top_after) if centrality_comparable else None,
         "meaning":"PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE"}
 
 
@@ -134,7 +153,12 @@ def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of,*,cache=Non
         "preflight":preflight,"analysis_status":"OK","analysis_reason":None,
         "analysis_settings":{"engine":"networkx","engine_version":version("networkx"),
             "algorithm":"louvain","seed":0,"resolution":1.0,"weight":None,
-            "maximum_structure_edges":tracking.MAX_ANALYSIS_EDGES},
+            "maximum_community_nodes":MAX_COMMUNITY_NODES,
+            "maximum_community_edges":MAX_COMMUNITY_EDGES,
+            "centrality_algorithm":"networkx.betweenness_centrality",
+            "centrality_mode":"EXACT_UNWEIGHTED_NORMALIZED",
+            "maximum_centrality_work_units":MAX_CENTRALITY_WORK,
+            "centrality_work_formula":"nodes*(nodes+edges)"},
         "waves":[],"adjacent_changes":[],
         "semantic_status":"NOT_REQUESTED_NO_MESSAGE_EVIDENCE",
         "activity_projection_status":"NOT_REQUESTED_NO_ACTIVITY_OBSERVATIONS",
