@@ -72,7 +72,7 @@ def _bind(dataset,plan,frozen,binding):
             raise ValueError("mapped observation points must be consecutive and ordered")
         if aligned(slot["start"])!=op._time(point["observed_at"]):
             raise ValueError("mapped observation point must equal aligned window start")
-        if max(aligned(slot["end"]),op._time(point["receipt_deadline"]))>op._time(slot["as_of"]):
+        if max(aligned(slot["end"]),op._time(point["receipt_deadline"]))>op._time(available_by):
             raise ValueError("window end and observation closure must precede common availability")
     return protocol,points,[plan["settings"]["actors"].index(mapping[a]) for a in actors]
 
@@ -93,7 +93,7 @@ def _selected_sequences(cursors,maximum,minimum):
     return wanted
 
 
-def _capture_point(state,protocol,point,slot,expected):
+def _capture_point(state,protocol,point,available_by,expected):
     head=state["head"]
     cursor=_cursor(head,state["frozen"]["protocol_hash"])
     if cursor!=expected:
@@ -192,7 +192,7 @@ def _replay_alignment(path,dataset,plan,issued,binding,cursors,*,issuance_cursor
             protocol,points,positions=_bind(dataset,plan,state["frozen"],binding)
         if seq in wanted:
             i=wanted[seq]
-            selected[i]=_capture_point(state,protocol,points[i],plan["schedule"][i],cursors[i])
+            selected[i]=_capture_point(state,protocol,points[i],plan["schedule"][i]["as_of"],cursors[i])
         if issuance_cursor is not None and seq==issuance_cursor["sequence"]:
             if issuance_cursor!=_cursor(head,state["frozen"]["protocol_hash"]):
                 raise ValueError("issuance head does not identify an exact replayed commit")
