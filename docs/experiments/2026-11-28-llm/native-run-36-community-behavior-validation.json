@@ -1,0 +1,3171 @@
+{
+  "source": "Selected actual GitHub Actions logged community tables and full benchmark result hashes (not reconstructed full reports)",
+  "run": 46265375407,
+  "job": 141354057746,
+  "head": "1c8fb94f04206b96c96d28b15745e84c761c1dc6",
+  "conclusion": "success",
+  "logged_test_methods": 527,
+  "artifacts": [
+    {
+      "id": 15312182011,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:eaca55fa02eedbbd151f757bbd6bde6bec04b71329ba84e0449c15084df91779"
+    }
+  ],
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:5b4f8a78b167b4eecff0e0e43390cf0c935d5033334d9bfec4a30fbf6ec28476",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:4c081915b744cbb44c29b3bf5902076e6009af29cf36f49aca2aa7a7e4a3f8e2",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:01f88095912801c8e93185feb1e303c02fe9a7af8341dc4e0141416870c2aa76"
+  },
+  "cases": {
+    "OBSERVATION_BENCHMARK_CASE": [
+      {
+        "case": "baseline",
+        "joint": [
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 4,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-12",
+        "joint": [
+          {
+            "actor_count": 12,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 10,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 12,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 10,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 12,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 10,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 12,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-20",
+        "joint": [
+          {
+            "actor_count": 20,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 2,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 4,
+                "same_member_set": 0,
+                "tied_largest_overlap": 8,
+                "unresolved_correspondence": 2
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 20,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 16,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 20,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 1
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 16,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 20,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 16,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 20,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 15,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 20,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 16,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "dense-12",
+        "joint": [
+          {
+            "actor_count": 12,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 10,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 12,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 9,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 12,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 1,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 5,
+                "tied_largest_overlap": 5,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 12,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 1,
+                "same_member_set": 1,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 5,
+                "same_member_set": 5,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "wave-8",
+        "joint": [
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 1,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 1,
+                "reciprocal_anchor": 4,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 7,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 7,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 7,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 6,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 6,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 6,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 6,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 3,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 6,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 7,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 7,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 3,
+                "same_member_set": 2,
+                "tied_largest_overlap": 2,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 8,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 1,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 3,
+                "same_member_set": 2,
+                "split_and_merge": 2,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "receipt-history",
+        "joint": [
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 4,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-50",
+        "joint": [
+          {
+            "actor_count": 50,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 3,
+                "same_member_set": 0,
+                "tied_largest_overlap": 4,
+                "unresolved_correspondence": 1
+              },
+              "increased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 10,
+                "same_member_set": 0,
+                "tied_largest_overlap": 24,
+                "unresolved_correspondence": 4
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 50,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 40,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 50,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 9,
+                "unresolved_correspondence": 1
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 37,
+                "unresolved_correspondence": 3
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 50,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 40,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 50,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 9,
+                "unresolved_correspondence": 1
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 40,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 50,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 10,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 40,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-100",
+        "joint": [
+          {
+            "actor_count": 100,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 5,
+                "same_member_set": 0,
+                "tied_largest_overlap": 5,
+                "unresolved_correspondence": 10
+              },
+              "increased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 19,
+                "same_member_set": 0,
+                "tied_largest_overlap": 22,
+                "unresolved_correspondence": 37
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 100,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 20,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 80,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 100,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 15,
+                "unresolved_correspondence": 4
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 3,
+                "same_member_set": 0,
+                "tied_largest_overlap": 63,
+                "unresolved_correspondence": 14
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 100,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 20,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 80,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 100,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 1,
+                "same_member_set": 0,
+                "tied_largest_overlap": 17,
+                "unresolved_correspondence": 2
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 2,
+                "same_member_set": 0,
+                "tied_largest_overlap": 73,
+                "unresolved_correspondence": 5
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 100,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 20,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 80,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-250",
+        "joint": [
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 8,
+                "same_member_set": 0,
+                "tied_largest_overlap": 19,
+                "unresolved_correspondence": 21
+              },
+              "increased": {
+                "between_distinct_anchors": 9,
+                "reciprocal_anchor": 29,
+                "same_member_set": 0,
+                "tied_largest_overlap": 80,
+                "unresolved_correspondence": 82
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 3,
+                "reciprocal_anchor": 11,
+                "same_member_set": 0,
+                "tied_largest_overlap": 11,
+                "unresolved_correspondence": 25
+              },
+              "increased": {
+                "between_distinct_anchors": 22,
+                "reciprocal_anchor": 33,
+                "same_member_set": 0,
+                "tied_largest_overlap": 44,
+                "unresolved_correspondence": 101
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 2,
+                "same_member_set": 0,
+                "tied_largest_overlap": 41,
+                "unresolved_correspondence": 7
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 7,
+                "same_member_set": 0,
+                "tied_largest_overlap": 165,
+                "unresolved_correspondence": 28
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-1000",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 29,
+                "reciprocal_anchor": 56,
+                "same_member_set": 0,
+                "tied_largest_overlap": 51,
+                "unresolved_correspondence": 64
+              },
+              "increased": {
+                "between_distinct_anchors": 121,
+                "reciprocal_anchor": 221,
+                "same_member_set": 0,
+                "tied_largest_overlap": 202,
+                "unresolved_correspondence": 256
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 11,
+                "reciprocal_anchor": 22,
+                "same_member_set": 0,
+                "tied_largest_overlap": 92,
+                "unresolved_correspondence": 75
+              },
+              "increased": {
+                "between_distinct_anchors": 48,
+                "reciprocal_anchor": 87,
+                "same_member_set": 0,
+                "tied_largest_overlap": 371,
+                "unresolved_correspondence": 294
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 14,
+                "reciprocal_anchor": 20,
+                "same_member_set": 0,
+                "tied_largest_overlap": 84,
+                "unresolved_correspondence": 82
+              },
+              "increased": {
+                "between_distinct_anchors": 51,
+                "reciprocal_anchor": 83,
+                "same_member_set": 0,
+                "tied_largest_overlap": 340,
+                "unresolved_correspondence": 326
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-1000-partial",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-1000-two-edge",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 14,
+                "reciprocal_anchor": 129,
+                "same_member_set": 0,
+                "tied_largest_overlap": 10,
+                "unresolved_correspondence": 47
+              },
+              "increased": {
+                "between_distinct_anchors": 48,
+                "reciprocal_anchor": 536,
+                "same_member_set": 0,
+                "tied_largest_overlap": 40,
+                "unresolved_correspondence": 176
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 44,
+                "same_member_set": 0,
+                "split_and_merge": 143,
+                "split_only": 13
+              },
+              "increased": {
+                "merge_only": 181,
+                "same_member_set": 0,
+                "split_and_merge": 561,
+                "split_only": 58
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 20,
+                "reciprocal_anchor": 117,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 63
+              },
+              "increased": {
+                "between_distinct_anchors": 70,
+                "reciprocal_anchor": 482,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 248
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 15,
+                "same_member_set": 0,
+                "split_and_merge": 185,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 60,
+                "same_member_set": 0,
+                "split_and_merge": 740,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 22,
+                "reciprocal_anchor": 118,
+                "same_member_set": 0,
+                "tied_largest_overlap": 16,
+                "unresolved_correspondence": 44
+              },
+              "increased": {
+                "between_distinct_anchors": 86,
+                "reciprocal_anchor": 477,
+                "same_member_set": 0,
+                "tied_largest_overlap": 60,
+                "unresolved_correspondence": 177
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 43,
+                "same_member_set": 0,
+                "split_and_merge": 138,
+                "split_only": 19
+              },
+              "increased": {
+                "merge_only": 172,
+                "same_member_set": 0,
+                "split_and_merge": 556,
+                "split_only": 72
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      }
+    ],
+    "OBSERVATION_SERVICE_BENCHMARK": [
+      {
+        "case": "baseline",
+        "joint": [
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 4,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:c55d4c19ffccd4123d99560659968bd4b4416dafbf2a77d2908e468c43c00e6b"
+      },
+      {
+        "case": "actor-250",
+        "joint": [
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 8,
+                "same_member_set": 0,
+                "tied_largest_overlap": 19,
+                "unresolved_correspondence": 21
+              },
+              "increased": {
+                "between_distinct_anchors": 9,
+                "reciprocal_anchor": 29,
+                "same_member_set": 0,
+                "tied_largest_overlap": 80,
+                "unresolved_correspondence": 82
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 3,
+                "reciprocal_anchor": 11,
+                "same_member_set": 0,
+                "tied_largest_overlap": 11,
+                "unresolved_correspondence": 25
+              },
+              "increased": {
+                "between_distinct_anchors": 22,
+                "reciprocal_anchor": 33,
+                "same_member_set": 0,
+                "tied_largest_overlap": 44,
+                "unresolved_correspondence": 101
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 2,
+                "same_member_set": 0,
+                "tied_largest_overlap": 41,
+                "unresolved_correspondence": 7
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 7,
+                "same_member_set": 0,
+                "tied_largest_overlap": 165,
+                "unresolved_correspondence": 28
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:d54710b2afcc4f2a785a3a9497689ff8ad7a2fde146717f08d1cddcba1a7ca1b"
+      },
+      {
+        "case": "actor-1000",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 29,
+                "reciprocal_anchor": 56,
+                "same_member_set": 0,
+                "tied_largest_overlap": 51,
+                "unresolved_correspondence": 64
+              },
+              "increased": {
+                "between_distinct_anchors": 121,
+                "reciprocal_anchor": 221,
+                "same_member_set": 0,
+                "tied_largest_overlap": 202,
+                "unresolved_correspondence": 256
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 11,
+                "reciprocal_anchor": 22,
+                "same_member_set": 0,
+                "tied_largest_overlap": 92,
+                "unresolved_correspondence": 75
+              },
+              "increased": {
+                "between_distinct_anchors": 48,
+                "reciprocal_anchor": 87,
+                "same_member_set": 0,
+                "tied_largest_overlap": 371,
+                "unresolved_correspondence": 294
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 14,
+                "reciprocal_anchor": 20,
+                "same_member_set": 0,
+                "tied_largest_overlap": 84,
+                "unresolved_correspondence": 82
+              },
+              "increased": {
+                "between_distinct_anchors": 51,
+                "reciprocal_anchor": 83,
+                "same_member_set": 0,
+                "tied_largest_overlap": 340,
+                "unresolved_correspondence": 326
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:49cf34ef3d700cc06e45d2503f4f455637e6d9a692e6fd100d7e9177d4220e95"
+      },
+      {
+        "case": "actor-1000-partial",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          }
+        ],
+        "analysis_hash": "sha256:4f78fae21ba0f1cc17f77890530399c74395e50fa2291ff8052b17b485b28001"
+      }
+    ],
+    "OBSERVATION_MTLS_BENCHMARK": [
+      {
+        "case": "baseline",
+        "joint": [
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 4,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 4,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 1,
+                "unresolved_correspondence": 0
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 3,
+                "unresolved_correspondence": 0
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 4,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 1,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 3,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:c55d4c19ffccd4123d99560659968bd4b4416dafbf2a77d2908e468c43c00e6b"
+      },
+      {
+        "case": "actor-250",
+        "joint": [
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 2,
+                "reciprocal_anchor": 8,
+                "same_member_set": 0,
+                "tied_largest_overlap": 19,
+                "unresolved_correspondence": 21
+              },
+              "increased": {
+                "between_distinct_anchors": 9,
+                "reciprocal_anchor": 29,
+                "same_member_set": 0,
+                "tied_largest_overlap": 80,
+                "unresolved_correspondence": 82
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 3,
+                "reciprocal_anchor": 11,
+                "same_member_set": 0,
+                "tied_largest_overlap": 11,
+                "unresolved_correspondence": 25
+              },
+              "increased": {
+                "between_distinct_anchors": 22,
+                "reciprocal_anchor": 33,
+                "same_member_set": 0,
+                "tied_largest_overlap": 44,
+                "unresolved_correspondence": 101
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 2,
+                "same_member_set": 0,
+                "tied_largest_overlap": 41,
+                "unresolved_correspondence": 7
+              },
+              "increased": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 7,
+                "same_member_set": 0,
+                "tied_largest_overlap": 165,
+                "unresolved_correspondence": 28
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 250,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 50,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:d54710b2afcc4f2a785a3a9497689ff8ad7a2fde146717f08d1cddcba1a7ca1b"
+      },
+      {
+        "case": "actor-1000",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 29,
+                "reciprocal_anchor": 56,
+                "same_member_set": 0,
+                "tied_largest_overlap": 51,
+                "unresolved_correspondence": 64
+              },
+              "increased": {
+                "between_distinct_anchors": 121,
+                "reciprocal_anchor": 221,
+                "same_member_set": 0,
+                "tied_largest_overlap": 202,
+                "unresolved_correspondence": 256
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 11,
+                "reciprocal_anchor": 22,
+                "same_member_set": 0,
+                "tied_largest_overlap": 92,
+                "unresolved_correspondence": 75
+              },
+              "increased": {
+                "between_distinct_anchors": 48,
+                "reciprocal_anchor": 87,
+                "same_member_set": 0,
+                "tied_largest_overlap": 371,
+                "unresolved_correspondence": 294
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": {
+              "decreased": {
+                "between_distinct_anchors": 14,
+                "reciprocal_anchor": 20,
+                "same_member_set": 0,
+                "tied_largest_overlap": 84,
+                "unresolved_correspondence": 82
+              },
+              "increased": {
+                "between_distinct_anchors": 51,
+                "reciprocal_anchor": 83,
+                "same_member_set": 0,
+                "tied_largest_overlap": 340,
+                "unresolved_correspondence": 326
+              },
+              "same": {
+                "between_distinct_anchors": 0,
+                "reciprocal_anchor": 0,
+                "same_member_set": 0,
+                "tied_largest_overlap": 0,
+                "unresolved_correspondence": 0
+              }
+            },
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 0,
+            "comparable_actors": 1000,
+            "lineage_counts": {
+              "decreased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 200,
+                "split_only": 0
+              },
+              "increased": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 800,
+                "split_only": 0
+              },
+              "same": {
+                "merge_only": 0,
+                "same_member_set": 0,
+                "split_and_merge": 0,
+                "split_only": 0
+              }
+            },
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:49cf34ef3d700cc06e45d2503f4f455637e6d9a692e6fd100d7e9177d4220e95"
+      },
+      {
+        "case": "actor-1000-partial",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          },
+          {
+            "actor_count": 1000,
+            "alignment_counts": null,
+            "behavior_missing_only": 0,
+            "both_missing": 0,
+            "community_unavailable_only": 1000,
+            "comparable_actors": 0,
+            "lineage_counts": null,
+            "meaning": "PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE",
+            "reason": "adjacent_complete_structure_required",
+            "status": "NOT_RUN"
+          }
+        ],
+        "analysis_hash": "sha256:4f78fae21ba0f1cc17f77890530399c74395e50fa2291ff8052b17b485b28001"
+      }
+    ]
+  }
+}
