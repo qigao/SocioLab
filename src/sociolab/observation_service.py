@@ -463,8 +463,9 @@ def _listener(path,address,writer,feed,worker,tls_context,permissions,audit):
             address.unlink()
 
 
-def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=8,tls_config=None):
-    """Serve one store over a private Unix socket or explicit mTLS endpoint."""
+def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=8,tls_config=None,
+        stop_requested=None):
+    """Serve one store; an optional operator stop predicate requests normal drain."""
     context,permissions,policy_hash=(None,None,None) if tls_config is None else _server_tls(tls_config)
     feed=ObservationChangeFeed()
     worker=ObservationAnalysisWorker()
@@ -479,6 +480,11 @@ def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=
                 try:
                     while not server.stop.is_set():
                         worker._raise_failure()
+                        # The CLI signal handler only records a request. Observe
+                        # it on the owner thread, never raise asynchronously in
+                        # the writer, audit, or resource cleanup paths.
+                        if stop_requested is not None and stop_requested():
+                            break
                         server.handle_request()
                 finally:
                     server.stop.set()
