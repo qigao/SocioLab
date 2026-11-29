@@ -6,15 +6,24 @@ The law is intentionally inside the frozen model family: recovery validates
 mechanics, not generalization to a social process.
 """
 from datetime import datetime, timedelta, timezone
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import json
 import unittest
+from unittest.mock import patch
 
 from sociolab.events import EventDataset, ingest_records
 from sociolab.semantic_llm import _digest
 from sociolab.semantic_observations import SemanticObservationStore
 from sociolab.semantic_panel import freeze_semantic_panel, start_semantic_panel, append_semantic_wave
 from sociolab.semantic_forecast import (freeze_semantic_forecast_plan, issue_semantic_forecast,
-    evaluate_semantic_forecasts)
+    evaluate_semantic_forecasts, score_semantic_forecast)
+from sociolab import observation_protocol as op, observation_store as receipts
+from sociolab.observation_alignment import BINDING
+from sociolab.observation_changes import CURSOR
+from test_observation_protocol import protocol as observation_protocol, ACTORS as OBS_ACTORS, relation_rows
+from test_observation_store import request, stream
 from test_semantic_actions import raw, action
 from test_semantic_admission import decision
 from test_semantic_observations import bind_args, create_model, snapshot, content_payload
@@ -225,3 +234,166 @@ class ForecastControlTests(unittest.TestCase):
                     self.assertGreater(baseline,.1)
                 else:
                     self.assertAlmostEqual(baseline,0,places=9)
+
+
+    def test_exact_r5_point_forecast_known_law_controls_and_history_gates(self):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"r5"
+        # Predeclared relation pattern independent of the other three
+        # predictor patterns; source token order is deliberately nonidentity.
+        pattern=(("A","D"),("C",),("B","C"),("A","B"),("D",),("B","D"))
+        mapped=("B","D","A","C")
+        spec=observation_protocol()
+        spec["registered_at"]=utc(-1)
+        spec["authorization"]["decision_at"]=utc(-1)
+        spec["retention_until"]=utc(90)
+        spec["waves"]=[{"wave_id":f"r{i}","time_index":i,"observed_at":utc(10*i),
+            "receipt_deadline":utc(10*i+1)} for i in range(7)]
+        frozen=op.freeze_observation_protocol(spec)
+        receipts.initialize_observation_store(path,frozen)
+        binding={"schema":BINDING,"protocol_hash":frozen["protocol_hash"],
+            "plan_hash":self.panel_plan["plan_hash"],"actor_map":dict(zip(OBS_ACTORS,mapped)),
+            "clock":{"kind":"ticks","run_id":self.initial_dataset.clock["run_id"],
+                "epoch_utc":utc(0),"tick_seconds":150},
+            "wave_map":{slot["wave_id"]:f"r{i}" for i,slot in enumerate(SCHEDULE)},
+            "state_directions":SOURCE_FEATURE["state_directions"]}
+        feature={"frozen":frozen,"binding":binding,"measure":"outgoing_degree"}
+        def cursor(row):
+            return {"schema":CURSOR,**{k:row[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}}
+        def packet(i,kind,values):
+            p=op.observation_packet_template(frozen,stream=kind,wave_id=f"r{i}")
+            p.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,
+                measurements=values)
+            return p
+        def ordinal(i,a):
+            return 1+(ACTORS.index(a)+i)%5
+        initial={}
+        plans={}
+        journals={}
+        values={effect:[1,2,4,5] for effect in (0,2)}
+        manifests={effect:[] for effect in values}
+        history_outcomes={}
+        for effect in values:
+            initial[effect]=ingest_records(empty(f"r5-outcomes-{effect}"),
+                [raw("outcome-person-"+a,"entity.observed",{"entity_id":a,"entity_type":"person"},0)
+                    for a in ACTORS],received_at=utc(0))
+            journals[effect]=initial[effect]
+            plans[effect]=freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
+                self.panel_plan,initial[effect],outcome_source=SOURCE,action="support",
+                initial_history_waves=4,source_feature=SOURCE_FEATURE,r5_feature=feature)
+        with self.assertRaisesRegex(ValueError,"separate from both R5"):
+            freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
+                self.panel_plan,initial[0],outcome_source={**SOURCE,"system":spec["relation"]["source_system"]},
+                action="support",initial_history_waves=4,r5_feature=feature)
+        pins=[]
+        alternate_pin=None
+        alternative_second=None
+        for i in range(7):
+            for effect in values:
+                if i:
+                    values[effect]=[v+int(a in COOPERATE[i-1])+effect*int(a in pattern[i-1])
+                        for a,v in zip(ACTORS,expected_next(values[effect],i-1,2,1))]
+                journals[effect]=ingest_records(journals[effect],outcome_batch(i,values[effect]),
+                    received_at=SCHEDULE[i]["as_of"])
+                if manifests[effect] and manifests[effect][-1]["target_cutoff"] is None:
+                    manifests[effect][-1]["target_cutoff"]=len(journals[effect].records)
+            if i==6:
+                break
+            edges={(mapped.index(a),mapped.index(ACTORS[(ACTORS.index(a)+1)%4]))
+                for a in pattern[i]}
+            relation=packet(i,"relation",relation_rows(edges))
+            behavior=packet(i,"behavior",[ordinal(i,a) for a in mapped])
+            _,rows=stream(path,request(f"rel-{i}","submit",utc(10*i+.1),relation),
+                request(f"beh-{i}","submit",utc(10*i+.2),behavior),
+                request(f"close-{i}","advance",utc(10*i+1)))
+            pins.append(cursor(rows[-1]))
+            if i<3:
+                continue
+            dataset,store,panel=self.history[i]
+            for effect in values:
+                forecast=issue_semantic_forecast(dataset,store,self.panel_plan,panel,
+                    journals[effect],plans[effect],fold_id=SCHEDULE[i+1]["wave_id"],
+                    r5_path=path,r5_cursors=pins)
+                evidence=forecast["input"]["r5_evidence"]
+                self.assertEqual(evidence["issuance_head"],pins[-1])
+                self.assertEqual(evidence["cursors"],pins)
+                self.assertEqual(evidence["feature_series_hash"],_digest(
+                    [[int(a in pattern[k]) for a in ACTORS] for k in range(i+1)]))
+                model=forecast["models"]["language_network_source_r5_ols"]
+                self.assertEqual(model["status"],"OK")
+                self.assertEqual(model["rank"],6)
+                for got,want in zip(model["coefficients"],(1,1,2,1,1,effect)):
+                    self.assertAlmostEqual(got,want,places=9)
+                manifests[effect].append({"panel":panel,"forecast":forecast,"target_cutoff":None})
+            if i==3:
+                history_outcomes=deepcopy(journals)
+                # Qualify the other two allowed point measures on the same
+                # real selected prefixes and independent actor ordering.
+                for measure,expected in (
+                        ("ordinal_behavior",[[ordinal(k,a) for a in ACTORS] for k in range(4)]),
+                        ("incoming_degree",[[int(ACTORS[(j-1)%4] in pattern[k]) for j in range(4)]
+                            for k in range(4)])):
+                    alternative_plan=freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
+                        self.panel_plan,initial[2],outcome_source=SOURCE,action="support",
+                        initial_history_waves=4,r5_feature={**feature,"measure":measure})
+                    check=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],
+                        alternative_plan,fold_id="w5",r5_path=path,r5_cursors=pins)
+                    self.assertEqual(check["input"]["r5_evidence"]["feature_series_hash"],_digest(expected))
+                # A late revision removes the on-time relation from this
+                # newly selected prefix, not from the original pinned one.
+                predecessor=next(slot["active_packet_hash"] for slot in rows[-1]["slots"]
+                    if slot["wave_id"]=="r3" and slot["stream"]=="relation")
+                revised={**relation,"source_revision":"relation-3-late"}
+                _,[late]=stream(path,request("late-3","revise",utc(32),revised,
+                    predecessor=predecessor,review="synthetic-review:late-control"))
+                alternate_pin=cursor(late)
+                missing=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],
+                    plans[2],fold_id="w5",r5_path=path,r5_cursors=pins[:3]+[alternate_pin])
+                for name in ("r5_ols","language_network_r5_ols","language_network_source_r5_ols"):
+                    self.assertEqual(missing["models"][name]["reason"],"missing_required_feature")
+                self.assertEqual(missing["models"]["persistence"]["status"],"OK")
+            if i==4:
+                earlier_dataset,earlier_store,earlier_panel=self.history[3]
+                with self.assertRaisesRegex(ValueError,"issuance head is unavailable"):
+                    issue_semantic_forecast(earlier_dataset,earlier_store,self.panel_plan,earlier_panel,
+                        history_outcomes[2],plans[2],fold_id="w5",r5_path=path,r5_cursors=pins[:4])
+                alternative_second=issue_semantic_forecast(dataset,store,self.panel_plan,panel,
+                    journals[2],plans[2],fold_id="w6",r5_path=path,
+                    r5_cursors=pins[:3]+[alternate_pin]+pins[4:])
+        dataset,store,_=self.history[-1]
+        with patch("numpy.linalg.lstsq",side_effect=AssertionError("scoring must not fit")):
+            for effect in values:
+                report=evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[effect],
+                    plans[effect],manifests[effect],r5_path=path)
+                self.assertEqual(report["actor_forecast_count"],12)
+                full=report["models"]["language_network_source_r5_ols"]
+                base=report["models"]["language_network_source_ols"]
+                self.assertEqual(full["n_evaluated"],12)
+                self.assertAlmostEqual(full["metrics"]["raw"]["mae"],0,places=9)
+                if effect:
+                    self.assertGreater(base["metrics"]["raw"]["mae"],.1)
+                else:
+                    self.assertAlmostEqual(base["metrics"]["raw"]["mae"],0,places=9)
+                print("SEMANTIC_R5_FORECAST_CONTROL_JSON="+json.dumps({
+                    "source_effect":effect,"known_coefficients":[1,1,2,1,1,effect],
+                    "evaluation":report},sort_keys=True),flush=True)
+            rewritten=deepcopy(manifests[2])
+            rewritten[1]["forecast"]=alternative_second
+            with self.assertRaisesRegex(ValueError,"issued R5 cursor history changed"):
+                evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                    plans[2],rewritten,r5_path=path)
+            forged=deepcopy(manifests[2][0]["forecast"])
+            forged["input"]["r5_evidence"]["issuance_head"]["checkpoint_hash"]="sha256:"+"0"*64
+            forged["forecast_hash"]=_digest({k:v for k,v in forged.items() if k!="forecast_hash"})
+            with self.assertRaisesRegex(ValueError,"issuance head does not identify"):
+                score_semantic_forecast(dataset,store,self.panel_plan,manifests[2][0]["panel"],
+                    journals[2],plans[2],forged,target_cutoff=manifests[2][0]["target_cutoff"],
+                    r5_path=path)
+        withdrawn=packet(6,"behavior",[None,2,2,2])
+        withdrawn["actor_status"][0]="WITHDRAWN"
+        stream(path,request("withdraw","submit",utc(60.1),withdrawn))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                plans[2],manifests[2],r5_path=path)

@@ -16,10 +16,12 @@ from .semantic_llm import _digest
 from .semantic_panel import (_verify_plan as verify_panel_plan, verify_semantic_panel,
     _aligned_source_layer_series)
 from .semantic_multilayer_structure import _cohort
+from . import observation_protocol as observation_protocol
+from .observation_alignment import _bind, _clock_alignment, _forecast_point_series
 
 UTC = {"kind": "utc"}
-PLAN = "sociolab.semantic-forecast-plan.v2"
-FORECAST = "sociolab.semantic-forecast-artifact.v2"
+PLAN = "sociolab.semantic-forecast-plan.v3"
+FORECAST = "sociolab.semantic-forecast-artifact.v3"
 MODELS = {
     "persistence": ("own_lag",),
     "own_lag_ols": ("intercept", "own_lag"),
@@ -67,11 +69,33 @@ def _source_feature(value):
     return deepcopy(value)
 
 
-def _model_features(source_feature):
+def _r5_feature(dataset,panel_plan,source,value):
+    if value is None:
+        return None
+    _fields(value,"frozen binding measure","R5 forecast feature")
+    if value["measure"] not in ("ordinal_behavior","incoming_degree","outgoing_degree"):
+        raise ValueError("one registered R5 point measure required")
+    protocol,_=observation_protocol._replay(value["frozen"])
+    if protocol["origin"]!="synthetic":
+        raise ValueError("R5 forecast features require a synthetic protocol")
+    _bind(dataset,panel_plan,value["frozen"],value["binding"])
+    if source["system"] in (protocol["relation"]["source_system"],protocol["behavior"]["source_system"]):
+        raise ValueError("outcome system must be separate from both R5 measurement systems")
+    if parse_time(protocol["registered_at"],UTC)>parse_time(panel_plan["registration"]["registered_at"],UTC):
+        raise ValueError("R5 protocol registration must be available at forecast registration")
+    return deepcopy(value)
+
+
+def _model_features(source_feature,r5_feature):
     models={name:list(fields) for name,fields in MODELS.items()}
     if source_feature is not None:
         models["source_ols"]=models["own_lag_ols"]+["aligned_source_value"]
         models["language_network_source_ols"]=models["language_network_ols"]+["aligned_source_value"]
+    if r5_feature is not None:
+        models["r5_ols"]=models["own_lag_ols"]+["r5_point_value"]
+        models["language_network_r5_ols"]=models["language_network_ols"]+["r5_point_value"]
+        if source_feature is not None:
+            models["language_network_source_r5_ols"]=models["language_network_source_ols"]+["r5_point_value"]
     return models
 
 
@@ -103,10 +127,15 @@ def _behavior_spec(actors, source, cutoff, target_at):
 
 
 def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
-          initial_history_waves, registration_outcome_cutoff, source_feature):
+          initial_history_waves, registration_outcome_cutoff, source_feature,r5_feature):
     verify_panel_plan(dataset, store, panel_plan)
     source = _source(outcome_source)
     source_feature = _source_feature(source_feature)
+    r5_feature=_r5_feature(dataset,panel_plan,source,r5_feature)
+    if (source_feature is not None and r5_feature is not None and
+            source_feature["state_directions"]!=r5_feature["binding"]["state_directions"]):
+        raise ValueError("source and R5 direction declarations must agree")
+    aligned_clock=None if r5_feature is None else _clock_alignment(dataset,r5_feature["binding"]["clock"])
     actors = panel_plan["settings"]["actors"]
     schedule = panel_plan["schedule"]
     if not 2 <= len(actors) <= 200:
@@ -126,7 +155,9 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
     folds = []
     for i in range(initial_history_waves, len(schedule)):
         origin, target = schedule[i-1], schedule[i]
-        if dataset.clock["kind"] == "utc" and parse_time(target["end"], dataset.clock) <= parse_time(origin["as_of"], UTC):
+        target_utc=(aligned_clock(target["end"]) if aligned_clock is not None else
+            parse_time(target["end"],dataset.clock) if dataset.clock["kind"]=="utc" else None)
+        if target_utc is not None and target_utc<=parse_time(origin["as_of"],UTC):
             raise ValueError("UTC target must occur after its forecast origin")
         folds.append({"fold_id": target["wave_id"], "history_wave_count": i,
             "origin_wave_id": origin["wave_id"], "origin_as_of": origin["as_of"],
@@ -137,7 +168,8 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
         "registration_outcome_cutoff": registration_outcome_cutoff,
         "registration_outcome_prefix_hash": ctx["prefix_content_hash"],
         "action": action, "initial_history_waves": initial_history_waves, "folds": folds,
-        "source_feature":source_feature,"model_features":_model_features(source_feature),
+        "source_feature":source_feature,"r5_feature":r5_feature,
+        "model_features":_model_features(source_feature,r5_feature),
         "outcome_independence": "SEPARATE_DECLARED_SOURCE_NOT_EXTERNALLY_VERIFIED",
         "primary_metric": "clipped_pooled_mae_all_planned_folds",
         "qualification_status": "NOT_ESTABLISHED"}
@@ -146,14 +178,14 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
 
 
 def freeze_semantic_forecast_plan(dataset, store, panel_plan, outcomes, *, outcome_source,
-                                  action, initial_history_waves, source_feature=None):
+                                  action, initial_history_waves, source_feature=None,r5_feature=None):
     """Freeze model features and all future folds against the initial prefixes."""
     reg = panel_plan["registration"]
     if len(dataset.records) != reg["journal_cutoff"] or len(store.records) != reg["observation_cutoff"]:
         raise ValueError("forecast registration requires exact panel registration prefixes")
     return _plan(dataset, store, panel_plan, outcomes, outcome_source=outcome_source,
         action=action, initial_history_waves=initial_history_waves,
-        registration_outcome_cutoff=len(outcomes.records),source_feature=source_feature)
+        registration_outcome_cutoff=len(outcomes.records),source_feature=source_feature,r5_feature=r5_feature)
 
 
 def _verify_plan(dataset, store, panel_plan, outcomes, plan):
@@ -163,7 +195,8 @@ def _verify_plan(dataset, store, panel_plan, outcomes, plan):
     rebuilt = _plan(dataset, store, panel_plan, outcomes,
         outcome_source=plan["outcome_source"], action=plan["action"],
         initial_history_waves=plan["initial_history_waves"],
-        registration_outcome_cutoff=plan["registration_outcome_cutoff"],source_feature=plan["source_feature"])
+        registration_outcome_cutoff=plan["registration_outcome_cutoff"],source_feature=plan["source_feature"],
+        r5_feature=plan["r5_feature"])
     if rebuilt != plan:
         raise ValueError("forecast plan does not replay exactly")
 
@@ -181,7 +214,8 @@ def _matrix(rows, names):
     return [[row[name] for name in names] for row in rows]
 
 
-def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff):
+def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,*,
+        r5_path=None,r5_cursors=None,r5_issuance=None):
     _verify_plan(dataset, store, panel_plan, outcomes, plan)
     saved = verify_semantic_panel(dataset, store, panel_plan, panel)
     folds = [f for f in plan["folds"] if f["fold_id"] == fold_id]
@@ -202,6 +236,17 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff)
     if source_feature is not None:
         aligned,source_series=_aligned_source_layer_series(dataset,panel_plan,saved,
             state_directions=source_feature["state_directions"])
+    r5=plan["r5_feature"]
+    r5_evidence=None
+    if r5 is not None:
+        if r5_path is None or r5_cursors is None:
+            raise ValueError("explicit R5 store path and selected cursors required")
+        r5_evidence,r5_series=_forecast_point_series(r5_path,dataset,panel_plan,saved,
+            r5["binding"],r5_cursors,r5["measure"],issuance_cursor=r5_issuance)
+        if parse_time(r5_evidence["issuance_as_of"],UTC)>parse_time(fold["origin_as_of"],UTC):
+            raise ValueError("R5 issuance head is unavailable at forecast origin")
+    elif r5_path is not None or r5_cursors is not None or r5_issuance is not None:
+        raise ValueError("R5 inputs require a registered R5 feature")
     series, evidence, labels = [], [], []
     for i,wave in enumerate(waves):
         values, refs = _behavior_at(outcomes, spec, wave["window"]["end"], ctx)
@@ -210,6 +255,9 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff)
         if aligned is not None:
             for row,value in zip(rows,source_series[i][source_feature["layer"]]):
                 row["aligned_source_value"]=value
+        if r5_evidence is not None:
+            for row,value in zip(rows,r5_series[i]):
+                row["r5_point_value"]=value
         series.append(rows)
         labels.append([float(values[a]) for a in plan["actors"]])
         evidence.extend(refs)
@@ -223,6 +271,7 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff)
         "outcome_history_prefix_hash": ctx["prefix_content_hash"], "history_outcome_evidence_hash": _digest(evidence),
         "label_hash": _digest(y.tolist()), "training_row_count": len(y),
         "aligned_source_result_hash":None if aligned is None else aligned["result_hash"],
+        "r5_evidence":r5_evidence,
         "training_feature_hashes": {name: _digest(matrix) for name,matrix in train.items()},
         "forecast_feature_hashes": {name: _digest(matrix) for name,matrix in last.items()}}
     return binding, train, last, y, ctx
@@ -260,10 +309,11 @@ def _fit(train, last, y, source, name):
         "clipped_predictions": clipped, "clipping_count": count}
 
 
-def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *, fold_id):
+def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *, fold_id,
+        r5_path=None,r5_cursors=None):
     """Fit on the supplied historical prefix only; no target argument exists."""
     binding, train, last, y, _ = _history(dataset, store, panel_plan, panel, outcomes, plan,
-        fold_id, len(outcomes.records))
+        fold_id, len(outcomes.records),r5_path=r5_path,r5_cursors=r5_cursors)
     origin = panel["waves"][-1]
     if len(dataset.records) != origin["journal_cutoff"] or len(store.records) != origin["observation_cutoff"]:
         raise ValueError("issue from the exact feature journal and sidecar origin prefixes")
@@ -314,7 +364,8 @@ def _validate_models(models, train, last, y, source, model_features):
             raise ValueError("saved predictions do not match frozen feature inputs and coefficients")
 
 
-def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, forecast, *, target_cutoff):
+def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, forecast, *, target_cutoff,
+        r5_path=None):
     """Replay issued features and outcome history, then score an explicit later target version."""
     _check_hash(forecast, "forecast_hash")
     _fields(forecast, "schema profile plan_hash actors input models runtime external_issuance_attested qualification_status forecast_hash", "forecast")
@@ -324,9 +375,17 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
             forecast["qualification_status"] != "NOT_ESTABLISHED"):
         raise ValueError("forecast profile, plan, roster or runtime mismatch")
     original = forecast["input"]
+    r5_evidence=original["r5_evidence"]
+    if plan["r5_feature"] is not None:
+        _fields(r5_evidence,"binding_hash measure cursors issuance_head issuance_as_of selected_point_metadata_hash feature_series_hash",
+            "saved R5 evidence")
+    elif r5_evidence is not None:
+        raise ValueError("unexpected R5 forecast evidence")
     k = original["outcome_history_cutoff"]
     binding, train, last, y, history_ctx = _history(dataset, store, panel_plan, panel, outcomes, plan,
-        original["fold"]["fold_id"], k)
+        original["fold"]["fold_id"], k,r5_path=r5_path,
+        r5_cursors=None if r5_evidence is None else r5_evidence["cursors"],
+        r5_issuance=None if r5_evidence is None else r5_evidence["issuance_head"])
     if binding != original:
         raise ValueError("forecast input does not replay exactly")
     _validate_models(forecast["models"], train, last, y, plan["outcome_source"],plan["model_features"])
@@ -358,7 +417,7 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
             "n_evaluated":len(target) if ok else 0,
             "raw":_errors(model["raw_predictions"],target) if ok else None,
             "clipped":_errors(model["clipped_predictions"],target) if ok else None}
-    result = {"schema":"sociolab.semantic-forecast-score.v2","profile":"SYNTHETIC_RESEARCH_ONLY",
+    result = {"schema":"sociolab.semantic-forecast-score.v3","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"fold_id":fold["fold_id"],"forecast_hash":forecast["forecast_hash"],
         "target_cutoff":target_cutoff,"target_prefix_hash":ctx["prefix_content_hash"],
         "target_evidence_hash":_digest(evidence),"actor_count":len(target),"models":scores,
@@ -367,17 +426,17 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
     return result
 
 
-def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, folds):
+def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, folds,*,r5_path=None):
     """Require all planned folds; aggregate only complete model coverage."""
     _verify_plan(dataset, store, panel_plan, outcomes, plan)
     if type(folds) is not list or len(folds) != len(plan["folds"]):
         raise ValueError("all planned forecast folds required")
     scores = []
-    previous_panel, previous_cutoff = None, None
+    previous_panel, previous_cutoff,previous_r5 = None, None,None
     for expected, item in zip(plan["folds"], folds):
         _fields(item, "panel forecast target_cutoff", "fold manifest")
         score = score_semantic_forecast(dataset, store, panel_plan, item["panel"], outcomes,
-            plan, item["forecast"], target_cutoff=item["target_cutoff"])
+            plan, item["forecast"], target_cutoff=item["target_cutoff"],r5_path=r5_path)
         if score["fold_id"] != expected["fold_id"]:
             raise ValueError("fold manifest must follow frozen order")
         current_panel = item["panel"]
@@ -389,7 +448,13 @@ def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, fold
                 raise ValueError("issued feature history changed between planned origins")
             if cutoff <= previous_cutoff:
                 raise ValueError("outcome history prefixes must strictly increase across origins")
-        previous_panel, previous_cutoff = current_panel, cutoff
+        current_r5=item["forecast"]["input"]["r5_evidence"]
+        if previous_r5 is not None:
+            pins=previous_r5["cursors"]
+            if (current_r5["cursors"][:len(pins)]!=pins or
+                    current_r5["issuance_head"]["sequence"]<previous_r5["issuance_head"]["sequence"]):
+                raise ValueError("issued R5 cursor history changed between planned origins")
+        previous_panel, previous_cutoff,previous_r5 = current_panel, cutoff,current_r5
         scores.append(score)
     total = len(plan["actors"])*len(scores)
     models = {}
@@ -412,10 +477,16 @@ def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, fold
         pairs.extend((("source_ols","own_lag_ols"),
             ("language_network_source_ols","language_network_ols"),
             ("language_network_source_ols","source_ols")))
+    if plan["r5_feature"] is not None:
+        pairs.extend((("r5_ols","own_lag_ols"),("language_network_r5_ols","language_network_ols"),
+            ("language_network_r5_ols","r5_ols")))
+        if plan["source_feature"] is not None:
+            pairs.extend((("language_network_source_r5_ols","language_network_source_ols"),
+                ("language_network_source_r5_ols","language_network_r5_ols")))
     for name,base in pairs:
         a,b = models[name]["metrics"],models[base]["metrics"]
         comparisons[name+"_minus_"+base] = None if a is None or b is None else a["clipped"]["mae"]-b["clipped"]["mae"]
-    result = {"schema":"sociolab.semantic-forecast-evaluation.v2","profile":"SYNTHETIC_RESEARCH_ONLY",
+    result = {"schema":"sociolab.semantic-forecast-evaluation.v3","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"fold_count":len(scores),"actor_forecast_count":total,
         "scores":scores,"models":models,"clipped_pooled_mae_differences":comparisons,
         "qualification_status":"NOT_ESTABLISHED","external_issuance_attested":False,
