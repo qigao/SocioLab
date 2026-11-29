@@ -29,7 +29,7 @@ The operator command uses the same bounded file verification as native benchmark
 
 Aggregate output includes CLOSED, FAILED, or NO_STOP; verified record/intent/outcome counts, unresolved intent count, remaining lifetime intent budget and last record hash. NO_STOP means no final marker in the inspected file, not proof of process exit or rollback. The command is intended for stopped files; a consistent prefix of a live file cannot establish lifetime completion. No certificate fingerprints, raw RPC payloads, actor identifiers or individual outcomes are exported. A fully rewritten chain is not detectable without an independently trusted anchor; externally_authenticated is explicitly false.
 
-Credential and CRL renewal remains a controlled stop, operator-provisioned new immutable inputs and new audit pathname, then restart. Retain stopped raw files and aggregate reports in protected operator-controlled storage according to an explicit retention policy. Do not auto-delete or auto-rotate audits. Aggregate inspection is a first retention/export tool, not remote log shipping or signed archival.
+Credential and CRL renewal remains a controlled stop, operator-provisioned new immutable inputs and new audit pathname, then restart. Retain stopped raw files and aggregate reports in protected operator-controlled storage according to an explicit retention policy. Do not auto-delete or auto-rotate audits. [R5q.7d](observation-audit-archive.md) provides explicit bounded archive/export using the same verifier and exact file digest. It is not remote log shipping or signed archival.
 
 ## Native acceptance
 
