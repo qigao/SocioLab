@@ -36,13 +36,13 @@ def _checkpoint(sequence,previous,frozen,request,report,slots,withdrawal):
     return value
 
 
-def _report(state,at):
+def _report(state,at,*,cache=None):
     frozen=state["frozen"]
     protocol,spec=op._replay(frozen)
     instant=op._time(at)
     if not op._time(protocol["registered_at"])<=instant<op._time(protocol["retention_until"]):
         raise ValueError("observation store instant outside declared retention window")
-    return _timeline(frozen,protocol,spec,instant,state["active"],state["withdrawal"],at)
+    return _timeline(frozen,protocol,spec,instant,state["active"],state["withdrawal"],at,cache=cache)
 
 
 def _slots(state):
@@ -56,13 +56,13 @@ def _slots(state):
     return rows
 
 
-def _initial(frozen):
+def _initial(frozen,*,cache=None):
     protocol,_=op._replay(frozen)
     if protocol["origin"]!="synthetic":
         raise ValueError("receipt store currently admits synthetic protocols only")
     state={"frozen":deepcopy(frozen),"active":{},"heads":{},"counts":{},
         "source_revisions":set(),"withdrawal":False,"requests":{}}
-    report=_report(state,protocol["registered_at"])
+    report=_report(state,protocol["registered_at"],cache=cache)
     checkpoint=_checkpoint(0,None,state["frozen"],None,report,[],False)
     state["head"]=checkpoint
     return state
@@ -93,7 +93,7 @@ def _request_fields(request):
         raise ValueError("submit and advance require null predecessor and review reference")
 
 
-def _next(state,request):
+def _next(state,request,*,cache=None):
     _request_fields(request)
     rid=request["request_id"]
     if rid in state["requests"]:
@@ -142,7 +142,7 @@ def _next(state,request):
         del out["active"][key]
         out["heads"][key]=_digest({"retracted":predecessor,"request":request})
         out["counts"][key]+=1
-    report=_report(out,at)
+    report=_report(out,at,cache=cache)
     checkpoint=_checkpoint(head["sequence"]+1,head["content_hash"],None,request,report,
         _slots(out),out["withdrawal"])
     out["head"]=checkpoint
@@ -167,7 +167,7 @@ def _paths(root):
     return paths
 
 
-def _load(root,*,sequence=None,visitor=None):
+def _load(root,*,sequence=None,visitor=None,cache=None):
     if sequence is not None and (type(sequence) is not int or sequence<0):
         raise ValueError("checkpoint sequence must be a nonnegative integer")
     state=None
@@ -182,7 +182,7 @@ def _load(root,*,sequence=None,visitor=None):
             raise ValueError("invalid observation checkpoint sequence or schema")
         if saved["content_hash"]!=_digest({k:v for k,v in saved.items() if k!="content_hash"}):
             raise ValueError("observation checkpoint digest mismatch")
-        state=_initial(saved["frozen"]) if i==0 else _next(state,saved["request"])
+        state=_initial(saved["frozen"],cache=cache) if i==0 else _next(state,saved["request"],cache=cache)
         if state["head"]!=saved:
             raise ValueError("observation checkpoint differs from exact receipt replay")
         if visitor is not None:
@@ -227,7 +227,7 @@ def inspect_observation_store(path,*,sequence=None):
     return _receipt(state,checkpoint,"INSPECTED")
 
 
-def _commit(root,state,request):
+def _commit(root,state,request,*,cache=None,prepare=None):
     _request_fields(request)
     known=state["requests"].get(request["request_id"])
     if known is not None:
@@ -237,12 +237,14 @@ def _commit(root,state,request):
         if saved["content_hash"]!=known["checkpoint_hash"]:
             raise ValueError("duplicate request checkpoint binding mismatch")
         return state,_receipt(state,saved,"DUPLICATE")
-    next_state=_next(state,request)
+    next_state=_next(state,request,cache=cache)
+    if prepare is not None:
+        prepare(next_state)
     _publish(root,next_state["head"])
     return next_state,_receipt(next_state,next_state["head"],"APPLIED")
 
 
-def consume_observation_stream(path,source,output):
+def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None):
     """Commit one local receipt/control per JSONL line, acknowledge after publish.
 
     EOF stops normally. An invalid line stops without committing that line;
@@ -252,7 +254,8 @@ def consume_observation_stream(path,source,output):
         raise ValueError("nonfinite request JSON number")
     processed=0
     with _locked_store(path) as root:
-        state,_=_load(root)
+        visitor=None if _projection is None else _projection.visit
+        state,_=_load(root,visitor=visitor,cache=_timeline_cache)
         while True:
             line=source.readline(MAX_LINE_CHARACTERS+1)
             if not line:
@@ -262,7 +265,7 @@ def consume_observation_stream(path,source,output):
                 raise ValueError("observation request exceeds line budget")
             try:
                 request=json.loads(line,object_pairs_hook=unique_object,parse_constant=invalid)
-                state,receipt=_commit(root,state,request)
+                state,receipt=_commit(root,state,request,cache=_timeline_cache,prepare=visitor)
             except ValueError as error:
                 raise ValueError(f"observation input line {processed}: {error}") from error
-            _write_receipt(output,receipt)
+            _write_receipt(output,receipt if _projection is None else _projection.receipt(receipt))
