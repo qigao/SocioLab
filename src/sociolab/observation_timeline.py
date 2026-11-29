@@ -17,8 +17,8 @@ from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 ENDPOINT_SCHEMA="sociolab.observation-endpoint-timeline.v1"
-SCHEMA="sociolab.observation-timeline.v2"
-ADVANCE="sociolab.observation-timeline-advance.v2"
+SCHEMA="sociolab.observation-timeline.v3"
+ADVANCE="sociolab.observation-timeline-advance.v3"
 MAX_COMMUNITY_NODES=1000
 MAX_COMMUNITY_EDGES=2000
 MAX_CENTRALITY_WORK=2_000_000
@@ -55,6 +55,67 @@ def _behavior_changes(before,after):
         "coverage_lost":sum(a is not None and b is None for a,b in zip(before,after)),
         "unknown_both":sum(a is None and b is None for a,b in zip(before,after)),
         "meaning":"ORDINAL_ENDPOINT_DIRECTION_NOT_BEHAVIOR_EVENT_COUNT"}
+
+
+def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,conflict):
+    """Aggregate paired ordinal and directed degree changes on known endpoints.
+
+    Each direction has its own complete fixed-roster incident-dyad exposure
+    denominator. No partial degree, imputation, individual output or model.
+    """
+    n=len(old_behavior)
+    result={"actor_count":n,
+        "meaning":"PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE"}
+    if conflict:
+        return {**result,"status":"NOT_RUN","reason":"actor_status_disagreement",
+            "incoming":None,"outgoing":None}
+    directions=("decreased","same","increased")
+    def direction(a,b):
+        return directions[1+(b>a)-(b<a)]
+    behavior=[None if a is None or b is None else direction(a,b)
+        for a,b in zip(old_behavior,new_behavior)]
+    full=(1<<n)-1
+    missing_incoming=0
+    outgoing=[]
+    for i,((ok,opos),(nk,npos)) in enumerate(zip(before.masks,after.masks)):
+        expected=full^(1<<i)
+        missing=expected & ~(ok & nk)
+        missing_incoming|=missing
+        outgoing.append(None if missing else direction(opos.bit_count(),npos.bit_count()))
+    # Only complete incoming columns are comparable. Accumulate changes
+    # from positive dyads that actually differ; no dense unknown expansion.
+    complete_incoming=full & ~missing_incoming
+    delta=[0]*n
+    for (_,opos),(_,npos) in zip(before.masks,after.masks):
+        changed=(opos^npos)&complete_incoming
+        while changed:
+            bit=changed & -changed
+            delta[bit.bit_length()-1]+=1 if npos&bit else -1
+            changed^=bit
+    incoming=[direction(0,d) if complete_incoming&(1<<i) else None
+        for i,d in enumerate(delta)]
+    def joint(degrees):
+        counts={b:{d:0 for d in directions} for b in directions}
+        compared=relation_missing=behavior_missing=both_missing=0
+        for b,d in zip(behavior,degrees):
+            if b is None and d is None:
+                both_missing+=1
+            elif d is None:
+                relation_missing+=1
+            elif b is None:
+                behavior_missing+=1
+            else:
+                counts[b][d]+=1
+                compared+=1
+        return {"status":"COMPARABLE" if compared else "NO_KNOWN_OVERLAP",
+            "comparable_actors":compared,"relation_coverage_missing_only":relation_missing,
+            "behavior_coverage_missing_only":behavior_missing,"both_coverage_missing":both_missing,
+            "counts":counts}
+    incoming=joint(incoming)
+    outgoing=joint(outgoing)
+    return {**result,"status":"COMPARABLE" if (incoming["comparable_actors"] or
+        outgoing["comparable_actors"]) else "NO_KNOWN_OVERLAP","reason":None,
+        "incoming":incoming,"outgoing":outgoing}
 
 
 def _structure_summary(actors,wave,coverage,conflict):
@@ -226,7 +287,8 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
             "centrality_algorithm":"networkx.betweenness_centrality",
             "centrality_mode":"EXACT_UNWEIGHTED_NORMALIZED",
             "maximum_centrality_work_units":MAX_CENTRALITY_WORK,
-            "centrality_work_formula":"nodes*(nodes+edges)"}
+            "centrality_work_formula":"nodes*(nodes+edges)",
+            "joint_degree_behavior_mode":"COMPLETE_INCIDENT_DYADS_AT_BOTH_ADJACENT_ENDPOINTS"}
     if result["analysis_status"]=="WITHHELD":
         if cache is not None:
             cache.entries.clear()
@@ -234,6 +296,7 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
         actors=protocol["actors"]
         planned={wave["wave_id"]:wave for wave in protocol["waves"]}
         partitions={}
+        joint_inputs={}
         for row in result["waves"]:
             wid=row["wave_id"]
             relation=_relation_wave(result["protocol_hash"],planned[wid],actors,
@@ -247,6 +310,7 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
                 cache.remember(("structure",wid),signature,structure_result))
             row["network_structure"]=structure
             partitions[wid]=(partition,top)
+            joint_inputs[wid]=(relation,_behavior_values(selected.get((wid,"behavior")),len(actors)),conflict)
         for pair in result["adjacent_changes"]:
             old_id,wid=pair["from_wave_id"],pair["to_wave_id"]
             before,top_before=partitions[old_id]
@@ -256,6 +320,14 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
             signature=(result["protocol_hash"],before,after,top_before,top_after)
             pair["structure"]=pair_result() if cache is None else cache.remember(
                 ("lineage",old_id,wid),signature,pair_result)
+            old_relation,old_behavior,old_conflict=joint_inputs[old_id]
+            new_relation,new_behavior,new_conflict=joint_inputs[wid]
+            def joint_result():
+                return _joint_degree_behavior_changes(old_relation,new_relation,
+                    old_behavior,new_behavior,bool(old_conflict or new_conflict))
+            signature=(result["protocol_hash"],joint_inputs[old_id],joint_inputs[wid])
+            pair["joint_degree_behavior"]=joint_result() if cache is None else cache.remember(
+                ("joint_degree_behavior",old_id,wid),signature,joint_result)
     result["result_hash"]=_digest(result)
     return result
 
