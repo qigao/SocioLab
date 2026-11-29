@@ -10,6 +10,7 @@ from pathlib import Path
 import socket
 import socketserver
 import stat
+import sys
 from threading import BoundedSemaphore, Event, Lock
 
 from . import observation_store as store
@@ -46,6 +47,8 @@ def _frame(value):
 
 def _read_frame(stream,limit):
     raw=stream.readline(limit+1)
+    if not raw:
+        raise ConnectionError("peer closed before a JSON frame was delivered")
     if not raw.endswith(b"\n") or len(raw)>limit:
         raise ObservationServiceError("INVALID_REQUEST","missing LF or frame exceeds byte budget")
     return store._decode_request(raw.decode("utf-8"))
@@ -117,6 +120,10 @@ class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
             if self.failure is None:
                 self.failure=error
             self.stop.set()
+
+    def handle_error(self,request,client_address):
+        # Unhandled internal handler failures are fatal to this owner.
+        self.fail(sys.exc_info()[1])
 
     def process_request(self,request,client_address):
         if not self.clients.acquire(blocking=False):
