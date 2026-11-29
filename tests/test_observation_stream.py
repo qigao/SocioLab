@@ -14,7 +14,8 @@ from sociolab import observation_store as store
 from sociolab import observation_stream as online
 from sociolab import observation_timeline as timeline
 from sociolab import snapshots, events
-from sociolab.events import EventDataset, ingest_records
+from sociolab.events import EventDataset, ingest_records, _FixedRosterJournal
+from sociolab.observation_point_index import _PointFactIndex
 from sociolab.observation_protocol import _time
 from sociolab.tracking_store import _locked_store
 from sociolab.cli import main
@@ -205,13 +206,17 @@ class ObservationStreamTests(unittest.TestCase):
             for dataset,index in ((EventDataset.from_mapping(oracle.network_state["dataset"]),indexed.network_index),
                     (oracle.behavior,indexed.behavior_index)):
                 expected={bridge._key(r):r for r in dataset.records}
-                self.assertEqual(list(index.heads.items()),list(expected.items()))
+                self.assertEqual(list(index.journal._latest.items()),list(expected.items()))
                 self.assertEqual(index.count,len(dataset.records))
+                for buckets in index.by_point.values():
+                    for bucket in buckets.values():
+                        for record in bucket.values():
+                            self.assertIs(record,index.journal._by_id[record["record_id"]])
                 active=dataset.as_known()
                 for point in index.points:
                     self.assertEqual(index.records_at(point),tuple(r for r in active
-                        if r["kind"] in index.kinds and _time(r["occurred_at"])==point))
-                    for kind in index.kinds:
+                        if r["kind"] in index.journal._kinds and _time(r["occurred_at"])==point))
+                    for kind in index.journal._kinds:
                         self.assertEqual(index.records_at(point,kind),tuple(r for r in active
                             if r["kind"]==kind and _time(r["occurred_at"])==point))
         with _locked_store(self.path) as root:
@@ -219,7 +224,7 @@ class ObservationStreamTests(unittest.TestCase):
         self.assertTrue(indexed.rows[-1]["withdrawal_seen"])
         self.assertTrue(all(not indexed.network_index.records_at(p) for p in indexed.network_index.points))
         self.assertTrue(all(not indexed.behavior_index.records_at(p) for p in indexed.behavior_index.points))
-        self.assertTrue(any(r["operation"]=="retract" for r in indexed.network_index.heads.values()))
+        self.assertTrue(any(r["operation"]=="retract" for r in indexed.network_index.journal._latest.values()))
 
     def test_general_journal_revision_that_moves_point_cannot_enter_owned_index(self):
         self.run_stream(*self.wave(0))
@@ -234,24 +239,26 @@ class ObservationStreamTests(unittest.TestCase):
         raw["occurred_at"]=self.f["protocol"]["waves"][1]["observed_at"]
         raw["source"]["revision"]="moved-point"
         accepted=ingest_records(dataset,[raw],received_at=when(9))
-        count=index.count
+        # This journal is valid at the public admission boundary, but not
+        # in the exact-point observation profile. The private point index
+        # must reject it before it can be used by the projection.
+        owner=_FixedRosterJournal(accepted,index.journal._kinds)
         with self.assertRaisesRegex(RuntimeError,"changed point scope"):
-            index.append(accepted.records[count:])
-        self.assertEqual(index.count,count)
-        with self.assertRaisesRegex(RuntimeError,"contiguous accepted tail"):
-            index.append(dataset.records[-1:])
-        self.assertEqual(index.count,count)
+            _PointFactIndex(owner,index.points)
 
     def test_owned_stream_does_not_readmit_validated_snapshots_or_unchanged_journals(self):
         requests=[r for i in range(4) for r in self.wave(i)]
         with patch.object(snapshots.NetworkSnapshot,"from_mapping",
                 wraps=snapshots.NetworkSnapshot.from_mapping) as snapshot_admission, \
+                patch.object(snapshots.NetworkSnapshot,"create",
+                    wraps=snapshots.NetworkSnapshot.create) as snapshot_construction, \
                 patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as journal_admission, \
                 patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as receipt_admission:
             rows=self.run_stream(*requests)
         # Two empty envelopes and two initial entity journals. Subsequent
         # append admission visits only the newly accepted receipts.
         self.assertEqual(snapshot_admission.call_count,0)
+        self.assertEqual(snapshot_construction.call_count,8)
         self.assertEqual(journal_admission.call_count,4)
         work=rows[-1]["work"]
         self.assertEqual(receipt_admission.call_count,
@@ -279,6 +286,11 @@ class ObservationStreamTests(unittest.TestCase):
         changed=projection._load_network()
         self.assertIsNot(changed,initial)
         self.assertEqual(changed.to_dict(),projection.network_state["dataset"])
+        views=[v["snapshot"] for v in projection.network_state["views"]]
+        for snapshot in views[1:]:
+            self.assertIs(snapshot["dataset"],views[0]["dataset"])
+            self.assertIs(snapshot["provenance"]["record_history"],
+                          views[0]["provenance"]["record_history"])
         state=store._next(state,request("clock-only","advance",when(9)))
         projection.visit(state)
         self.assertIs(projection._load_network(),changed)
