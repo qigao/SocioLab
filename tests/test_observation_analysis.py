@@ -71,10 +71,14 @@ class ObservationAnalysisTests(unittest.TestCase):
             seq=job[0]["sequence"]
             seen.append(seq)
             if seq==3:
+                # Submit the real compute job before holding its publication.
+                future=executor.submit(analysis._compute,job)
                 entered.set()
                 if not release.wait(15):
                     raise AssertionError("test did not release held analysis")
-            pid,result=actual(executor,job)
+                pid,result=future.result()
+            else:
+                pid,result=actual(executor,job)
             compute_pids.add(pid)
             return pid,result
         with patch.object(analysis,"_execute",side_effect=delayed):
@@ -119,6 +123,8 @@ class ObservationAnalysisTests(unittest.TestCase):
             writer.join(15)
             self.assertFalse(writer.is_alive())
             self.assertTrue(errors.empty())
+            from multiprocessing import active_children
+            self.assertNotIn(worker._compute_pid,{child.pid for child in active_children()})
         expected=worker.wait_for(latest,timeout=0)
         self.assertEqual(analysis.analyze_observation_store(self.path),expected)
         output=io.StringIO()
