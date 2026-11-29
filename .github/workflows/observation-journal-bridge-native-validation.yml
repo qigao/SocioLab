@@ -18,6 +18,7 @@ on:
       - feat/observation-large-sparse-validation
       - feat/observation-large-structure-analysis
       - feat/observation-analysis-scheduler
+      - feat/observation-local-service
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -599,6 +600,53 @@ jobs:
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])
+          PY
+      - name: Measure private socket service with isolated compute
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m sociolab.observation_service_benchmark > validation-results/observation-service-benchmark.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from sociolab.observation_service_benchmark import CASES, SCHEMA, SUBSCRIBERS
+          from sociolab.semantic_llm import _digest
+          root=Path("validation-results")
+          report=json.loads((root/"observation-service-benchmark.json").read_text())
+          core=json.loads((root/"observation-scaling-benchmark.json").read_text())
+          assert report["schema"]==SCHEMA and report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
+          assert report["analysis_execution"]=="spawned_process" and report["transport"]=="AF_UNIX"
+          assert [row["case"] for row in report["rows"]]==list(CASES)
+          prior={row["case"]:row for row in core["rows"]}
+          for row in report["rows"]:
+              c,v,t=row["configuration"],row["correctness"],row["timing"]
+              old=prior[row["case"]]
+              expected=old["correctness"]
+              assert c["actors"]==old["configuration"]["actors"]
+              assert c["waves"]==old["configuration"]["waves"]
+              assert c["graph"]==old["configuration"]["graph"]
+              assert c["live_requests"]==old["configuration"]["live_requests"]
+              assert c["tail_requests"]==old["configuration"]["uncheckpointed_tail"]
+              assert c["subscribers"]==SUBSCRIBERS
+              assert v["live_and_offline_events_equal"] and v["analysis_bound_to_live_commit"] and v["all_subscribers_received_all_events"]
+              assert v["final_checkpoint_hash"]==expected["head_checkpoint_hash"]
+              assert v["final_network_state_hash"]==expected["network_state_hash"]
+              assert v["final_behavior_journal_hash"]==expected["behavior_journal_hash"]
+              for field in ("live_edge_counts","live_known_dyad_counts","live_structure_summaries","live_adjacent_structure_summaries"):
+                  assert v[field]==expected[field]
+              assert v["receipt_bytes"]==old["storage"]["receipt_bytes"]
+              assert v["receipt_files"]==old["storage"]["receipt_files"]
+              for field,count in (("live_submit_ack_ns",c["live_requests"]),
+                                  ("tail_submit_ack_ns",c["tail_requests"]),
+                                  ("submit_start_to_event_received_ns",SUBSCRIBERS*(c["live_requests"]+c["tail_requests"]))):
+                  summary=t[field]
+                  assert summary["calls"]==count
+                  assert 0<=summary["median_ns"]<=summary["max_ns"]
+                  assert 0<=summary["p95_ns"]<=summary["max_ns"]
+              assert row["checkpoint_bytes"]>0
+              print("OBSERVATION_SERVICE_BENCHMARK_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
+          print("OBSERVATION_SERVICE_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True))
+          print("OBSERVATION_SERVICE_BENCHMARK_RESULT_HASH="+report["result_hash"])
           PY
       - name: Retain native validation logs
         if: always()
