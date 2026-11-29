@@ -429,6 +429,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_store_inspect.add_argument("--sequence", type=int)
     observation_bridge = observation_actions.add_parser("bridge", help="replay a synthetic store through existing journal and network tracking engines")
     observation_bridge.add_argument("store")
+    observation_stream = observation_actions.add_parser("stream", help="commit JSONL and emit incremental aggregate network checkpoints")
+    observation_stream.add_argument("store")
 
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
@@ -556,6 +558,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     return 0
                 else:
                     report = inspect_observation_store(args.store, sequence=args.sequence)
+            elif args.action == "stream":
+                from .observation_stream import consume_observation_tracking_stream
+                consume_observation_tracking_stream(args.store, sys.stdin, sys.stdout)
+                return 0
             elif args.action == "bridge":
                 from .observation_journal_bridge import replay_observation_journal_bridge
                 report = replay_observation_journal_bridge(args.store)
