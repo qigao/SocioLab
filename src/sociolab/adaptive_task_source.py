@@ -1,4 +1,4 @@
-"""Pre-admission scalar audit for the corrected adaptive-network task archive.
+"""Pre-admission scalar and stage-qualified peer audit for the adaptive task archive.
 
 This reader consumes a reviewer-supplied *local* evidence package. It does not
 infer the Dataverse column mapping, verify a consent decision, infer peers,
@@ -17,12 +17,15 @@ from ._json import unique_object
 from .observation_protocol import _fields, _text, read_study_json
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.adaptive-task-source-review.v1"
-REPORT="sociolab.adaptive-task-scalar-audit.v1"
+SCHEMA="sociolab.adaptive-task-source-review.v2"
+REPORT="sociolab.adaptive-task-source-audit.v2"
 DOI="10.7910/DVN/EOYZKH"
 VERSION="7.1"
 ROUND_FILE="all_studies_round_data.tab"
 FILES=(ROUND_FILE,"metadata.json","codebook.xml","entry_roster.json","authorization.txt")
+PEER_FILE="peer_rows.json"
+PEER_STAGES=("CURRENT_ROUND_EXPOSURE","NEXT_ROUND_SELECTION")
+MAX_PEERS=3
 ROUNDS=20
 ROLES=("study","condition","group","actor","round","truth","final_estimate")
 MEASURES=("truth","final_estimate")
@@ -48,21 +51,35 @@ def _hash(raw):
 
 
 def _bound_files(root,review):
-    _fields(review,"schema doi version file_id files fields arm numeric","adaptive task review")
+    _fields(review,"schema doi version file_id files fields arm numeric peer_review","adaptive task review")
     if (review["schema"]!=SCHEMA or review["doi"]!=DOI or review["version"]!=VERSION or
             type(review["file_id"]) is not str or not re.fullmatch(r"[1-9][0-9]{0,19}",review["file_id"])):
         raise ValueError("review must declare the corrected Dataverse candidate version and file ID")
+    peer=review["peer_review"]
+    if peer is not None:
+        _fields(peer,"stage source_columns definition_ref","peer stage review")
+        if peer["stage"] not in PEER_STAGES:
+            raise ValueError("explicit current exposure or next selection stage required")
+        columns=peer["source_columns"]
+        if type(columns) is not list or not 1<=len(columns)<=MAX_COLUMNS:
+            raise ValueError("reviewed peer source columns required")
+        for name in columns:
+            _text(name,"peer source column",128)
+        if len(columns)!=len(set(columns)):
+            raise ValueError("distinct peer source columns required")
+        _text(peer["definition_ref"],"peer stage source definition")
+    required=FILES if peer is None else (*FILES,PEER_FILE)
     files=review["files"]
-    if type(files) is not dict or set(files)!=set(FILES):
+    if type(files) is not dict or set(files)!=set(required):
         raise ValueError("exact local source and review evidence package required")
     payloads={}
-    for name in FILES:
+    for name in required:
         ref=files[name]
         _fields(ref,"sha256 bytes","file fingerprint")
         if (type(ref["sha256"]) is not str or not _SHA.fullmatch(ref["sha256"]) or
                 type(ref["bytes"]) is not int or ref["bytes"]<1):
             raise ValueError("invalid source file fingerprint")
-        raw=_read(root/name,MAX_SOURCE_BYTES if name==ROUND_FILE else MAX_EVIDENCE_BYTES)
+        raw=_read(root/name,MAX_SOURCE_BYTES if name in (ROUND_FILE,PEER_FILE) else MAX_EVIDENCE_BYTES)
         if len(raw)!=ref["bytes"] or _hash(raw)!=ref["sha256"]:
             raise ValueError("reviewed source or evidence file fingerprint mismatch")
         payloads[name]=raw
@@ -161,6 +178,10 @@ def _mapped_rows(raw,review,rosters):
             raise ValueError("invalid or duplicate task source header")
         if not set(fields.values())<=set(header):
             raise ValueError("reviewed task field mapping does not match source header")
+        peer=review["peer_review"]
+        if peer is not None and (not set(peer["source_columns"])<=set(header) or
+                not set(peer["source_columns"])-set(fields.values())):
+            raise ValueError("reviewed peer source columns do not match distinct source evidence")
         indexes={role:header.index(column) for role,column in fields.items()}
         for row in reader:
             totals["total_rows"]+=1
@@ -182,8 +203,8 @@ def _mapped_rows(raw,review,rosters):
             if actor not in rosters[group]:
                 totals["outside_entry_actors"]+=1
                 continue
-            rows[(group,actor,int(round_text))].append(tuple(
-                _measurement(selected[role],policies[role]) for role in MEASURES))
+            rows[(group,actor,int(round_text))].append((totals["total_rows"],tuple(
+                _measurement(selected[role],policies[role]) for role in MEASURES)))
     except csv.Error as error:
         raise ValueError("malformed task tabular source") from error
     return len(header),dict(totals),rows
@@ -191,6 +212,7 @@ def _mapped_rows(raw,review,rosters):
 
 def _coverage(rosters,rows):
     reports=[]
+    complete_rounds=[]
     complete_all=set(rosters)
     for round_index in range(1,ROUNDS+1):
         counts=Counter(planned_actor_slots=sum(map(len,rosters.values())),
@@ -199,6 +221,7 @@ def _coverage(rosters,rows):
             final_estimate_known_slots=0,final_estimate_missing_slots=0,
             final_estimate_invalid_slots=0,paired_scalar_slots=0,
             conflicting_truth_groups=0,complete_scalar_groups=0)
+        complete=set()
         for gid,actors in rosters.items():
             known_truth=set()
             paired=0
@@ -211,7 +234,7 @@ def _coverage(rosters,rows):
                     counts["duplicate_actor_slots"]+=1
                     continue
                 counts["unique_actor_slots"]+=1
-                (truth_state,truth),(estimate_state,_)=items[0]
+                _,((truth_state,truth),(estimate_state,_))=items[0]
                 counts["truth_"+truth_state+"_slots"]+=1
                 counts["final_estimate_"+estimate_state+"_slots"]+=1
                 if truth_state=="known":
@@ -224,14 +247,97 @@ def _coverage(rosters,rows):
                 counts["paired_scalar_slots"]+=paired
                 if paired==len(actors):
                     counts["complete_scalar_groups"]+=1
+                    complete.add(gid)
                 else:
                     complete_all.discard(gid)
         reports.append({"round":round_index,**counts})
-    return reports,len(complete_all)
+        complete_rounds.append(complete)
+    return reports,len(complete_all),complete_rounds
+
+
+def _peer_coverage(raw,peer,rosters,rows,scalar_complete):
+    """Audit reviewed row-linked lists, not a guessed raw Dataverse decoder."""
+    source_rows={index:key for key,items in rows.items() for index,_ in items}
+    value=json.loads(raw.decode("utf-8"),object_pairs_hook=unique_object)
+    _fields(value,"rows","peer evidence extract")
+    records=value["rows"]
+    if type(records) is not list or len(records)>MAX_ROWS:
+        raise ValueError("peer evidence row budget exceeded")
+    extracted={}
+    for record in records:
+        _fields(record,"source_row status peers","reviewed peer row")
+        index,status,peers=(record[k] for k in ("source_row","status","peers"))
+        if type(index) is not int or index not in source_rows or index in extracted:
+            raise ValueError("peer extract must bind a distinct selected entry source row")
+        gid,actor,_=source_rows[index]
+        if status=="UNKNOWN":
+            if peers is not None:
+                raise ValueError("unknown peer observation requires null peers")
+        elif status in ("COMPLETE","PARTIAL"):
+            if type(peers) is not list or len(peers)>MAX_PEERS:
+                raise ValueError("peer list exceeds declared three-choice budget")
+            for key in peers:
+                _text(key,"reviewed peer actor key",128)
+            if (len(peers)!=len(set(peers)) or actor in peers or
+                    not set(peers)<=rosters[gid]):
+                raise ValueError("invalid duplicate, self or group-external peer choice")
+        else:
+            raise ValueError("unsupported peer observation status")
+        extracted[index]=(status,peers)
+    next_selection=peer["stage"]=="NEXT_ROUND_SELECTION"
+    complete_all=set(rosters)
+    reports=[]
+    planned=sum(map(len,rosters.values()))
+    for target in range(1,ROUNDS+1):
+        source_round=target-1 if next_selection else target
+        counts=Counter(planned_actor_slots=planned,stage_unavailable_slots=0,
+            missing_source_row_slots=0,duplicate_source_row_slots=0,
+            missing_peer_extract_slots=0,unknown_peer_slots=0,partial_peer_slots=0,
+            complete_peer_slots=0,known_empty_complete_slots=0,
+            known_positive_peer_choices=0,complete_peer_groups=0,
+            scalar_and_peer_complete_groups=0)
+        complete=set()
+        if source_round==0:
+            counts["stage_unavailable_slots"]=planned
+            complete_all.clear()
+        else:
+            for gid,actors in rosters.items():
+                group_complete=True
+                for actor in actors:
+                    items=rows.get((gid,actor,source_round),[])
+                    if not items:
+                        counts["missing_source_row_slots"]+=1
+                    elif len(items)>1:
+                        counts["duplicate_source_row_slots"]+=1
+                    elif items[0][0] not in extracted:
+                        counts["missing_peer_extract_slots"]+=1
+                    else:
+                        status,peers=extracted[items[0][0]]
+                        counts[status.lower()+"_peer_slots"]+=1
+                        if peers is not None:
+                            counts["known_positive_peer_choices"]+=len(peers)
+                        if status=="COMPLETE":
+                            counts["known_empty_complete_slots"]+=not peers
+                            continue
+                    group_complete=False
+                if group_complete:
+                    complete.add(gid)
+            counts["complete_peer_groups"]=len(complete)
+            counts["scalar_and_peer_complete_groups"]=len(complete&scalar_complete[target-1])
+            complete_all.intersection_update(complete)
+        reports.append({"target_round":target,"source_round":source_round or None,**counts})
+    return {"stage":peer["stage"],
+        "meaning":("DECLARED_NEXT_ROUND_SELECTION_NOT_REALIZED_EXPOSURE" if next_selection
+            else "DECLARED_CURRENT_ROUND_EXPOSURE_NOT_INDEPENDENTLY_VERIFIED"),
+        "reviewed_extract_row_count":len(extracted),
+        "out_of_schedule_extract_rows":sum(next_selection and source_rows[index][2]==ROUNDS
+            for index in extracted),
+        "complete_peer_groups_all_target_rounds":len(complete_all),
+        "rounds":reports}
 
 
 def adaptive_task_source_report(directory):
-    """Audit only reviewed scalar mapping and declared entry roster coverage.
+    """Audit reviewed scalar mapping, entry roster and optional peer-stage extract.
 
     Package evidence is bound by bytes, not externally authenticated. The
     catalogue, actual field semantics, peer data, entry eligibility and study
@@ -242,7 +348,9 @@ def adaptive_task_source_report(directory):
     payloads=_bound_files(root,review)
     rosters=_rosters(payloads["entry_roster.json"])
     columns,totals,rows=_mapped_rows(payloads[ROUND_FILE],review,rosters)
-    coverage,complete_all=_coverage(rosters,rows)
+    coverage,complete_all,scalar_complete=_coverage(rosters,rows)
+    peer=review["peer_review"]
+    network=None if peer is None else _peer_coverage(payloads[PEER_FILE],peer,rosters,rows,scalar_complete)
     result={"schema":REPORT,"source_doi":DOI,"declared_version":VERSION,
         "declared_file_id":review["file_id"],"review_hash":_digest(review),
         "file_fingerprints":review["files"],
@@ -256,7 +364,10 @@ def adaptive_task_source_report(directory):
         "source_identity_independently_verified":False,
         "column_semantics_independently_verified":False,
         "entry_roster_independently_verified":False,
-        "authorization_verified":False,"peer_exposure_coverage":None,
+        "authorization_verified":False,"peer_encoding_independently_verified":False,
+        "peer_review_status":"NOT_REVIEWED" if peer is None else "DECLARED_EXTRACT_AUDITED",
+        "peer_exposure_coverage":network if peer is not None and peer["stage"]==PEER_STAGES[0] else None,
+        "peer_selection_coverage":network if peer is not None and peer["stage"]==PEER_STAGES[1] else None,
         "receipt_availability_verified":False,
         "status":"NOT_ADMITTED","empirical_admitted":False,
         "forecast_run":False,"actor_records_exported":False,
