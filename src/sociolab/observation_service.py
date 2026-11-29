@@ -190,8 +190,8 @@ class _Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
                 try:
                     # Validate against the retained authoritative event
                     # sequence even for superseded analysis cursors.
-                    self.feed.page(after=cursor,limit=1)
                     if method=="analysis":
+                        self.feed.require_cursor(cursor)
                         return self.worker.wait_for(cursor,timeout=seconds)
                     with self.feed.subscribe(after=cursor,capacity=MAX_CAPACITY) as subscriber:
                         event=subscriber.get(timeout=seconds)
