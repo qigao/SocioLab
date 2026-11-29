@@ -73,7 +73,7 @@ class ObservationCheckpointTests(unittest.TestCase):
         self.assertEqual(first[0]["recovery"]["mode"],"FULL_REPLAY")
         self.assertEqual(self.cache.stat().st_mode&0o777,0o600)
         envelope=json.loads(self.cache.read_text())
-        self.assertEqual(envelope["schema"],"sociolab.observation-stream-cache.v5")
+        self.assertEqual(envelope["schema"],"sociolab.observation-stream-cache.v6")
         network=envelope["payload"]["network"]
         self.assertEqual(network["knowledge_cutoff"],len(network["dataset"]["records"]))
         for view in network["views"]:
@@ -152,7 +152,7 @@ class ObservationCheckpointTests(unittest.TestCase):
             self.run_stream(self.wave(1)[0],key=wrong)
         original=self.cache.read_bytes()
         value=json.loads(original)
-        value["schema"]="sociolab.observation-stream-cache.v4"
+        value["schema"]="sociolab.observation-stream-cache.v5"
         self.cache.write_text(json.dumps(value))
         with self.assertRaisesRegex(ValueError,"unsupported authenticated stream checkpoint"):
             self.run_stream(self.wave(1)[0])
