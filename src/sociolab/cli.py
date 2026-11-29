@@ -427,6 +427,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_store_inspect = observation_actions.add_parser("store-inspect", help="replay stored checkpoints, emit private aggregate receipt")
     observation_store_inspect.add_argument("store")
     observation_store_inspect.add_argument("--sequence", type=int)
+    observation_analyze = observation_actions.add_parser("analyze", help="analyze a verified committed snapshot outside the writer lock")
+    observation_analyze.add_argument("store")
     observation_bridge = observation_actions.add_parser("bridge", help="replay a synthetic store through existing journal and network tracking engines")
     observation_bridge.add_argument("store")
     observation_stream = observation_actions.add_parser("stream", help="commit JSONL and emit incremental aggregate network checkpoints")
@@ -575,6 +577,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .observation_changes import read_observation_changes
                 report = read_observation_changes(args.store,
                     after=None if args.after is None else read_study_json(args.after),limit=args.limit)
+            elif args.action == "analyze":
+                from .observation_analysis import analyze_observation_store
+                report = analyze_observation_store(args.store)
             elif args.action == "bridge":
                 from .observation_journal_bridge import replay_observation_journal_bridge
                 report = replay_observation_journal_bridge(args.store)
