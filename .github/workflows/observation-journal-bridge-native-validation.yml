@@ -19,6 +19,7 @@ on:
       - feat/observation-large-structure-analysis
       - feat/observation-analysis-scheduler
       - feat/observation-local-service
+      - feat/observation-process-analysis
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -401,6 +402,7 @@ jobs:
           python -m unittest discover -s tests -p test_observation_changes.py -v 2>&1 | tee validation-results/observation-changes.log
           python -m unittest discover -s tests -p test_observation_analysis.py -v 2>&1 | tee validation-results/observation-analysis.log
           python -m unittest discover -s tests -p test_observation_service.py -v 2>&1 | tee validation-results/observation-service.log
+          python -m unittest discover -s tests -p test_observation_tls.py -v 2>&1 | tee validation-results/observation-tls.log
           python -m sociolab observation store-init "$RUNNER_TEMP/observation-changes" validation-results/fictional-frozen.json > validation-results/changes-initial.json
           python -m sociolab observation stream "$RUNNER_TEMP/observation-changes" --emit-changes < "$RUNNER_TEMP/observation-requests.jsonl" > validation-results/changes-live.jsonl
           python -m sociolab observation changes "$RUNNER_TEMP/observation-changes" --limit 5 > validation-results/changes-page-1.json

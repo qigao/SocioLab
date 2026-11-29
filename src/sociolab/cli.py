@@ -427,13 +427,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_store_inspect = observation_actions.add_parser("store-inspect", help="replay stored checkpoints, emit private aggregate receipt")
     observation_store_inspect.add_argument("store")
     observation_store_inspect.add_argument("--sequence", type=int)
-    observation_serve = observation_actions.add_parser("serve", help="serve a private observation store over a Unix domain socket")
+    observation_serve = observation_actions.add_parser("serve", help="serve an observation store over private Unix IPC or authenticated TLS")
     observation_serve.add_argument("store")
-    observation_serve.add_argument("socket")
+    observation_serve.add_argument("address", help="Unix socket path, or IPv4:port with --tls-config")
+    observation_serve.add_argument("--tls-config", help="explicit server certificate, key, CA and method permissions JSON")
     observation_serve.add_argument("--checkpoint-key")
     observation_serve.add_argument("--checkpoint-every", type=int, default=8)
-    observation_rpc = observation_actions.add_parser("rpc", help="call the private local observation service")
-    observation_rpc.add_argument("socket")
+    observation_rpc = observation_actions.add_parser("rpc", help="call the observation service over Unix IPC or authenticated TLS")
+    observation_rpc.add_argument("address", help="Unix socket path, or host:port with --tls-config")
+    observation_rpc.add_argument("--tls-config", help="explicit client certificate, key, CA and server hostname JSON")
     observation_rpc.add_argument("method", choices=("submit","head","changes","next","analysis","shutdown"))
     observation_rpc.add_argument("params", help="JSON file containing the exact method parameters")
     observation_analyze = observation_actions.add_parser("analyze", help="analyze a verified committed snapshot outside the writer lock")
@@ -588,12 +590,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     after=None if args.after is None else read_study_json(args.after),limit=args.limit)
             elif args.action == "serve":
                 from .observation_service import serve_observation_store
-                serve_observation_store(args.store,args.socket,checkpoint_key=args.checkpoint_key,
-                    checkpoint_every=args.checkpoint_every)
+                serve_observation_store(args.store,args.address,checkpoint_key=args.checkpoint_key,
+                    checkpoint_every=args.checkpoint_every,
+                    tls_config=None if args.tls_config is None else read_study_json(args.tls_config))
                 return 0
             elif args.action == "rpc":
                 from .observation_service import call_observation_service
-                report = call_observation_service(args.socket,args.method,read_study_json(args.params))
+                report = call_observation_service(args.address,args.method,read_study_json(args.params),
+                    tls_config=None if args.tls_config is None else read_study_json(args.tls_config))
             elif args.action == "analyze":
                 from .observation_analysis import analyze_observation_store
                 report = analyze_observation_store(args.store)
