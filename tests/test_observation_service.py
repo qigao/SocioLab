@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
+import signal
 import socket
 import subprocess
 import sys
@@ -173,7 +174,37 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(head["receipt"]["checkpoint_hash"],latest["checkpoint_hash"])
         self.assertEqual(self.call("submit",{"request":reqs[0]})["receipt"]["status"],"DUPLICATE")
         self.assertEqual(self.call("analysis",{"cursor":latest,"wait_ms":5000}),analysis)
-        self.stop_process(child)
+        # Hold an actual admitted long poll while the external supervisor
+        # requests shutdown of the CLI owner PID, not its compute child.
+        delivered=Queue()
+        def tail():
+            try:
+                delivered.put(self.call("next",{"cursor":latest,"wait_ms":5000}))
+            except BaseException as error:
+                delivered.put(error)
+        waiter=Thread(target=tail)
+        waiter.start()
+        try:
+            deadline=monotonic()+3
+            while monotonic()<deadline:
+                if self.call("health",{})["feed"]["subscribers"]==1:
+                    break
+                sleep(.01)
+            else:
+                self.fail("long poll was not admitted before signal")
+            child.send_signal(signal.SIGINT)
+            out,err=child.communicate(timeout=20)
+            self.assertEqual(child.returncode,0,(out,err))
+            self.assertFalse(self.address.exists())
+            waiter.join(10)
+            self.assertFalse(waiter.is_alive())
+            result=delivered.get(timeout=1)
+            self.assertIsInstance(result,service.ObservationServiceError)
+            self.assertEqual(result.code,"TIMEOUT")
+        finally:
+            waiter.join(10)
+        self.assertEqual(store.inspect_observation_store(self.path)["checkpoint_hash"],latest["checkpoint_hash"])
+        self.assertEqual(analyze_observation_store(self.path),analysis)
 
     def test_long_poll_capacity_is_bounded_without_blocking_commit(self):
         subscribed=Event()
