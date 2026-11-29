@@ -212,7 +212,7 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         if available:
             rel=state["active"].get((wave["wave_id"],"relation"))
             rows=rel["data"]["measurements"] if rel is not None and rel["on_time"] else None
-            expected_edges=set(blocks.positive_edges(actors,rows)) if rows is not None else set()
+            expected_edges=set(blocks.mask_edges(actors,blocks.row_masks(rows))) if rows is not None else set()
             if block is not None and (block["actors"]!=actors or block["rows"]!=rows):
                 raise RuntimeError("relation block differs from source packet")
             packet=state["active"].get((wave["wave_id"],"behavior"))
