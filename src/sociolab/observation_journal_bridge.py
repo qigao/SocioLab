@@ -254,6 +254,9 @@ class _Projection:
         self.rows=[]
         self.last=None
 
+    def _apply_network(self,dataset,batch,at):
+        return apply_network_tracking_batch(self.network_state,batch,received_at=at)
+
     def visit(self,state):
         checkpoint=state["head"]
         frozen=state["frozen"]
@@ -281,7 +284,7 @@ class _Projection:
                     "analysis":deepcopy(ANALYSIS)} for w in protocol["waves"]]}
             self.network_state=initialize_network_tracking(n,registration)
         else:
-            result=apply_network_tracking_batch(self.network_state,nb,received_at=at)
+            result=self._apply_network(n,nb,at)
             self.network_state=result["state"]
             transition=_transition_summary(result["transition"])
         self.behavior=ingest_records(b,bb,received_at=at)
