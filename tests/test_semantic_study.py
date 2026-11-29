@@ -205,3 +205,43 @@ class SemanticStudyTests(unittest.TestCase):
         self.assertEqual(r["agreed_case_exact_matches"],1)
         self.assertEqual(r["candidate_emission_metrics_agreed_cases"]["full_event"]["matched_count"],2)
         self.assertEqual(r["qualification_status"],"NOT_ESTABLISHED")
+
+    def test_actual_model_entrypoint_keeps_references_out_of_request(self):
+        from unittest.mock import patch
+        from sociolab.semantic_llm import LocalLlamaSemanticProvider, _model_profile, RUNTIME
+        provider=LocalLlamaSemanticProvider.__new__(LocalLlamaSemanticProvider)
+        provider.model_key="qwen3-8b"
+        provider.reasoning_mode="off"
+        mid,digest,alias=_model_profile(provider.model_key)
+        provider.identity={"model_id":mid,"model_sha256":digest,"model_alias":alias,
+            "runtime":RUNTIME,"reasoning_mode":"off"}
+        def complete(request):
+            data=json.loads(request["messages"][1]["content"])
+            self.assertEqual(set(data),{"people","topics","target_message","target_speaker","messages"})
+            self.assertNotIn("fictional-reviewer",json.dumps(request))
+            self.assertNotIn("reference",data)
+            target=data["messages"][-1]["text"]
+            candidate=self.none if target=="收到。" else self.full
+            return json.dumps(candidate,ensure_ascii=False),"stop",{"reasoning_present":False}
+        with patch.object(provider,"complete_with_metadata",side_effect=complete) as mocked:
+            model=ss.run_study_model(self.cases,self.plan,provider)
+        self.assertEqual(mocked.call_count,2)
+        self.assertEqual(self.evaluate(models=model)["agreed_case_exact_matches"],2)
+
+    def test_progressive_fields_and_multiset_matching_do_not_double_count(self):
+        changed={**self.own,"modality":"CONDITIONAL"}
+        predicted=self.model(self.positive,decision([changed,self.other]))
+        r=self.evaluate(models=self.models(positive=predicted))
+        m=r["candidate_emission_metrics_agreed_cases"]
+        self.assertEqual(m["action"]["matched_count"],2)
+        self.assertEqual(m["polarity"]["matched_count"],2)
+        self.assertEqual(m["semantic_tuple"]["matched_count"],1)
+        self.assertEqual(m["full_event"]["matched_count"],1)
+        # Two differently evidenced support candidates cannot both match a
+        # single reference support event even at the coarser action level.
+        duplicate={**self.own,"evidence":[{"message":"M2","quote":"支持甲方案"}]}
+        predicted=self.model(self.positive,decision([self.own,duplicate,self.other]))
+        r=self.evaluate(models=self.models(positive=predicted))
+        self.assertEqual(r["candidate_emission_metrics_agreed_cases"]["action"]["predicted_count"],3)
+        self.assertEqual(r["candidate_emission_metrics_agreed_cases"]["action"]["matched_count"],2)
+        self.assertEqual(r["candidate_emission_metrics_agreed_cases"]["action"]["precision"],2/3)
