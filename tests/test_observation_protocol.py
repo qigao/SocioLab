@@ -57,7 +57,7 @@ def fixture(p=None):
                 "stream":stream,"wave_id":w["wave_id"],"source_system":p[stream]["source_system"],
                 "instrument_revision":p[stream]["instrument_revision"],
                 "observed_at":w["observed_at"],"received_at":at(7*(i+1),1),
-                "source_revision":f"source-{stream}-{i}","actor_status":["PRESENT"]*4,
+                "source_revision":f"source-{stream}-{i}","actor_order":p["actors"][:],"actor_status":["PRESENT"]*4,
                 "measurements":matrix if stream=="relation" else values})
     return frozen,packets
 
@@ -185,7 +185,8 @@ class ObservationProtocolTests(unittest.TestCase):
 
     def test_packet_identity_and_duplicate_revisions(self):
         for key,bad in (("protocol_hash","forged"),("source_system","other"),
-                        ("instrument_revision","v2"),("wave_id","unknown"),("observed_at",at(8))):
+                        ("instrument_revision","v2"),("wave_id","unknown"),("observed_at",at(8)),
+                        ("actor_order",list(reversed(ACTORS)))):
             f,packets=fixture()
             packets[0][key]=bad
             with self.subTest(key=key),self.assertRaises(ValueError):
@@ -272,3 +273,21 @@ class ObservationProtocolTests(unittest.TestCase):
             p.write_text('{"a":NaN}',encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"nonfinite"):
                 op.read_study_json(p)
+
+    def test_blank_private_template_and_actual_cli_template(self):
+        f,packets=fixture()
+        blank=op.observation_packet_template(f,stream="relation",wave_id="w0")
+        self.assertEqual(blank["actor_order"],ACTORS)
+        self.assertEqual(blank["actor_status"],["UNKNOWN"]*4)
+        self.assertEqual(blank["measurements"],[[None]*4 for _ in range(4)])
+        self.assertIsNone(blank["received_at"])
+        self.assertIsNone(blank["source_revision"])
+        with self.assertRaises(ValueError):
+            op.preflight_observations(f,[blank],as_of=at(8))
+        with TemporaryDirectory() as temp:
+            path=Path(temp)/"frozen.json"
+            path.write_text(json.dumps(f),encoding="utf-8")
+            out=io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(main(["observation","template",str(path),"--stream","behavior","--wave-id","w0"]),0)
+            self.assertEqual(json.loads(out.getvalue()),op.observation_packet_template(f,stream="behavior",wave_id="w0"))
