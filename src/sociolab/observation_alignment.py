@@ -262,7 +262,90 @@ def _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,iss
     return evidence,series
 
 
-class CrossStoreAlignmentConsumer:
+class _LiveObservationReader:
+    """One same-account sampled-head reader for closed-point consumers.
+
+    Retain only the verified receipt prefix and explicitly selected points.
+    Capture callbacks define the consumer's frozen point mapping, not access.
+    """
+    def __init__(self,path,address,*,tls_config=None):
+        self._root=Path(path).absolute()
+        info=self._root.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
+                stat.S_IMODE(info.st_mode)&0o077):
+            raise ValueError("live alignment requires a private owned observation directory")
+        self._identity=(info.st_dev,info.st_ino)
+        self._address=address
+        self._tls_config=deepcopy(tls_config)
+        self._state=None
+        self._commits={}
+        self._selected={}
+        self._cursors=[]
+        self._replay_cache=timeline._TimelineCache()
+        self._analysis_cache=timeline._TimelineCache()
+
+    def _read_points(self,wanted,cursors,bind,capture_point):
+        if cursors[:len(self._cursors)]!=self._cursors:
+            raise ValueError("previously pinned observation cursors cannot change")
+        receipt=call_observation_service(self._address,"head",{},tls_config=self._tls_config)["receipt"]
+        seq=receipt["sequence"]
+        if type(seq) is not int or not 0<=seq<=receipts.MAX_REQUESTS:
+            raise ValueError("invalid live observation head sequence")
+        head_cursor={"schema":CURSOR,**{k:receipt[k] for k in
+            ("protocol_hash","sequence","checkpoint_hash")}}
+        state=self._state
+        old_seq=-1 if state is None else state["head"]["sequence"]
+        if seq<old_seq:
+            raise ValueError("live observation head moved backwards")
+        info=self._root.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
+                stat.S_IMODE(info.st_mode)&0o077 or (info.st_dev,info.st_ino)!=self._identity):
+            raise ValueError("live observation directory identity or ownership changed")
+        selected=dict(self._selected)
+        commits=dict(self._commits)
+        bound=None
+        def capture(current):
+            nonlocal bound
+            head=current["head"]
+            at=head["sequence"]
+            commits[at]=(_cursor(head,current["frozen"]["protocol_hash"]),head["timeline"]["as_of"])
+            if bound is None:
+                bound=bind(current)
+            i=wanted.get(at)
+            if i is not None and i not in selected:
+                selected[i]=capture_point(current,bound,i,cursors[i])
+        if state is not None:
+            capture(state)
+        for at,i in wanted.items():
+            if at<old_seq and i not in selected:
+                raise ValueError("historical cursor must be pinned before consumer advances past it")
+            if at>seq:
+                raise ValueError("selected cursor exceeds sampled observation head")
+        paths=[self._root/f"{i:08d}.json" for i in range(seq+1)]
+        for path in paths[old_seq+1:]:
+            info=path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
+                    stat.S_IMODE(info.st_mode)&0o077):
+                raise ValueError("live receipt must be a private owned regular file")
+        if seq>old_seq:
+            state,_=receipts._replay_paths(paths,visitor=capture,cache=self._replay_cache,
+                state=state,start=old_seq+1)
+        if (head_cursor!=_cursor(state["head"],state["frozen"]["protocol_hash"]) or
+                receipt!=receipts._receipt(state,state["head"],"INSPECTED")):
+            raise ValueError("sampled observation head differs from local exact replay")
+        if len(selected)!=len(cursors):
+            raise ValueError("selected observation cursor not found in replayed history")
+        if state["withdrawal"]:
+            self._analysis_cache.entries.clear()
+            selected={i:(None,None,point[2]) for i,point in selected.items()}
+        self._state=state
+        self._commits=commits
+        self._selected=selected
+        self._cursors=deepcopy(cursors)
+        return bound,head_cursor
+
+
+class CrossStoreAlignmentConsumer(_LiveObservationReader):
     """Single-threaded, same-account live consumer; no writer or remote raw API.
 
     Explicit pins may precede semantic issuance. After a commit has been passed,
@@ -272,23 +355,10 @@ class CrossStoreAlignmentConsumer:
     boundary; this is not a second cross-store transaction or live guarantee.
     """
     def __init__(self,path,address,plan,binding,*,tls_config=None):
-        self._root=Path(path).absolute()
-        info=self._root.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
-                stat.S_IMODE(info.st_mode)&0o077):
-            raise ValueError("live alignment requires a private owned observation directory")
-        self._identity=(info.st_dev,info.st_ino)
-        self._address=address
+        super().__init__(path,address,tls_config=tls_config)
         self._plan=deepcopy(plan)
         self._binding=deepcopy(binding)
-        self._tls_config=deepcopy(tls_config)
-        self._state=None
-        self._commits={}
-        self._selected={}
-        self._cursors=[]
         self._panel=None
-        self._replay_cache=timeline._TimelineCache()
-        self._analysis_cache=timeline._TimelineCache()
 
     def refresh(self,dataset,store,panel,*,cursors):
         """Catch up through one sampled service head and join issued waves."""
@@ -332,67 +402,16 @@ class CrossStoreAlignmentConsumer:
                 cursors=self._cursors
         issued=saved["waves"]
         wanted=_selected_sequences(cursors,len(plan["schedule"]),len(issued))
-        if cursors[:len(self._cursors)]!=self._cursors:
-            raise ValueError("previously pinned observation cursors cannot change")
         if self._panel is not None:
             previous=self._panel
             if (saved["receipts"][:len(previous["receipts"])]!=previous["receipts"] or
                     issued[:len(previous["waves"])]!=previous["waves"]):
                 raise ValueError("previously issued semantic waves cannot change")
-        receipt=call_observation_service(self._address,"head",{},tls_config=self._tls_config)["receipt"]
-        seq=receipt["sequence"]
-        if type(seq) is not int or not 0<=seq<=receipts.MAX_REQUESTS:
-            raise ValueError("invalid live observation head sequence")
-        head_cursor={"schema":CURSOR,**{k:receipt[k] for k in
-            ("protocol_hash","sequence","checkpoint_hash")}}
-        state=self._state
-        old_seq=-1 if state is None else state["head"]["sequence"]
-        if seq<old_seq:
-            raise ValueError("live observation head moved backwards")
-        info=self._root.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
-                stat.S_IMODE(info.st_mode)&0o077 or (info.st_dev,info.st_ino)!=self._identity):
-            raise ValueError("live observation directory identity or ownership changed")
-        selected=dict(self._selected)
-        commits=dict(self._commits)
-        protocol=points=positions=None
-        def capture(current):
-            nonlocal protocol,points,positions
-            head=current["head"]
-            at=head["sequence"]
-            commits[at]=(_cursor(head,current["frozen"]["protocol_hash"]),head["timeline"]["as_of"])
-            if protocol is None:
-                protocol,points,positions=_bind(dataset,plan,current["frozen"],binding)
-            i=wanted.get(at)
-            if i is not None and i not in selected:
-                selected[i]=_capture_point(current,protocol,points[i],plan["schedule"][i]["as_of"],cursors[i])
-        if state is not None:
-            capture(state)
-        for at,i in wanted.items():
-            if at<old_seq and i not in selected:
-                raise ValueError("historical cursor must be pinned before consumer advances past it")
-            if at>seq:
-                raise ValueError("selected cursor exceeds sampled observation head")
-        paths=[self._root/f"{i:08d}.json" for i in range(seq+1)]
-        for path in paths[old_seq+1:]:
-            info=path.lstat()
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
-                    stat.S_IMODE(info.st_mode)&0o077):
-                raise ValueError("live receipt must be a private owned regular file")
-        if seq>old_seq:
-            state,_=receipts._replay_paths(paths,visitor=capture,cache=self._replay_cache,
-                state=state,start=old_seq+1)
-        if (head_cursor!=_cursor(state["head"],state["frozen"]["protocol_hash"]) or
-                receipt!=receipts._receipt(state,state["head"],"INSPECTED")):
-            raise ValueError("sampled observation head differs from local exact replay")
-        if len(selected)!=len(cursors):
-            raise ValueError("selected observation cursor not found in replayed history")
-        if state["withdrawal"]:
-            self._analysis_cache.entries.clear()
-            selected={i:(None,None,point[2]) for i,point in selected.items()}
-        self._state=state
-        self._commits=commits
-        self._selected=selected
-        self._cursors=deepcopy(cursors)
+        def bind(current):
+            return _bind(dataset,plan,current["frozen"],binding)
+        def capture(current,bound,i,cursor):
+            protocol,points,_=bound
+            return _capture_point(current,protocol,points[i],plan["schedule"][i]["as_of"],cursor)
+        (_,_,positions),head_cursor=self._read_points(wanted,cursors,bind,capture)
         self._panel=saved
         return positions,head_cursor

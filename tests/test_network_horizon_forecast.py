@@ -1,7 +1,11 @@
-"""Actual stopped R5 receipt forecasts of direct synthetic relation horizons."""
+"""Actual stopped and live R5 receipt forecasts of synthetic relation horizons."""
 from copy import deepcopy
 import json
 import os
+import subprocess
+import sys
+from time import monotonic,sleep
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +14,7 @@ from sociolab import observation_protocol as op
 from sociolab import observation_store as receipts
 from sociolab import network_horizon_forecast as network
 from sociolab.observation_changes import CURSOR
+from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
 from test_observation_protocol import protocol, at, relation_rows
 from test_observation_store import request, stream
@@ -37,6 +42,40 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         forecasts=[]
         def cursor(row):
             return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
+        live_path=Path(temp.name)/"live"
+        address=Path(temp.name)/"live.sock"
+        receipts.initialize_observation_store(live_path,frozen)
+        child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
+            str(live_path),str(address)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        def cleanup():
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+        self.addCleanup(cleanup)
+        def call(method,params):
+            return call_observation_service(address,method,params)
+        deadline=monotonic()+15
+        while monotonic()<deadline and child.poll() is None:
+            try:
+                call("head",{})
+                break
+            except (FileNotFoundError,ConnectionRefusedError):
+                sleep(.01)
+        else:
+            self.fail("live network forecast service did not become ready")
+        with self.assertRaisesRegex(ValueError,"already in use"):
+            receipts.inspect_observation_store(live_path)
+        consumer=network.NetworkForecastConsumer(live_path,address,plan)
+        def commit_both(*requests):
+            count,rows=stream(path,*requests)
+            actual=[call("submit",{"request":q})["receipt"] for q in requests]
+            self.assertEqual([cursor(row) for row in actual],[cursor(row) for row in rows])
+            return count,rows
+        work=[]
         def packet(i,kind,values):
             p=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
             p.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
@@ -45,14 +84,28 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             unknown=[(0,1)] if i==6 else []
             relation=packet(i,"relation",relation_rows(a if i%2==0 else b,unknown=unknown))
             behavior=packet(i,"behavior",[1,2,4,5])
-            _,rows=stream(path,request(f"rel-{i}","submit",at(7*(i+1),.5),relation),
+            _,rows=commit_both(request(f"rel-{i}","submit",at(7*(i+1),.5),relation),
                 request(f"beh-{i}","submit",at(7*(i+1),1),behavior))
             if i==2:
                 with self.assertRaisesRegex(ValueError,"precedes mapped wave closure"):
                     network.issue_network_forecast(path,plan,origin_wave_id="w2",
                         history_cursors=pins+[cursor(rows[-1])])
-            _,[closed]=stream(path,request(f"close-{i}","advance",at(7*(i+1),2)))
+            _,[closed]=commit_both(request(f"close-{i}","advance",at(7*(i+1),2)))
             pins.append(cursor(closed))
+            with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
+                    patch.object(network,"_fit_horizons",wraps=network._fit_horizons) as fits,
+                    patch.object(network,"_score_horizon",wraps=network._score_horizon) as scores):
+                live=consumer.refresh(cursors=pins[:])
+                actual=(reads.call_count,fits.call_count,scores.call_count)
+            self.assertEqual(actual,(4 if i==0 else 3,int(2<=i<=4),
+                (0,0,0,1,2,2,1)[i]))
+            work.append(actual)
+            self.assertEqual(live["sampled_head"],pins[-1])
+            self.assertEqual(live["pinned_wave_count"],i+1)
+            with (patch.object(receipts,"_read_checkpoint",side_effect=AssertionError("repeated read")),
+                    patch.object(network,"_fit_horizons",side_effect=AssertionError("repeated fit")),
+                    patch.object(network,"_score_horizon",side_effect=AssertionError("repeated score"))):
+                self.assertEqual(consumer.refresh(cursors=pins[:]),live)
             if 2<=i<=4:
                 forecast=network.issue_network_forecast(path,plan,origin_wave_id=f"w{i}",
                     history_cursors=pins[:])
@@ -64,13 +117,39 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     {"absent":0.0,"present":1.0})
                 self.assertEqual(direct[0]["model_origin_risk_counts"]["persistence"],{"absent":8,"present":4})
                 forecasts.append(forecast)
+                self.assertEqual(live["folds"][i-2]["forecast"],forecast)
             if i==3:
+                self.assertEqual([t["status"] for t in live["folds"][0]["targets"]],
+                    ["SCORED","PENDING_TARGET"])
+                self.assertEqual(live["horizons"][0]["matured_origin_count"],1)
+                self.assertEqual(live["horizons"][1]["matured_origin_count"],0)
+                self.assertIsNotNone(live["horizons"][0]["matured_summary"])
+                self.assertIsNone(live["horizons"][0]["complete_schedule_summary"])
+                cold=network.NetworkForecastConsumer(live_path,address,plan)
+                missed=cold.refresh(cursors=pins[:])
+                self.assertEqual(missed["folds"][0]["status"],"MISSED_ISSUANCE")
+                self.assertIsNone(missed["folds"][0]["forecast"])
+                self.assertEqual(missed["folds"][1]["status"],"ISSUED")
+                self.assertEqual(missed["horizons"][0]["matured_origin_count"],1)
+                self.assertEqual(missed["horizons"][0]["scored_origin_count"],0)
+                self.assertIsNone(missed["horizons"][0]["matured_summary"])
+                saved_live=deepcopy(live)
+                live["folds"][0]["forecast"]["forecast_hash"]="tampered"
+                self.assertEqual(consumer.refresh(cursors=pins[:]),saved_live)
+                live=saved_live
+                with self.assertRaisesRegex(ValueError,"previously pinned"):
+                    consumer.refresh(cursors=pins[:-1])
                 with self.assertRaisesRegex(ValueError,"actual origin head"):
                     network.issue_network_forecast(path,plan,origin_wave_id="w2",history_cursors=pins[:3])
         manifest=[{"forecast":forecast,"target_cursors":pins[i+1:i+3]}
             for i,forecast in zip(range(2,5),forecasts)]
         report=network.evaluate_network_forecasts(path,plan,manifest)
         self.assertEqual(report["fold_count"],3)
+        for fold,score in zip(live["folds"],report["scores"]):
+            self.assertEqual([target["score"] for target in fold["targets"]],score["horizons"])
+        for online,offline in zip(live["horizons"],report["horizons"]):
+            self.assertEqual(online["scored_origin_count"],3)
+            self.assertEqual(online["complete_schedule_summary"],offline)
         first=report["scores"][0]["horizons"]
         self.assertEqual((first[0]["observed_formations"],first[0]["observed_dissolutions"]),(4,4))
         self.assertEqual((first[1]["observed_formations"],first[1]["observed_dissolutions"]),(0,0))
@@ -106,9 +185,21 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
             if slot["wave_id"]=="w6" and slot["stream"]=="relation")
         revised={**relation,"source_revision":"relation-6-late","measurements":relation_rows(a)}
-        _,[late]=stream(path,request("late","revise",at(50),revised,
+        _,[late]=commit_both(request("late","revise",at(50),revised,
             predecessor=predecessor,review="synthetic-review:late-control"))
         self.assertEqual(network.evaluate_network_forecasts(path,plan,manifest),report)
+        with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
+                patch.object(network,"_fit_horizons",side_effect=AssertionError("late refit")),
+                patch.object(network,"_score_horizon",side_effect=AssertionError("late rescore"))):
+            late_live=consumer.refresh(cursors=pins[:])
+        self.assertEqual(reads.call_count,1)
+        self.assertEqual(late_live["folds"],live["folds"])
+        self.assertEqual(late_live["horizons"],live["horizons"])
+        with self.assertRaisesRegex(ValueError,"previously pinned"):
+            consumer.refresh(cursors=pins[:-1]+[cursor(late)])
+        print("NETWORK_LIVE_CONTROL_JSON="+json.dumps({"work":work,
+            "online_hash":live["result_hash"],"offline_hash":report["result_hash"],
+            "summary":live["horizons"]},sort_keys=True),flush=True)
         with self.assertRaisesRegex(ValueError,"exceeds common availability"):
             network.score_network_forecast(path,plan,forecasts[-1],target_cursors=[pins[5],cursor(late)])
         # Empty or unsupported strata are not filled with a zero probability.
@@ -129,10 +220,20 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
         predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
             if slot["wave_id"]=="w6" and slot["stream"]=="behavior")
-        stream(path,request("withdraw","revise",at(51),withdrawn,
+        commit_both(request("withdraw","revise",at(51),withdrawn,
             predecessor=predecessor,review="synthetic-review:withdrawal"))
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             network.evaluate_network_forecasts(path,plan,manifest)
+        with (patch.object(network,"_fit_horizons",side_effect=AssertionError("withdrawn refit")),
+                patch.object(network,"_score_horizon",side_effect=AssertionError("withdrawn score")),
+                self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
+            consumer.refresh(cursors=pins[:])
+        self.assertFalse(consumer._forecasts)
+        self.assertFalse(consumer._scores)
+        self.assertTrue(all(point[0] is None and point[1] is None for point in consumer._selected.values()))
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
 
 
     def test_past_only_structural_known_law_and_partial_feature_strata(self):
