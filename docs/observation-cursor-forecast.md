@@ -64,3 +64,5 @@ Check incoming-degree and ordinal feature hashes against independent hand-specif
 ## Next
 
 [R6e.3a](observation-regularized-forecast.md) compares predeclared regularized models on held-out origins using the same independent target journal, fixed feature versions and missingness rules. R6e.3b follows with nonlinear candidates. Add probability forecasts only with an explicit probabilistic estimand and appropriate calibration evaluation. Actual admitted real-world outcomes, empirical predictive performance and causal validity remain unqualified.
+
+[R6f.1](observation-live-forecast.md) extends the existing exact forecast issue API with the already bound live consumer, preserving identical forecast artifacts and the original stopped-store scoring path. No new writer, raw RPC or estimator.
