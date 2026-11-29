@@ -12,8 +12,8 @@ import networkx as nx
 from . import observation_protocol as op
 from .changes import _structure
 from .communities import community_report, compare_communities
-from .partial_changes import _period_report
-from .partial_panels import PartialNetworkWave
+from .partial_changes import _period_report, _EndpointWave
+from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 SCHEMA="sociolab.observation-timeline.v1"
@@ -26,19 +26,10 @@ def _usable(packet):
 
 
 def _relation_wave(protocol_hash,wave,actors,packet):
-    present,absent=[],[]
-    if _usable(packet):
-        for i,row in enumerate(packet["data"]["measurements"]):
-            for j,x in enumerate(row):
-                if i!=j and x==1:
-                    present.append((actors[i],actors[j]))
-                elif i!=j and x==0:
-                    absent.append((actors[i],actors[j]))
-    # A missing or late packet is entirely unknown; no effective source
-    # measurement is invented. Keep the packet status in the preflight.
+    masks=blocks.row_masks(packet["data"]["measurements"]) if _usable(packet) else ((0,0),)*len(actors)
     revision=_digest([protocol_hash,wave["wave_id"],"relation",
         packet["hash"] if _usable(packet) else None])
-    return PartialNetworkWave(wave["time_index"],revision,tuple(present),tuple(absent))
+    return _EndpointWave(wave["time_index"],revision,masks)
 
 
 def _behavior_values(packet,n):
@@ -68,13 +59,13 @@ def _structure_summary(actors,wave,coverage,conflict):
         return {"status":"NOT_RUN","reason":"incomplete_relation_coverage"},None,None
     if conflict:
         return {"status":"NOT_RUN","reason":"actor_status_disagreement"},None,None
-    edges=len(wave.observed_present)
+    edges=sum(positive.bit_count() for _,positive in wave.masks)
     if edges>MAX_STRUCTURE_EDGES:
         return {"status":"NOT_RUN","reason":"structure_edge_budget_exceeded",
             "directed_edge_count":edges,"directed_density":edges/(len(actors)*(len(actors)-1))},None,None
     graph=nx.DiGraph()
     graph.add_nodes_from(actors)
-    graph.add_edges_from(wave.observed_present)
+    graph.add_edges_from(blocks.mask_edges(actors,wave.masks))
     structure=_structure(graph)
     community=community_report(graph,algorithm="louvain",seed=0,resolution=1.0,weight=None)
     centrality=nx.betweenness_centrality(graph,normalized=True,weight=None)
