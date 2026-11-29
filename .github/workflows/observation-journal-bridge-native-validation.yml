@@ -548,7 +548,7 @@ jobs:
               assert work["recovery"]["receipt_checkpoints_replayed"]==3
               calls=row["timing"]["live"]["calls"]
               structural_metrics=("community_detection","community_lineage","component_structure",
-                                  "exact_betweenness","community_structure","adjacent_community")
+                                  "exact_betweenness","community_structure","adjacent_community","upstream_louvain")
               for phase in ("initialize","live","clean_restart","authoritative_tail_append",
                             "authenticated_tail_restart","offline_change_page"):
                   assert all(row["timing"][phase]["calls"][key]["calls"]==0 for key in structural_metrics)
@@ -557,6 +557,7 @@ jobs:
               assert derived["community_lineage"]["calls"]==(w-1 if reason is None else 0)
               assert derived["component_structure"]["calls"]==(w if reason is None else 0)
               assert derived["exact_betweenness"]["calls"]==(w if exact else 0)
+              assert derived["upstream_louvain"]["calls"]==(w if reason is None else 0)
               assert calls["serialized_snapshot_admission"]["calls"]==0
               assert calls["journal_validation"]["calls"]==4
               assert calls["incremental_journal_admission"]["calls"]==2*w
