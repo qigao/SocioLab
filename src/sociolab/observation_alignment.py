@@ -288,4 +288,4 @@ class CrossStoreAlignmentConsumer:
         self._selected=selected
         self._cursors=deepcopy(cursors)
         self._panel=saved
-        return result
+        return deepcopy(result)
