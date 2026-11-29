@@ -10,6 +10,7 @@ from importlib.metadata import version
 import networkx as nx
 
 from . import observation_protocol as op
+from . import network_tracking as tracking
 from .changes import _structure
 from .communities import community_report, compare_communities
 from .partial_changes import _period_report, _EndpointWave
@@ -18,7 +19,6 @@ from .semantic_llm import _digest
 
 SCHEMA="sociolab.observation-timeline.v1"
 ADVANCE="sociolab.observation-timeline-advance.v1"
-MAX_STRUCTURE_EDGES=2000
 
 
 def _usable(packet):
@@ -60,8 +60,9 @@ def _structure_summary(actors,wave,coverage,conflict):
     if conflict:
         return {"status":"NOT_RUN","reason":"actor_status_disagreement"},None,None
     edges=sum(positive.bit_count() for _,positive in wave.masks)
-    if edges>MAX_STRUCTURE_EDGES:
-        return {"status":"NOT_RUN","reason":"structure_edge_budget_exceeded",
+    reason=tracking.analysis_budget_reason(len(actors),edges)
+    if reason is not None:
+        return {"status":"NOT_RUN","reason":"structure_"+reason,
             "directed_edge_count":edges,"directed_density":edges/(len(actors)*(len(actors)-1))},None,None
     graph=nx.DiGraph()
     graph.add_nodes_from(actors)
@@ -133,7 +134,7 @@ def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of,*,cache=Non
         "preflight":preflight,"analysis_status":"OK","analysis_reason":None,
         "analysis_settings":{"engine":"networkx","engine_version":version("networkx"),
             "algorithm":"louvain","seed":0,"resolution":1.0,"weight":None,
-            "maximum_structure_edges":MAX_STRUCTURE_EDGES},
+            "maximum_structure_edges":tracking.MAX_ANALYSIS_EDGES},
         "waves":[],"adjacent_changes":[],
         "semantic_status":"NOT_REQUESTED_NO_MESSAGE_EVIDENCE",
         "activity_projection_status":"NOT_REQUESTED_NO_ACTIVITY_OBSERVATIONS",
