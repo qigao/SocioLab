@@ -6,6 +6,7 @@ on:
       - feat/observation-receipt-store
       - feat/observation-journal-bridge
       - feat/observation-incremental-stream
+      - feat/observation-point-index
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -342,6 +343,41 @@ jobs:
           assert work["dirty_point_records_selected"]==67
           assert work["point_verification_lookups"]==80
           print("OBSERVATION_STREAM_NATIVE_JSON="+json.dumps(rows[-1],sort_keys=True,allow_nan=False))
+          PY
+      - name: Validate authenticated checkpoint and actual restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p test_observation_checkpoint.py -v 2>&1 | tee validation-results/observation-checkpoint.log
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          key=Path(os.environ["RUNNER_TEMP"])/"observation-cache.key"
+          with os.fdopen(os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as f:
+              f.write(os.urandom(32))
+          PY
+          python -m sociolab observation store-init "$RUNNER_TEMP/observation-recovery" validation-results/fictional-frozen.json > validation-results/recovery-initial.json
+          head -n 4 "$RUNNER_TEMP/observation-requests.jsonl" | python -m sociolab observation stream "$RUNNER_TEMP/observation-recovery" --checkpoint-key "$RUNNER_TEMP/observation-cache.key" > validation-results/recovery-first.jsonl
+          tail -n +5 "$RUNNER_TEMP/observation-requests.jsonl" | python -m sociolab observation store-run "$RUNNER_TEMP/observation-recovery" > validation-results/recovery-authoritative-tail.jsonl
+          python -m sociolab observation stream "$RUNNER_TEMP/observation-recovery" --checkpoint-key "$RUNNER_TEMP/observation-cache.key" < "$RUNNER_TEMP/observation-requests.jsonl" > validation-results/recovery-retries.jsonl
+          python -m sociolab observation bridge "$RUNNER_TEMP/observation-recovery" > validation-results/recovery-oracle.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("validation-results")
+          rows=[json.loads(line) for line in (root/"recovery-retries.jsonl").read_text().splitlines()]
+          oracle=json.loads((root/"recovery-oracle.json").read_text())
+          assert len(rows)==9
+          for row in rows:
+              receipt=row["receipt"]
+              assert receipt["status"]=="DUPLICATE" and receipt["head_sequence"]==9
+              assert row["bridge_checkpoint"]==oracle["checkpoints"][receipt["sequence"]]
+              assert row["recovery"]["mode"]=="AUTHENTICATED_TAIL_REPLAY"
+              assert row["recovery"]["checkpoint_sequence"]==4
+              assert row["recovery"]["prefix_files_verified"]==5
+              assert row["recovery"]["receipt_checkpoints_replayed"]==5
+          assert rows[-1]["receipt"]["checkpoint_hash"]==oracle["head_checkpoint_hash"]
+          print("OBSERVATION_RECOVERY_NATIVE_JSON="+json.dumps(rows[-1],sort_keys=True,allow_nan=False))
           PY
       - name: Retain native validation logs
         if: always()

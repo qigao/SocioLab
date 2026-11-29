@@ -20,6 +20,7 @@ CHECKPOINT="sociolab.observation-store-checkpoint.v1"
 REQUEST="sociolab.observation-store-request.v1"
 RECEIPT="sociolab.observation-store-receipt.v1"
 MAX_REQUESTS=1024
+STREAM_CACHE=".observation-stream-cache.json"
 OPERATIONS=("submit","revise","retract","advance")
 
 
@@ -159,7 +160,7 @@ def _paths(root):
             raise ValueError("observation store entries must be regular nonsymlink files")
         if _FINAL.fullmatch(path.name):
             paths.append(path)
-        elif path.name!=".writer.lock" and not _PENDING.fullmatch(path.name):
+        elif path.name not in {".writer.lock",STREAM_CACHE} and not _PENDING.fullmatch(path.name):
             raise ValueError("unexpected observation store filename")
     paths.sort()
     if not paths or len(paths)>MAX_REQUESTS+1:
@@ -167,21 +168,23 @@ def _paths(root):
     return paths
 
 
-def _load(root,*,sequence=None,visitor=None,cache=None):
-    if sequence is not None and (type(sequence) is not int or sequence<0):
-        raise ValueError("checkpoint sequence must be a nonnegative integer")
-    state=None
+def _read_checkpoint(path,i):
+    if path.name!=f"{i:08d}.json":
+        raise ValueError("observation checkpoint sequence has a gap")
+    saved=op.read_study_json(path)
+    op._fields(saved,"schema sequence previous_checkpoint_hash frozen request timeline slots withdrawal_seen content_hash",
+        "observation checkpoint")
+    if saved["schema"]!=CHECKPOINT or type(saved["sequence"]) is not int or saved["sequence"]!=i:
+        raise ValueError("invalid observation checkpoint sequence or schema")
+    if saved["content_hash"]!=_digest({k:v for k,v in saved.items() if k!="content_hash"}):
+        raise ValueError("observation checkpoint digest mismatch")
+    return saved
+
+
+def _replay_paths(paths,*,sequence=None,visitor=None,cache=None,state=None,start=0):
     selected=None
-    for i,path in enumerate(_paths(root)):
-        if path.name!=f"{i:08d}.json":
-            raise ValueError("observation checkpoint sequence has a gap")
-        saved=op.read_study_json(path)
-        op._fields(saved,"schema sequence previous_checkpoint_hash frozen request timeline slots withdrawal_seen content_hash",
-            "observation checkpoint")
-        if saved["schema"]!=CHECKPOINT or type(saved["sequence"]) is not int or saved["sequence"]!=i:
-            raise ValueError("invalid observation checkpoint sequence or schema")
-        if saved["content_hash"]!=_digest({k:v for k,v in saved.items() if k!="content_hash"}):
-            raise ValueError("observation checkpoint digest mismatch")
+    for i in range(start,len(paths)):
+        saved=_read_checkpoint(paths[i],i)
         state=_initial(saved["frozen"],cache=cache) if i==0 else _next(state,saved["request"],cache=cache)
         if state["head"]!=saved:
             raise ValueError("observation checkpoint differs from exact receipt replay")
@@ -192,6 +195,12 @@ def _load(root,*,sequence=None,visitor=None,cache=None):
     if sequence is not None and selected is None:
         raise ValueError("requested observation checkpoint not found")
     return state,selected if sequence is not None else state["head"]
+
+
+def _load(root,*,sequence=None,visitor=None,cache=None):
+    if sequence is not None and (type(sequence) is not int or sequence<0):
+        raise ValueError("checkpoint sequence must be a nonnegative integer")
+    return _replay_paths(_paths(root),sequence=sequence,visitor=visitor,cache=cache)
 
 
 def _receipt(state,checkpoint,status):
@@ -244,7 +253,7 @@ def _commit(root,state,request,*,cache=None,prepare=None):
     return next_state,_receipt(next_state,next_state["head"],"APPLIED")
 
 
-def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None):
+def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None,_recovery=None):
     """Commit one local receipt/control per JSONL line, acknowledge after publish.
 
     EOF stops normally. An invalid line stops without committing that line;
@@ -255,10 +264,15 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
     processed=0
     with _locked_store(path) as root:
         visitor=None if _projection is None else _projection.visit
-        state,_=_load(root,visitor=visitor,cache=_timeline_cache)
+        if _recovery is None:
+            state,_=_load(root,visitor=visitor,cache=_timeline_cache)
+        else:
+            state=_recovery.load(root)
         while True:
             line=source.readline(MAX_LINE_CHARACTERS+1)
             if not line:
+                if _recovery is not None:
+                    _recovery.finish(root,state)
                 return processed
             processed+=1
             if len(line)>MAX_LINE_CHARACTERS:
@@ -268,4 +282,6 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
                 state,receipt=_commit(root,state,request,cache=_timeline_cache,prepare=visitor)
             except ValueError as error:
                 raise ValueError(f"observation input line {processed}: {error}") from error
+            if _recovery is not None and receipt["status"]=="APPLIED":
+                _recovery.committed(root,state)
             _write_receipt(output,receipt if _projection is None else _projection.receipt(receipt))
