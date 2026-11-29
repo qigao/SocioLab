@@ -180,8 +180,9 @@ def benchmark_service_case(case):
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.communicate()
-        offline,offline_ns=_timed(lambda *_:changes.read_observation_changes(path,after=initial,
-            limit=changes.MAX_CAPACITY),"changes",{})
+        offline_started=perf_counter_ns()
+        offline=changes.read_observation_changes(path,after=initial,limit=changes.MAX_CAPACITY)
+        offline_ns=perf_counter_ns()-offline_started
         if offline!=page:
             raise RuntimeError("service benchmark offline page differs from committed event stream")
         live=rows[len(requests)-1]["bridge_checkpoint"]
