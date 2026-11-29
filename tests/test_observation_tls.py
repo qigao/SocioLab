@@ -370,8 +370,14 @@ class ObservationTLSTests(unittest.TestCase):
             service._server_tls({**self.server_config,"private_key":str(exposed_key)})
         with self.assertRaisesRegex(ValueError,"revocation lists"):
             service._server_tls({**self.server_config,"trust_bundle":self.ca_certificate})
-        child=self.start()
         valid=self.clients["reader"]
+        with self.assertRaisesRegex(ValueError,"revocation lists"):
+            service._client_tls({**valid,"trust_bundle":self.ca_certificate})
+        with self.assertRaisesRegex(ValueError,"configuration schema"):
+            service._server_tls({**self.server_config,"schema":"sociolab.observation-tls-server.v1"})
+        with self.assertRaisesRegex(ValueError,"configuration schema"):
+            service._client_tls({**valid,"schema":"sociolab.observation-tls-client.v1"})
+        child=self.start()
         context=service._client_tls(valid)
         self.assertTrue(context.check_hostname)
         self.assertEqual(context.verify_mode,ssl.CERT_REQUIRED)
