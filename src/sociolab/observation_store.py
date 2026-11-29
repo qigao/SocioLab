@@ -4,6 +4,7 @@ Reuse the existing POSIX single-writer and immutable atomic-file commit
 primitives. Only the initial protocol and one request per checkpoint are
 retained; replay reconstructs current packet versions and aggregate reports.
 """
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -236,82 +237,126 @@ def inspect_observation_store(path,*,sequence=None):
     return _receipt(state,checkpoint,"INSPECTED")
 
 
+class ObservationRequestRejected(ValueError):
+    """Input rejection before any projection mutation or durable publication."""
+
+
 def _commit(root,state,request,*,cache=None,prepare=None):
-    _request_fields(request)
+    try:
+        _request_fields(request)
+    except ValueError as error:
+        raise ObservationRequestRejected(str(error)) from error
     known=state["requests"].get(request["request_id"])
     if known is not None:
         if known["request_hash"]!=_digest(request):
-            raise ValueError("request ID reused with different content")
+            raise ObservationRequestRejected("request ID reused with different content")
         saved=op.read_study_json(root/f"{known['sequence']:08d}.json")
         if saved["content_hash"]!=known["checkpoint_hash"]:
             raise ValueError("duplicate request checkpoint binding mismatch")
         return state,_receipt(state,saved,"DUPLICATE")
-    next_state=_next(state,request,cache=cache)
+    try:
+        next_state=_next(state,request,cache=cache)
+    except ValueError as error:
+        raise ObservationRequestRejected(str(error)) from error
     if prepare is not None:
         prepare(next_state)
     _publish(root,next_state["head"])
     return next_state,_receipt(next_state,next_state["head"],"APPLIED")
 
 
-def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None,_recovery=None,_feed=None,_emit_changes=False,_analysis_worker=None):
-    """Commit one local receipt/control per JSONL line, acknowledge after publish.
+class _Writer:
+    """The sole serialized commit owner; callers serialize access."""
 
-    EOF stops normally. An invalid line stops without committing that line;
-    earlier commits remain. Retry the identical request ID after output loss.
-    """
-    def invalid(_):
-        raise ValueError("nonfinite request JSON number")
-    processed=0
+    def __init__(self,root,state,projection,cache,recovery,feed,worker,emit_changes):
+        self.root=root
+        self.state=state
+        self.projection=projection
+        self.cache=cache
+        self.recovery=recovery
+        self.feed=feed
+        self.worker=worker
+        self.emit_changes=emit_changes
+
+    def submit(self,request):
+        if self.worker is not None:
+            self.worker._raise_failure()
+        visitor=None if self.projection is None else self.projection.visit
+        self.state,receipt=_commit(self.root,self.state,request,cache=self.cache,prepare=visitor)
+        event=None
+        if receipt["status"]=="APPLIED":
+            if self.worker is not None:
+                self.worker._offer(self.state)
+            if self.feed is not None:
+                event=self.feed._publish(self.state["head"],self.projection.rows[-1])
+            if self.recovery is not None:
+                self.recovery.committed(self.root,self.state)
+        result=receipt if self.projection is None else self.projection.receipt(receipt)
+        if self.emit_changes:
+            result["change_event"]=event
+            result["result_hash"]=_digest({k:v for k,v in result.items() if k!="result_hash"})
+        return result
+
+    def head(self):
+        receipt=_receipt(self.state,self.state["head"],"INSPECTED")
+        return receipt if self.projection is None else self.projection.receipt(receipt)
+
+
+@contextmanager
+def _writer_session(path,*,projection=None,cache=None,recovery=None,feed=None,
+                    worker=None,emit_changes=False):
+    """Hold the existing exclusive lock for one writer lifetime."""
     completed=False
     analysis_started=False
     try:
         with _locked_store(path) as root:
-            visitor=None if _projection is None else _projection.visit
-            if _recovery is None:
-                state,_=_load(root,visitor=visitor,cache=_timeline_cache)
+            visitor=None if projection is None else projection.visit
+            if recovery is None:
+                state,_=_load(root,visitor=visitor,cache=cache)
             else:
-                state=_recovery.load(root)
-            if _analysis_worker is not None:
-                _analysis_worker._start(state)
+                state=recovery.load(root)
+            if worker is not None:
+                worker._start(state)
                 analysis_started=True
-            if _feed is not None:
-                _feed._start(root,_projection)
-            while True:
-                line=source.readline(MAX_LINE_CHARACTERS+1)
-                if not line:
-                    if _recovery is not None:
-                        _recovery.finish(root,state)
-                    completed=True
-                    return processed
-                processed+=1
-                if _analysis_worker is not None:
-                    _analysis_worker._raise_failure()
-                if len(line)>MAX_LINE_CHARACTERS:
-                    raise ValueError("observation request exceeds line budget")
-                try:
-                    request=json.loads(line,object_pairs_hook=unique_object,parse_constant=invalid)
-                    state,receipt=_commit(root,state,request,cache=_timeline_cache,prepare=visitor)
-                except ValueError as error:
-                    raise ValueError(f"observation input line {processed}: {error}") from error
-                event=None
-                if receipt["status"]=="APPLIED":
-                    if _analysis_worker is not None:
-                        _analysis_worker._offer(state)
-                    if _feed is not None:
-                        event=_feed._publish(state["head"],_projection.rows[-1])
-                    if _recovery is not None:
-                        _recovery.committed(root,state)
-                result=receipt if _projection is None else _projection.receipt(receipt)
-                if _emit_changes:
-                    result["change_event"]=event
-                    result["result_hash"]=_digest({k:v for k,v in result.items() if k!="result_hash"})
-                _write_receipt(output,result)
+            if feed is not None:
+                feed._start(root,projection)
+            writer=_Writer(root,state,projection,cache,recovery,feed,worker,emit_changes)
+            yield writer
+            if recovery is not None:
+                recovery.finish(root,writer.state)
+            completed=True
     finally:
-        if _feed is not None:
-            _feed._close()
+        if feed is not None:
+            feed._close()
         if analysis_started:
-            # Join only after releasing the writer lock. EOF drains the
-            # latest committed job; failure cancels pending publication.
-            _analysis_worker._close(drain=completed)
+            worker._close(drain=completed)
             if completed:
-                _analysis_worker._raise_failure()
+                worker._raise_failure()
+
+
+def _decode_request(line):
+    def invalid(_):
+        raise ValueError("nonfinite request JSON number")
+    return json.loads(line,object_pairs_hook=unique_object,parse_constant=invalid)
+
+
+def _consume(writer,source,output):
+    processed=0
+    while True:
+        line=source.readline(MAX_LINE_CHARACTERS+1)
+        if not line:
+            return processed
+        processed+=1
+        if len(line)>MAX_LINE_CHARACTERS:
+            raise ValueError("observation request exceeds line budget")
+        try:
+            request=_decode_request(line)
+            result=writer.submit(request)
+        except ValueError as error:
+            raise ValueError(f"observation input line {processed}: {error}") from error
+        _write_receipt(output,result)
+
+
+def consume_observation_stream(path,source,output):
+    """Commit one local receipt/control per JSONL line; stop on invalid input."""
+    with _writer_session(path) as writer:
+        return _consume(writer,source,output)
