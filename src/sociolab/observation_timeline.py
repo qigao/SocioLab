@@ -118,7 +118,25 @@ def observation_timeline(frozen,packets,*,as_of):
     return _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of)
 
 
-def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of):
+class _TimelineCache:
+    """Process-local cache owned by one locked receipt stream, never persisted."""
+    def __init__(self):
+        self.entries={}
+        self.hits=0
+        self.misses=0
+
+    def remember(self,key,signature,compute):
+        prior=self.entries.get(key)
+        if prior is not None and prior[0]==signature:
+            self.hits+=1
+            return deepcopy(prior[1])
+        value=compute()
+        self.misses+=1
+        self.entries[key]=(deepcopy(signature),deepcopy(value))
+        return value
+
+
+def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of,*,cache=None):
     preflight=op._preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of)
     result={"schema":SCHEMA,"protocol_hash":frozen["protocol_hash"],"as_of":as_of,
         "preflight":preflight,"analysis_status":"OK","analysis_reason":None,
@@ -135,6 +153,8 @@ def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of):
         "actor_tokens_exported":False,"model_fitted":False,"forecast_validated":False,
         "causal_effect_identified":False,"graph_mutated":False,"public_release_safe":False}
     if withdrawal:
+        if cache is not None:
+            cache.entries.clear()
         result.update(analysis_status="WITHHELD",analysis_reason="withdrawal_requires_governance_review")
     elif protocol["origin"]!="synthetic":
         result.update(analysis_status="WITHHELD",analysis_reason="external_observation_requires_separate_admission")
@@ -148,8 +168,13 @@ def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of):
             wid=wave["wave_id"]
             relation=_relation_wave(frozen["protocol_hash"],wave,actors,selected.get((wid,"relation")))
             behavior=_behavior_values(selected.get((wid,"behavior")),n)
-            structure,partition,top=_structure_summary(actors,relation,coverage["stream_coverage"]["relation"],
+            signature=(frozen["protocol_hash"],relation,coverage["stream_coverage"]["relation"],
                 coverage["actor_status_disagreement_count"])
+            def structure_result():
+                return _structure_summary(actors,relation,coverage["stream_coverage"]["relation"],
+                    coverage["actor_status_disagreement_count"])
+            structure,partition,top=(structure_result() if cache is None else
+                cache.remember(("structure",wid),signature,structure_result))
             row={"wave_id":wid,"time_index":wave["time_index"],
                 "relation_observation_fingerprint":relation.source_revision,
                 "relation_coverage":deepcopy(coverage["stream_coverage"]["relation"]),
@@ -159,11 +184,16 @@ def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of):
             result["waves"].append(row)
             if previous is not None:
                 old_id,old_relation,old_behavior,old_partition,old_top=previous
-                changes=_period_report(old_relation,relation,n*(n-1))
-                changes["status"]="COMPARABLE" if changes["known_overlap"] else "NO_KNOWN_OVERLAP"
-                result["adjacent_changes"].append({"from_wave_id":old_id,"to_wave_id":wid,
-                    "relation":changes,"behavior":_behavior_changes(old_behavior,behavior),
-                    "structure":_community_changes(actors,old_partition,partition,old_top,top)})
+                def pair_result():
+                    changes=_period_report(old_relation,relation,n*(n-1))
+                    changes["status"]="COMPARABLE" if changes["known_overlap"] else "NO_KNOWN_OVERLAP"
+                    return {"from_wave_id":old_id,"to_wave_id":wid,
+                        "relation":changes,"behavior":_behavior_changes(old_behavior,behavior),
+                        "structure":_community_changes(actors,old_partition,partition,old_top,top)}
+                pair_signature=(frozen["protocol_hash"],old_relation,relation,old_behavior,behavior,
+                    old_partition,partition,old_top,top)
+                result["adjacent_changes"].append(pair_result() if cache is None else
+                    cache.remember(("pair",old_id,wid),pair_signature,pair_result))
             previous=wid,relation,behavior,partition,top
         if not result["waves"]:
             result.update(analysis_status="PENDING",analysis_reason="no_closed_planned_wave")
