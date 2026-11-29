@@ -146,7 +146,7 @@ def _feature_partitions(wave,previous):
     """
     n=len(wave.masks)
     full=(1<<n)-1
-    possible=[full^(1<<i)^ (known^positive)
+    possible=[(full^(1<<i)) & ~(known^positive)
         for i,(known,positive) in enumerate(wave.masks)]
     prior=((0,0),)*n if previous is None else previous.masks
     partitions={name:[] for name in MODELS}
@@ -234,7 +234,7 @@ def _fit_horizons(fold,selected):
                 probabilities[name][key]=(row["present"]/total
                     if total and "unknown" not in key.split("|") else None)
         result.append({"horizon":h,"target":deepcopy(target),"training_endpoint_pairs":n-h,
-            "training_transition_counts":counts,"origin_risk_counts":dict(risk),
+            "training_transition_counts":counts,
             "origin_unknown_dyads":universe-sum(risk.values()),
             "feature_training_counts":stratified,
             "model_origin_risk_counts":deepcopy(risks),
@@ -277,9 +277,13 @@ def _score_model(probabilities,table,risk):
             "brier_complete":None if not planned or scored!=planned else loss/planned}
     planned=sum(row["n_planned"] for row in strata.values())
     scored=sum(row["n_scored"] for row in strata.values())
+    unknown_features=sum(risk[key] for key in risk if "unknown" in key.split("|"))
+    unsupported=sum(risk[key] for key in risk if probabilities[key] is None and
+        "unknown" not in key.split("|"))
     loss=fsum(row["brier_sum_observed"] for row in strata.values() if row["brier_sum_observed"] is not None)
     return {"status":"OK" if planned and scored==planned else "NOT_ESTIMABLE",
         "n_planned":planned,"n_scored":scored,
+        "n_unknown_required_feature":unknown_features,"n_unsupported_stratum":unsupported,
         "brier_observed":loss/scored if scored else None,
         "brier_complete":loss/planned if planned and scored==planned else None,
         "strata":strata}
