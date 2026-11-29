@@ -70,18 +70,20 @@ class _Handler(socketserver.StreamRequestHandler):
         self.connection.settimeout(IO_TIMEOUT)
         try:
             request=_read_frame(self.rfile,MAX_LINE_CHARACTERS)
-            response=_ok(self.server.dispatch(request))
         except ObservationServiceError as error:
             response=_error(error.code,str(error))
-        except (UnicodeError,json.JSONDecodeError,ValueError):
+        except (UnicodeError,ValueError):
             response=_error("INVALID_REQUEST","invalid JSON request")
         except OSError:
-            # Transport loss is not an owner failure. A submitted request
-            # may already have committed; the caller retries the exact ID.
             return
-        except Exception as error:
-            self.server.fail(error)
-            response=_error("OWNER_FAILED","observation writer failed; inspect and retry exact request")
+        else:
+            try:
+                response=_ok(self.server.dispatch(request))
+            except ObservationServiceError as error:
+                response=_error(error.code,str(error))
+            except Exception as error:
+                self.server.fail(error)
+                response=_error("OWNER_FAILED","observation writer failed; inspect and retry exact request")
         try:
             encoded=_frame(response)
             if len(encoded)>MAX_JSON_BYTES:
@@ -237,16 +239,18 @@ def serve_observation_store(path,socket_path,*,checkpoint_key=None,checkpoint_ev
         server=_Server(str(address),writer,feed,worker)
         identity=address.lstat()
         try:
-            address.chmod(0o600)
-            with server:
+            try:
+                address.chmod(0o600)
                 while not server.stop.is_set():
                     worker._raise_failure()
                     server.handle_request()
+            finally:
+                server.stop.set()
+                server.server_close()
             if server.failure is not None:
                 raise RuntimeError("observation service owner failed") from server.failure
         finally:
             server.stop.set()
-            server.server_close()
             # Delete only the socket created by this owner.
             try:
                 current=address.lstat()
