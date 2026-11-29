@@ -402,6 +402,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_actions = observation.add_subparsers(dest="action", required=True)
     observation_freeze = observation_actions.add_parser("freeze", help="bind a declared protocol; output is private")
     observation_freeze.add_argument("protocol")
+    observation_template = observation_actions.add_parser("template", help="emit a private blank packet")
+    observation_template.add_argument("frozen")
+    observation_template.add_argument("--stream", required=True, choices=("relation", "behavior"))
+    observation_template.add_argument("--wave-id", required=True)
     observation_preflight = observation_actions.add_parser("preflight", help="check planned wave coverage; output contains no individual measurements")
     observation_preflight.add_argument("frozen")
     observation_preflight.add_argument("packets", help="JSON array of separate wave/stream packets")
@@ -519,11 +523,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "observation":
-        from .observation_protocol import read_study_json, freeze_observation_protocol, preflight_observations
+        from .observation_protocol import (read_study_json, freeze_observation_protocol,
+            observation_packet_template, preflight_observations)
 
         try:
             if args.action == "freeze":
                 report = freeze_observation_protocol(read_study_json(args.protocol))
+            elif args.action == "template":
+                report = observation_packet_template(read_study_json(args.frozen),
+                    stream=args.stream, wave_id=args.wave_id)
             else:
                 report = preflight_observations(read_study_json(args.frozen),
                     read_study_json(args.packets), as_of=args.as_of)
