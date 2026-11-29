@@ -12,6 +12,7 @@ on:
       - feat/observation-scaling-benchmark
       - feat/observation-owned-state-reuse
       - feat/observation-incremental-journal-validation
+      - feat/observation-shared-prefix
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -345,7 +346,7 @@ jobs:
           work=rows[-1]["work"]
           assert work["network_records_indexed"]==report["network_knowledge_cutoff"]
           assert work["behavior_records_indexed"]==report["behavior_knowledge_cutoff"]
-          assert work["dirty_point_records_selected"]==67
+          assert work["dirty_point_records_selected"]==24
           assert work["point_verification_lookups"]==80
           print("OBSERVATION_STREAM_NATIVE_JSON="+json.dumps(rows[-1],sort_keys=True,allow_nan=False))
           PY
@@ -431,52 +432,60 @@ jobs:
           report=json.loads(Path("validation-results/observation-scaling-benchmark.json").read_text())
           assert report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
           assert [r["case"] for r in report["rows"]]==list(CASES)
-          prior=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-6-observation-benchmark.json").read_text())["report"]
-          assert prior["result_hash"]==_digest({k:v for k,v in prior.items() if k!="result_hash"})
-          previous={row["case"]:row for row in prior["rows"]}
-          owned=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-9-observation-owned-reuse.json").read_text())["report"]
-          assert owned["result_hash"]==_digest({k:v for k,v in owned.items() if k!="result_hash"})
-          owned_previous={row["case"]:row for row in owned["rows"]}
-          admitted=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-10-observation-admission-metrics.json").read_text())
-          assert admitted["head_sha"]=="ab7286a21d87e28b1fb1255a704dd3387c6de368" and admitted["core_tests"]==481
-          admitted_previous={row["case"]:row for row in admitted["rows"]}
+          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-11-observation-shared-prefix-metrics.json").read_text())
+          assert baseline["head_sha"]=="a6daab75b0cb74b56dc32da1e17a0cb2d53a75bf"
+          assert baseline["run_id"]==46234870246 and baseline["core_tests"]==480
+          previous={r["case"]:r for r in baseline["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
               v=row["correctness"]
+              old=previous[row["case"]]
+              assert c==old["configuration"]
+              # The new fact granularity deliberately changes the derived
+              # network state hash. Authoritative receipts, behavior and
+              # measured graph semantics must not change.
+              assert {k:x for k,x in v.items() if k!="network_state_hash"}=={
+                  k:x for k,x in old["correctness"].items() if k!="network_state_hash"}
+              assert v["network_state_hash"]!=old["correctness"]["network_state_hash"]
               assert v["all_live_and_retry_bridge_rows_match_full_replay"]
               assert v["all_live_events_match_offline_events"]
               assert v["event_count"]==c["live_requests"]+c["uncheckpointed_tail"]+1
               assert v["consumer_events"]==c["live_requests"]
-              assert v["live_known_dyad_counts"]==[c["complete_observed_dyads_per_wave"]]*c["waves"]
-              assert row["work"]["recovery"]["receipt_checkpoints_replayed"]==3
-              assert row["timing"]["clean_restart"]["calls"]["receipt_transition"]["calls"]==0
-              assert row["timing"]["authenticated_tail_restart"]["calls"]["receipt_transition"]["calls"]==3
-              old=previous[row["case"]]
-              assert row["configuration"]==old["configuration"]
-              assert row["correctness"]==old["correctness"]
-              assert row["work"]==old["work"]
+              n,w=c["actors"],c["waves"]
+              assert v["live_known_dyad_counts"]==[n*(n-1)]*w
+              work=row["work"]
+              prior_work=old["work"]
+              for phase in ("live","clean_restart","tail_restart"):
+                  omit={"network_records_indexed","dirty_point_records_selected"}
+                  assert {k:x for k,x in work[phase].items() if k not in omit}=={
+                      k:x for k,x in prior_work[phase].items() if k not in omit}
+              assert work["recovery"]==prior_work["recovery"]
+              assert work["live"]["network_records_indexed"]==n+w*(n+2)
+              assert work["live"]["dirty_point_records_selected"]==w*(n+2)
+              assert work["clean_restart"]["network_records_indexed"]==n+w*(n+2)
+              assert work["tail_restart"]["network_records_indexed"]==n+w*(n+2)+2
+              assert work["tail_restart"]["dirty_point_records_selected"]==n+1
+              assert work["recovery"]["receipt_checkpoints_replayed"]==3
               calls=row["timing"]["live"]["calls"]
               assert calls["serialized_snapshot_admission"]["calls"]==0
               assert calls["journal_validation"]["calls"]==4
-              assert calls["journal_validation"]["calls"]<old["timing"]["live"]["calls"]["journal_validation"]["calls"]
-              assert calls["incremental_journal_admission"]["calls"]==2*c["waves"]
-              assert calls["journal_receipt_acceptance"]["calls"]==row["work"]["live"]["network_records_indexed"]+row["work"]["live"]["behavior_records_indexed"]
-              assert row["timing"]["clean_restart"]["calls"]["serialized_snapshot_admission"]["calls"]==c["waves"]
+              assert calls["incremental_journal_admission"]["calls"]==2*w
+              assert calls["journal_receipt_acceptance"]["calls"]==work["live"]["network_records_indexed"]+work["live"]["behavior_records_indexed"]
+              assert calls["snapshot_construction"]["calls"]==work["live"]["snapshot_materializations"]
+              assert row["timing"]["clean_restart"]["calls"]["receipt_transition"]["calls"]==0
+              assert row["timing"]["clean_restart"]["calls"]["serialized_snapshot_admission"]["calls"]==w
               assert row["timing"]["clean_restart"]["calls"]["journal_validation"]["calls"]==2
+              assert row["timing"]["authenticated_tail_restart"]["calls"]["receipt_transition"]["calls"]==3
               assert row["timing"]["authenticated_tail_restart"]["calls"]["journal_validation"]["calls"]==2
-              assert row["configuration"]==owned_previous[row["case"]]["configuration"]
-              assert row["correctness"]==owned_previous[row["case"]]["correctness"]
-              assert row["work"]==owned_previous[row["case"]]["work"]
-              last=admitted_previous[row["case"]]
-              assert row["configuration"]==last["configuration"]
-              assert row["correctness"]==last["correctness"]
-              assert row["work"]==last["work"]
-              assert calls["snapshot_construction"]["calls"]==row["work"]["live"]["snapshot_materializations"]
-              assert row["storage"]["receipt_bytes"]==last["storage"]["receipt_bytes"]
-              assert row["storage"]["checkpoint_bytes"]<last["storage"]["checkpoint_bytes"]
-              print("OBSERVATION_SHARED_PREFIX_JSON="+json.dumps({"case":row["case"],"old_checkpoint_bytes":last["storage"]["checkpoint_bytes"],"new_checkpoint_bytes":row["storage"]["checkpoint_bytes"],"snapshot_constructions":calls["snapshot_construction"]["calls"],"provenance_rebindings":row["work"]["live"]["snapshot_provenance_rebindings"],"previous_live_ns":last["live_wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
-              print("OBSERVATION_INCREMENTAL_ADMISSION_JSON="+json.dumps({"case":row["case"],"previous_journal_validations":owned_previous[row["case"]]["timing"]["live"]["calls"]["journal_validation"]["calls"],"current_journal_validations":calls["journal_validation"]["calls"],"incremental_appends":calls["incremental_journal_admission"]["calls"],"accepted_receipts":calls["journal_receipt_acceptance"]["calls"],"previous_live_ns":owned_previous[row["case"]]["timing"]["live"]["wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
-              print("OBSERVATION_OWNED_REUSE_JSON="+json.dumps({"case":row["case"],"previous_journal_validations":old["timing"]["live"]["calls"]["journal_validation"]["calls"],"current_journal_validations":calls["journal_validation"]["calls"],"current_live_serialized_snapshot_admissions":calls["serialized_snapshot_admission"]["calls"],"previous_live_ns":old["timing"]["live"]["wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
+              assert row["storage"]["receipt_bytes"]==old["storage"]["receipt_bytes"]
+              assert row["storage"]["checkpoint_bytes"]<old["storage"]["checkpoint_bytes"]
+              print("OBSERVATION_SPARSE_BLOCK_JSON="+json.dumps({
+                  "case":row["case"],"old_network_records":prior_work["live"]["network_records_indexed"],
+                  "new_network_records":work["live"]["network_records_indexed"],
+                  "old_checkpoint_bytes":old["storage"]["checkpoint_bytes"],
+                  "new_checkpoint_bytes":row["storage"]["checkpoint_bytes"],
+                  "old_live_ns":old["live_wall_ns"],"new_live_ns":row["timing"]["live"]["wall_ns"],
+                  "authoritative_receipts_and_graph_semantics_match":True},sort_keys=True))
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])
