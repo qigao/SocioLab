@@ -284,6 +284,8 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
                     completed=True
                     return processed
                 processed+=1
+                if _analysis_worker is not None:
+                    _analysis_worker._raise_failure()
                 if len(line)>MAX_LINE_CHARACTERS:
                     raise ValueError("observation request exceeds line budget")
                 try:
