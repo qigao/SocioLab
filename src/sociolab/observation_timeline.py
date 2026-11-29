@@ -17,8 +17,8 @@ from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 ENDPOINT_SCHEMA="sociolab.observation-endpoint-timeline.v1"
-SCHEMA="sociolab.observation-timeline.v3"
-ADVANCE="sociolab.observation-timeline-advance.v3"
+SCHEMA="sociolab.observation-timeline.v4"
+ADVANCE="sociolab.observation-timeline-advance.v4"
 MAX_COMMUNITY_NODES=1000
 MAX_COMMUNITY_EDGES=2000
 MAX_CENTRALITY_WORK=2_000_000
@@ -58,7 +58,7 @@ def _behavior_changes(before,after):
 
 
 def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,conflict):
-    """Aggregate paired ordinal and directed degree changes on known endpoints.
+    """Aggregate paired ordinal, degree and partner-set changes on known endpoints.
 
     Each direction has its own complete fixed-roster incident-dyad exposure
     denominator. No partial degree, imputation, individual output or model.
@@ -70,6 +70,8 @@ def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,confli
         return {**result,"status":"NOT_RUN","reason":"actor_status_disagreement",
             "incoming":None,"outgoing":None}
     directions=("decreased","same","increased")
+    turnover_states=("unchanged","additions_only","removals_only",
+        "mixed_balanced","mixed_net_increase","mixed_net_decrease")
     def direction(a,b):
         return directions[1+(b>a)-(b<a)]
     behavior=[None if a is None or b is None else direction(a,b)
@@ -81,36 +83,56 @@ def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,confli
         expected=full^(1<<i)
         missing=expected & ~(ok & nk)
         missing_incoming|=missing
-        outgoing.append(None if missing else direction(opos.bit_count(),npos.bit_count()))
-    # Only complete incoming columns are comparable. Accumulate changes
-    # from positive dyads that actually differ; no dense unknown expansion.
+        outgoing.append(None if missing else
+            ((npos & ~opos).bit_count(),(opos & ~npos).bit_count()))
+    # Only complete incoming columns are comparable. Count gains and losses
+    # independently from changed positive bits; never expand unknown dyads.
     complete_incoming=full & ~missing_incoming
-    delta=[0]*n
+    gained=[0]*n
+    lost=[0]*n
     for (_,opos),(_,npos) in zip(before.masks,after.masks):
         changed=(opos^npos)&complete_incoming
         while changed:
             bit=changed & -changed
-            delta[bit.bit_length()-1]+=1 if npos&bit else -1
+            target=bit.bit_length()-1
+            (gained if npos&bit else lost)[target]+=1
             changed^=bit
-    incoming=[direction(0,d) if complete_incoming&(1<<i) else None
-        for i,d in enumerate(delta)]
-    def joint(degrees):
+    incoming=[(gained[i],lost[i]) if complete_incoming&(1<<i) else None
+        for i in range(n)]
+
+    def joint(changes):
         counts={b:{d:0 for d in directions} for b in directions}
+        turnover={b:{state:0 for state in turnover_states} for b in directions}
+        partner_changes={b:{"additions":0,"removals":0} for b in directions}
         compared=relation_missing=behavior_missing=both_missing=0
-        for b,d in zip(behavior,degrees):
-            if b is None and d is None:
+        for b,pair in zip(behavior,changes):
+            if b is None and pair is None:
                 both_missing+=1
-            elif d is None:
+            elif pair is None:
                 relation_missing+=1
             elif b is None:
                 behavior_missing+=1
             else:
-                counts[b][d]+=1
+                additions,removals=pair
+                degree=direction(removals,additions)
+                if additions and removals:
+                    state=("mixed_balanced" if additions==removals else
+                        "mixed_net_increase" if additions>removals else "mixed_net_decrease")
+                elif additions:
+                    state="additions_only"
+                elif removals:
+                    state="removals_only"
+                else:
+                    state="unchanged"
+                counts[b][degree]+=1
+                turnover[b][state]+=1
+                partner_changes[b]["additions"]+=additions
+                partner_changes[b]["removals"]+=removals
                 compared+=1
         return {"status":"COMPARABLE" if compared else "NO_KNOWN_OVERLAP",
             "comparable_actors":compared,"relation_coverage_missing_only":relation_missing,
             "behavior_coverage_missing_only":behavior_missing,"both_coverage_missing":both_missing,
-            "counts":counts}
+            "counts":counts,"turnover_counts":turnover,"partner_change_counts":partner_changes}
     incoming=joint(incoming)
     outgoing=joint(outgoing)
     return {**result,"status":"COMPARABLE" if (incoming["comparable_actors"] or
@@ -288,7 +310,8 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
             "centrality_mode":"EXACT_UNWEIGHTED_NORMALIZED",
             "maximum_centrality_work_units":MAX_CENTRALITY_WORK,
             "centrality_work_formula":"nodes*(nodes+edges)",
-            "joint_degree_behavior_mode":"COMPLETE_INCIDENT_DYADS_AT_BOTH_ADJACENT_ENDPOINTS"}
+            "joint_degree_behavior_mode":"COMPLETE_INCIDENT_DYADS_AT_BOTH_ADJACENT_ENDPOINTS",
+            "partner_turnover_mode":"OBSERVED_ABSENT_PRESENT_AND_PRESENT_ABSENT_ENDPOINTS"}
     if result["analysis_status"]=="WITHHELD":
         if cache is not None:
             cache.entries.clear()

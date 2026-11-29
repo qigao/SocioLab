@@ -27,7 +27,7 @@ from . import observation_store as store
 from . import observation_service as service
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.observation-service-benchmark.v3"
+SCHEMA="sociolab.observation-service-benchmark.v4"
 TLS_PHASES=("client_context_ns","tcp_connect_ns","tls_handshake_ns")
 CASES=("baseline","actor-250","actor-1000","actor-1000-partial")
 SUBSCRIBERS=2

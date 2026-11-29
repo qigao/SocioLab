@@ -19,7 +19,7 @@ from .observation_changes import _cursor
 from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
-SCHEMA="sociolab.observation-analysis-result.v2"
+SCHEMA="sociolab.observation-analysis-result.v3"
 ANALYSIS_JOB_TIMEOUT_SECONDS=30
 COMPUTE_CLOSE_TIMEOUT_SECONDS=5
 

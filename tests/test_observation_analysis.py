@@ -120,6 +120,8 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertEqual(joint["status"],"COMPARABLE")
             self.assertEqual(joint["outgoing"]["counts"]["increased"]["same"],3)
             self.assertEqual(joint["incoming"]["counts"]["decreased"]["same"],1)
+            self.assertEqual(joint["outgoing"]["turnover_counts"]["increased"]["mixed_balanced"],3)
+            self.assertEqual(joint["incoming"]["partner_change_counts"]["decreased"],{"additions":1,"removals":1})
             self.assertEqual(result["result_hash"],_digest({k:v for k,v in result.items() if k!="result_hash"}))
             self.assertFalse({4,5}&set(seen))
             self.assertEqual(seen.count(6),1)

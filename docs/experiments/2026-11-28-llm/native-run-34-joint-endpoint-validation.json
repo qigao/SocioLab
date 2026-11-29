@@ -1,0 +1,3604 @@
+{
+  "source": "Selected actual GitHub Actions logged joint tables and full benchmark result hashes (not a reconstruction of full reports)",
+  "run": 46263224463,
+  "job": 141347345094,
+  "head": "a1e1fd07ff37ba727732228b522d6eb89aa83ecd",
+  "conclusion": "success",
+  "logged_test_methods": 526,
+  "artifacts": [
+    {
+      "id": 15310903785,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:212e9b3504b66f13e49eb23d28351c2c9944085c7dd7f1bfda17e0d0915e8464"
+    }
+  ],
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:f8aa2ea110c2c1b7daff3cef1a4e8034467fb5cedca9bcc2bb8b2e7d67203cec",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:a4408174a3953504c6d275d59221b38b50cb5f92190e7afd5e449d8983f4441e",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:d9bab2b0bc753d98a6a7c0545e8649274e62fd8bf0bf1976fe63355fa595b37a"
+  },
+  "cases": {
+    "OBSERVATION_BENCHMARK_CASE": [
+      {
+        "case": "baseline",
+        "joint": [
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-12",
+        "joint": [
+          {
+            "actor_count": 12,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-20",
+        "joint": [
+          {
+            "actor_count": 20,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 20,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 16
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 20,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 16
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 20,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 20,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 16
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 20,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 16
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 20,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 20,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 16
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 20,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 16
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "dense-12",
+        "joint": [
+          {
+            "actor_count": 12,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 12,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 12,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "wave-8",
+        "joint": [
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 6
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 6
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 6
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 6
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 6
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 2
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 6
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 8,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 8,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 7
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "receipt-history",
+        "joint": [
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-50",
+        "joint": [
+          {
+            "actor_count": 50,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 50,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 40
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 50,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 40
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 50,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 50,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 40
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 50,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 40
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 50,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 50,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 40
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 50,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 10
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 40
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-100",
+        "joint": [
+          {
+            "actor_count": 100,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 100,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 20
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 80
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 100,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 20
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 80
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 100,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 100,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 20
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 80
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 100,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 20
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 80
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 100,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 100,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 20
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 80
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 100,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 20
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 80
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-250",
+        "joint": [
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-1000",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-1000-partial",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          }
+        ],
+        "analysis_hash": null
+      },
+      {
+        "case": "actor-1000-two-edge",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": null
+      }
+    ],
+    "OBSERVATION_SERVICE_BENCHMARK": [
+      {
+        "case": "baseline",
+        "joint": [
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:74a074ed73c61d513e174ece515985f4989d32fc36ebd2949f2a20a845217b60"
+      },
+      {
+        "case": "actor-250",
+        "joint": [
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:70de4408334178a7140f315913913242739f4d1d8d87190cf920f1b74fe8056d"
+      },
+      {
+        "case": "actor-1000",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:ae9e5637b8b56b33b9fa87dd7fbb680bed8a161f4f366fcaeacfccaaf724bfb5"
+      },
+      {
+        "case": "actor-1000-partial",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          }
+        ],
+        "analysis_hash": "sha256:219a78838adddf768a212e9ad90c7a8eabe29a7ec81a0d0afa58fa4153380c7e"
+      }
+    ],
+    "OBSERVATION_MTLS_BENCHMARK": [
+      {
+        "case": "baseline",
+        "joint": [
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 4
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 4,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 4,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 1
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 3
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:74a074ed73c61d513e174ece515985f4989d32fc36ebd2949f2a20a845217b60"
+      },
+      {
+        "case": "actor-250",
+        "joint": [
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 250,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 250,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 50
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:70de4408334178a7140f315913913242739f4d1d8d87190cf920f1b74fe8056d"
+      },
+      {
+        "case": "actor-1000",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 1000,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 200
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 800
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 0,
+              "status": "COMPARABLE"
+            },
+            "reason": null,
+            "status": "COMPARABLE"
+          }
+        ],
+        "analysis_hash": "sha256:ae9e5637b8b56b33b9fa87dd7fbb680bed8a161f4f366fcaeacfccaaf724bfb5"
+      },
+      {
+        "case": "actor-1000-partial",
+        "joint": [
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          },
+          {
+            "actor_count": 1000,
+            "incoming": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "meaning": "PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE",
+            "outgoing": {
+              "behavior_coverage_missing_only": 0,
+              "both_coverage_missing": 0,
+              "comparable_actors": 0,
+              "counts": {
+                "decreased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "increased": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                },
+                "same": {
+                  "decreased": 0,
+                  "increased": 0,
+                  "same": 0
+                }
+              },
+              "relation_coverage_missing_only": 1000,
+              "status": "NO_KNOWN_OVERLAP"
+            },
+            "reason": null,
+            "status": "NO_KNOWN_OVERLAP"
+          }
+        ],
+        "analysis_hash": "sha256:219a78838adddf768a212e9ad90c7a8eabe29a7ec81a0d0afa58fa4153380c7e"
+      }
+    ]
+  }
+}
