@@ -95,6 +95,7 @@ class ObservationAnalysisTests(unittest.TestCase):
                 self.assertFalse(rows[-1]["receipt"]["timeline"]["structural_analysis_included"])
                 self.assertNotIn("network_structure",rows[-1]["receipt"]["timeline"]["waves"][0])
                 self.assertNotIn("joint_degree_behavior",rows[-1]["receipt"]["timeline"]["adjacent_changes"][0])
+                self.assertNotIn("joint_community_behavior",rows[-1]["receipt"]["timeline"]["adjacent_changes"][0])
                 with self.assertRaises(analysis.AnalysisSuperseded):
                     worker.wait_for(old,timeout=0)
                 with self.assertRaises(TimeoutError):
@@ -116,6 +117,11 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertEqual(result["endpoint_hash"],rows[-1]["receipt"]["timeline"]["result_hash"])
             self.assertEqual(result["timeline"]["waves"][0]["network_structure"]["status"],"OK")
             self.assertEqual(result["timeline"]["adjacent_changes"][0]["structure"]["status"],"OK")
+            community=result["timeline"]["adjacent_changes"][0]["joint_community_behavior"]
+            self.assertEqual(community["status"],"COMPARABLE")
+            self.assertEqual(community["comparable_actors"],4)
+            self.assertEqual(sum(community["lineage_counts"]["increased"].values()),3)
+            self.assertEqual(sum(community["alignment_counts"]["decreased"].values()),1)
             joint=result["timeline"]["adjacent_changes"][0]["joint_degree_behavior"]
             self.assertEqual(joint["status"],"COMPARABLE")
             self.assertEqual(joint["outgoing"]["counts"]["increased"]["same"],3)
