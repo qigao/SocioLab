@@ -246,14 +246,16 @@ class ObservationStreamTests(unittest.TestCase):
         requests=[r for i in range(4) for r in self.wave(i)]
         with patch.object(snapshots.NetworkSnapshot,"from_mapping",
                 wraps=snapshots.NetworkSnapshot.from_mapping) as snapshot_admission, \
-                patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as journal_admission:
+                patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as journal_admission, \
+                patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as receipt_admission:
             rows=self.run_stream(*requests)
-        # Every snapshot is created through the strict original constructor;
-        # no same-point complete-to-complete comparison needs readmission.
+        # Two empty envelopes and two initial entity journals. Subsequent
+        # append admission visits only the newly accepted receipts.
         self.assertEqual(snapshot_admission.call_count,0)
-        # Two empty envelopes, two entity journals, and two changed
-        # journals for each of the four closed observation points.
-        self.assertEqual(journal_admission.call_count,12)
+        self.assertEqual(journal_admission.call_count,4)
+        work=rows[-1]["work"]
+        self.assertEqual(receipt_admission.call_count,
+            work["network_records_indexed"]+work["behavior_records_indexed"])
         with patch.object(snapshots.NetworkSnapshot,"from_mapping",
                 wraps=snapshots.NetworkSnapshot.from_mapping) as oracle_admission:
             self.assert_oracle(rows)
