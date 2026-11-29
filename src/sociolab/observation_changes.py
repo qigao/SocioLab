@@ -11,9 +11,9 @@ from . import observation_store as store
 from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
-EVENT="sociolab.observation-change-event.v1"
+EVENT="sociolab.observation-change-event.v2"
 CURSOR="sociolab.observation-change-cursor.v1"
-PAGE="sociolab.observation-change-page.v1"
+PAGE="sociolab.observation-change-page.v2"
 MAX_SUBSCRIBERS=16
 MAX_CAPACITY=bridge.MAX_CHECKPOINTS
 
@@ -59,7 +59,6 @@ def _wave_states(checkpoint,row):
             "actor_status_disagreement_count":wave["actor_status_disagreement_count"],
             "relation_receipt":wave["stream_coverage"]["relation"],
             "behavior_receipt":wave["stream_coverage"]["behavior"],
-            "network_structure":None if closed is None else closed["network_structure"],
             "behavior_distribution":None if closed is None else closed["behavior"]}
     return result
 
@@ -105,8 +104,7 @@ def _event(checkpoint,row,previous=None,previous_row=None):
                 "evidence_changed":bool(tr and tr["evidence_changed"]) or any(
                     before[k]["packet_hash"]!=after[k]["packet_hash"]
                     for k in ("relation_receipt","behavior_receipt")),
-                "behavior_distribution_changed":before["behavior_distribution"]!=after["behavior_distribution"],
-                "structure_summary_changed":before["network_structure"]!=after["network_structure"]}
+                "behavior_distribution_changed":before["behavior_distribution"]!=after["behavior_distribution"]}
         if before!=after or (flags is not None and any(flags.values())):
             changes.append({"wave_id":wid,"before":before,"after":after,"flags":flags,
                 "same_point_comparison":None if tr is None else {

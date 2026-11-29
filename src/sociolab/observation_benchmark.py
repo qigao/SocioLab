@@ -28,6 +28,7 @@ from . import observation_journal_bridge as bridge
 from . import observation_checkpoint as checkpoint
 from . import observation_changes as changes
 from . import observation_timeline as timeline
+from . import observation_analysis as analysis
 from . import snapshots, network_tracking, events
 from . import relation_blocks as blocks
 from .semantic_llm import _digest
@@ -166,6 +167,7 @@ TARGETS=(
     ("community_lineage",timeline,"compare_communities"),
     ("component_structure",timeline,"_component_structure"),
     ("exact_betweenness",timeline.nx,"betweenness_centrality"),
+    ("upstream_louvain",timeline.nx.community,"louvain_communities"),
     ("indexed_journal_import",stream,"ingest_records"),
     ("bridge_journal_import",bridge,"ingest_records"),
     ("original_journal_import",network_tracking,"ingest_records"),
@@ -275,6 +277,12 @@ def benchmark_case(case):
         if feed.delivered!=[r["change_event"] for r in rows] or any(
                 r["receipt"]["status"]!="APPLIED" for r in rows):
             raise RuntimeError("benchmark live consumer differs from committed event stream")
+        # The writer returned without executing structural algorithms.
+        # Analyze the exact committed head as a separate operation.
+        analyzed,analysis_stats=_measure(lambda:analysis.analyze_observation_store(path))
+        if (analyzed["cursor"]!=rows[-1]["change_event"]["cursor"] or
+                analyzed["endpoint_hash"]!=rows[-1]["receipt"]["timeline"]["result_hash"]):
+            raise RuntimeError("benchmark analysis is not bound to the live commit")
         clean,clean_stats=_measure(lambda:_stream(path,[requests[-1]],key))
         if clean[0]["recovery"]["receipt_checkpoints_replayed"]!=0:
             raise RuntimeError("benchmark clean restart unexpectedly replayed history")
@@ -325,7 +333,8 @@ def benchmark_case(case):
                 "dyad_universe_per_wave":n*(n-1),
                 "observed_dyads_per_wave":3*n if density=="sparse-partial" else n*(n-1)},
             "correctness":{"all_live_and_retry_bridge_rows_match_full_replay":True,
-                "all_live_events_match_offline_events":True,"consumer_events":len(feed.delivered),
+                "all_live_events_match_offline_events":True,"analysis_bound_to_live_commit":True,
+                "consumer_events":len(feed.delivered),
                 "event_count":len(events),"head_sequence":oracle["head_sequence"],
                 "head_checkpoint_hash":oracle["head_checkpoint_hash"],
                 "network_state_hash":final["network_state_hash"],
@@ -336,9 +345,9 @@ def benchmark_case(case):
                 "live_endpoint_counts":[c["relation"]["transition_counts"]
                     for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
                 "live_structure_summaries":[wave["network_structure"]
-                    for wave in rows[-1]["receipt"]["timeline"]["waves"]],
+                    for wave in analyzed["timeline"]["waves"]],
                 "live_adjacent_structure_summaries":[c["structure"]
-                    for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
+                    for c in analyzed["timeline"]["adjacent_changes"]],
                 "final_adjacent_tracking_reasons":[row["transition"]["views"][0]["comparison_reason"]
                     for row in oracle["adjacent_point_tracking"]],
                 "final_source_time_probes":[{"probe":row["probe"],
@@ -352,7 +361,7 @@ def benchmark_case(case):
             "storage":{"receipt_files":len(list(path.glob("[0-9]*.json"))),
                 "receipt_bytes":sum(p.stat().st_size for p in path.glob("[0-9]*.json")),
                 "checkpoint_bytes":(path/store.STREAM_CACHE).stat().st_size,**source_storage},
-            "timing":{"initialize":init,"live":live_stats,"clean_restart":clean_stats,
+            "timing":{"initialize":init,"live":live_stats,"explicit_analysis":analysis_stats,"clean_restart":clean_stats,
                 "authoritative_tail_append":tail_stats,"authenticated_tail_restart":recovery_stats,
                 "full_bridge_replay":oracle_stats,"offline_change_page":page_stats}}
 

@@ -149,7 +149,8 @@ class ObservationChangeTests(unittest.TestCase):
         self.assertEqual((pair["from_wave_id"],pair["to_wave_id"]),("w0","w1"))
         self.assertIn("observed_additions",pair["relation"])
         self.assertIn("increased",pair["behavior"])
-        self.assertEqual(pair["structure"]["status"],"OK")
+        self.assertNotIn("structure",pair)
+        self.assertEqual(pair["relation"]["status"],"COMPARABLE")
         slot=next(s for s in rows[-1]["receipt"]["slots"]
             if s["wave_id"]=="w0" and s["stream"]=="relation")
         amended=deepcopy(self.p[0])

@@ -19,7 +19,7 @@ from . import observation_journal_bridge as bridge
 from .tracking_store import _fsync_directory
 from ._json import unique_object
 
-SCHEMA="sociolab.observation-stream-cache.v5"
+SCHEMA="sociolab.observation-stream-cache.v6"
 
 
 def _canonical(value):
@@ -145,8 +145,8 @@ class _Recovery:
             if state["head"]!=store._read_checkpoint(paths[self.saved],self.saved):
                 raise ValueError("authenticated stream checkpoint anchor differs")
             self.projection.restore(state,payload["network"],payload["behavior"],payload["rows"])
-            # Warm only the current endpoint cache. No historical graph
-            # computations or historical projection visits are performed.
+            # Warm only the current endpoint cache; no historical projection
+            # visits or structure analysis are performed.
             if store._report(state,state["head"]["timeline"]["as_of"],
                     cache=self.projection.cache)!=state["head"]["timeline"]:
                 raise ValueError("authenticated stream checkpoint timeline differs")

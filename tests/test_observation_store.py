@@ -78,7 +78,7 @@ class ObservationStoreTests(unittest.TestCase):
         expected=deepcopy(self.p[:2])
         expected[0]["received_at"]=when(7,1)
         expected[1]["received_at"]=when(7,1,1)
-        self.assertEqual(closed["timeline"],ot.observation_timeline(self.f,expected,as_of=when(8)))
+        self.assertEqual(closed["timeline"],ot.observation_endpoint_timeline(self.f,expected,as_of=when(8)))
         head=store.inspect_observation_store(self.path)
         self.assertEqual(head["timeline"],closed["timeline"])
         self.assertEqual(head["checkpoint_hash"],closed["checkpoint_hash"])
@@ -104,7 +104,7 @@ class ObservationStoreTests(unittest.TestCase):
         self.assertNotEqual(slot["active_packet_hash"],prior_hash)
         self.assertEqual(changed["superseded_packet_hash"],prior_hash)
         _,[closed]=stream(self.path,request("close-0","advance",when(8)))
-        self.assertEqual(closed["timeline"]["waves"][0]["network_structure"]["directed_edge_count"],3)
+        self.assertEqual(closed["timeline"]["waves"][0]["relation_coverage"]["observed_positive"],3)
         self.assertEqual(store.inspect_observation_store(self.path,sequence=1)["slots"][0]["active_packet_hash"],prior_hash)
         self.assertFalse(closed["review_authority_verified"])
 
@@ -118,7 +118,7 @@ class ObservationStoreTests(unittest.TestCase):
         row=later["timeline"]["waves"][0]
         self.assertEqual(row["relation_coverage"]["status"],"LATE")
         self.assertEqual(row["relation_coverage"]["unknown"],12)
-        self.assertEqual(row["network_structure"]["status"],"NOT_RUN")
+        self.assertNotIn("network_structure",row)
         self.assertEqual(store.inspect_observation_store(self.path,sequence=3)["timeline"],closed["timeline"])
         self.assertFalse(later["historical_reports_rewritten"])
 
@@ -132,7 +132,7 @@ class ObservationStoreTests(unittest.TestCase):
         self.assertIsNone(slot["active_packet_hash"])
         self.assertEqual(slot["version_count"],2)
         self.assertEqual(retracted["timeline"]["waves"][0]["relation_coverage"]["status"],"MISSING")
-        self.assertEqual(retracted["timeline"]["waves"][0]["network_structure"]["status"],"NOT_RUN")
+        self.assertEqual(retracted["timeline"]["waves"][0]["relation_coverage"]["known"],0)
         with self.assertRaisesRegex(ValueError,"receipt history"):
             stream(self.path,request("resubmit","submit",when(9),self.p[0]))
         with self.assertRaisesRegex(ValueError,"current active"):
@@ -212,7 +212,7 @@ class ObservationStoreTests(unittest.TestCase):
         path=self.path/"00000002.json"
         saved=json.loads(path.read_text())
         old=deepcopy(saved)
-        old["schema"]="sociolab.observation-store-checkpoint.v2"
+        old["schema"]="sociolab.observation-store-checkpoint.v3"
         old["content_hash"]=_digest({k:v for k,v in old.items() if k!="content_hash"})
         path.write_text(json.dumps(old))
         with self.assertRaisesRegex(ValueError,"invalid observation checkpoint sequence or schema"):

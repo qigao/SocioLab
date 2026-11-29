@@ -61,15 +61,15 @@ class ObservationStreamTests(unittest.TestCase):
             for actor in ACTORS:
                 self.assertNotIn(actor,json.dumps(row))
 
-    def test_all_four_waves_match_full_replay_and_bound_actual_graph_work(self):
+    def test_all_four_waves_match_full_replay_without_structural_analysis(self):
         requests=[r for i in range(4) for r in self.wave(i)]
         requests.append(request("clock-only","advance",when(29,1)))
         with patch.object(timeline,"_structure_summary",wraps=timeline._structure_summary) as structural, \
                 patch.object(timeline,"_community_changes",wraps=timeline._community_changes) as pairs, \
                 patch.object(bridge,"apply_network_tracking_batch",side_effect=AssertionError("full tracker replay")):
             rows=self.run_stream(*requests)
-            self.assertEqual(structural.call_count,4)
-            self.assertEqual(pairs.call_count,3)
+            self.assertEqual(structural.call_count,0)
+            self.assertEqual(pairs.call_count,0)
         self.assertEqual(rows[-1]["work"]["snapshot_materializations"],8)
         self.assertEqual(rows[-1]["work"]["snapshot_provenance_rebindings"],12)
         self.assertEqual(rows[-1]["work"]["timeline_cache_misses"],7)

@@ -366,10 +366,7 @@ class _Projection:
                 expected=original[pair]
                 aggregate=summary["aggregate_comparison"]
                 if (aggregate["observed_additions"]!=expected["relation"]["observed_additions"] or
-                        aggregate["observed_removals"]!=expected["relation"]["observed_removals"] or
-                        aggregate["same_partition"]!=expected["structure"]["same_partition"] or
-                        aggregate["split_source_community_count"]!=expected["structure"]["split_source_community_count"] or
-                        aggregate["merge_destination_community_count"]!=expected["structure"]["merge_destination_community_count"]):
+                        aggregate["observed_removals"]!=expected["relation"]["observed_removals"]):
                     raise RuntimeError("original tracker disagrees with packet endpoint analysis")
             adjacent.append({"from_wave_id":pair[0],"to_wave_id":pair[1],"transition":transition})
         return {"network_journal_hash":network.content_hash,

@@ -16,6 +16,7 @@ from .partial_changes import _period_report, _EndpointWave
 from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
+ENDPOINT_SCHEMA="sociolab.observation-endpoint-timeline.v1"
 SCHEMA="sociolab.observation-timeline.v2"
 ADVANCE="sociolab.observation-timeline-advance.v2"
 MAX_COMMUNITY_NODES=1000
@@ -123,14 +124,21 @@ def _community_changes(actors,before,after,top_before,top_after):
         "meaning":"PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE"}
 
 
-def observation_timeline(frozen,packets,*,as_of):
-    """Build aggregate wave timeline only from available closed synthetic packets."""
+def observation_endpoint_timeline(frozen,packets,*,as_of):
+    """Build endpoint observations without any graph analyses."""
     protocol,spec,instant,selected,withdrawal=op._collect_packets(frozen,packets,as_of)
-    return _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of)
+    return _endpoint_timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of)
+
+
+def observation_timeline(frozen,packets,*,as_of):
+    """Explicit full analysis of closed synthetic observations."""
+    protocol,spec,instant,selected,withdrawal=op._collect_packets(frozen,packets,as_of)
+    endpoints=_endpoint_timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of)
+    return _analyze_timeline(endpoints,protocol,selected)
 
 
 class _TimelineCache:
-    """Process-local cache owned by one locked receipt stream, never persisted."""
+    """Process-local result cache owned by one endpoint writer or analysis worker."""
     def __init__(self):
         self.entries={}
         self.hits=0
@@ -147,18 +155,11 @@ class _TimelineCache:
         return value
 
 
-def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of,*,cache=None):
+def _endpoint_timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of,*,cache=None):
     preflight=op._preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of)
-    result={"schema":SCHEMA,"protocol_hash":frozen["protocol_hash"],"as_of":as_of,
+    result={"schema":ENDPOINT_SCHEMA,"protocol_hash":frozen["protocol_hash"],"as_of":as_of,
         "preflight":preflight,"analysis_status":"OK","analysis_reason":None,
-        "analysis_settings":{"engine":"networkx","engine_version":version("networkx"),
-            "algorithm":"louvain","seed":0,"resolution":1.0,"weight":None,
-            "maximum_community_nodes":MAX_COMMUNITY_NODES,
-            "maximum_community_edges":MAX_COMMUNITY_EDGES,
-            "centrality_algorithm":"networkx.betweenness_centrality",
-            "centrality_mode":"EXACT_UNWEIGHTED_NORMALIZED",
-            "maximum_centrality_work_units":MAX_CENTRALITY_WORK,
-            "centrality_work_formula":"nodes*(nodes+edges)"},
+        "structural_analysis_included":False,
         "waves":[],"adjacent_changes":[],
         "semantic_status":"NOT_REQUESTED_NO_MESSAGE_EVIDENCE",
         "activity_projection_status":"NOT_REQUESTED_NO_ACTIVITY_OBSERVATIONS",
@@ -184,35 +185,77 @@ def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of,*,cache=Non
             wid=wave["wave_id"]
             relation=_relation_wave(frozen["protocol_hash"],wave,actors,selected.get((wid,"relation")))
             behavior=_behavior_values(selected.get((wid,"behavior")),n)
-            signature=(frozen["protocol_hash"],relation,coverage["stream_coverage"]["relation"],
-                coverage["actor_status_disagreement_count"])
-            def structure_result():
-                return _structure_summary(actors,relation,coverage["stream_coverage"]["relation"],
-                    coverage["actor_status_disagreement_count"])
-            structure,partition,top=(structure_result() if cache is None else
-                cache.remember(("structure",wid),signature,structure_result))
-            row={"wave_id":wid,"time_index":wave["time_index"],
-                "relation_observation_fingerprint":relation.source_revision,
-                "relation_coverage":deepcopy(coverage["stream_coverage"]["relation"]),
-                "behavior_coverage":deepcopy(coverage["stream_coverage"]["behavior"]),
-                "actor_status_disagreement_count":coverage["actor_status_disagreement_count"],
-                "network_structure":structure,"behavior":_behavior_summary(behavior)}
-            result["waves"].append(row)
+            signature=(frozen["protocol_hash"],relation,behavior,
+                coverage["stream_coverage"],coverage["actor_status_disagreement_count"])
+            def wave_result():
+                return {"wave_id":wid,"time_index":wave["time_index"],
+                    "relation_observation_fingerprint":relation.source_revision,
+                    "relation_coverage":deepcopy(coverage["stream_coverage"]["relation"]),
+                    "behavior_coverage":deepcopy(coverage["stream_coverage"]["behavior"]),
+                    "actor_status_disagreement_count":coverage["actor_status_disagreement_count"],
+                    "behavior":_behavior_summary(behavior)}
+            result["waves"].append(wave_result() if cache is None else
+                cache.remember(("wave",wid),signature,wave_result))
             if previous is not None:
-                old_id,old_relation,old_behavior,old_partition,old_top=previous
+                old_id,old_relation,old_behavior=previous
                 def pair_result():
                     changes=_period_report(old_relation,relation,n*(n-1))
                     changes["status"]="COMPARABLE" if changes["known_overlap"] else "NO_KNOWN_OVERLAP"
                     return {"from_wave_id":old_id,"to_wave_id":wid,
-                        "relation":changes,"behavior":_behavior_changes(old_behavior,behavior),
-                        "structure":_community_changes(actors,old_partition,partition,old_top,top)}
-                pair_signature=(frozen["protocol_hash"],old_relation,relation,old_behavior,behavior,
-                    old_partition,partition,old_top,top)
+                        "relation":changes,"behavior":_behavior_changes(old_behavior,behavior)}
+                pair_signature=(frozen["protocol_hash"],old_relation,relation,old_behavior,behavior)
                 result["adjacent_changes"].append(pair_result() if cache is None else
                     cache.remember(("pair",old_id,wid),pair_signature,pair_result))
-            previous=wid,relation,behavior,partition,top
+            previous=wid,relation,behavior
         if not result["waves"]:
             result.update(analysis_status="PENDING",analysis_reason="no_closed_planned_wave")
+    result["result_hash"]=_digest(result)
+    return result
+
+
+def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
+    """Enrich an admitted, immutable endpoint checkpoint outside the writer."""
+    result=deepcopy(endpoints)
+    result.pop("result_hash")
+    result.pop("structural_analysis_included")
+    result["schema"]=SCHEMA
+    result["analysis_settings"]={"engine":"networkx","engine_version":version("networkx"),
+            "algorithm":"louvain","seed":0,"resolution":1.0,"weight":None,
+            "maximum_community_nodes":MAX_COMMUNITY_NODES,
+            "maximum_community_edges":MAX_COMMUNITY_EDGES,
+            "centrality_algorithm":"networkx.betweenness_centrality",
+            "centrality_mode":"EXACT_UNWEIGHTED_NORMALIZED",
+            "maximum_centrality_work_units":MAX_CENTRALITY_WORK,
+            "centrality_work_formula":"nodes*(nodes+edges)"}
+    if result["analysis_status"]=="WITHHELD":
+        if cache is not None:
+            cache.entries.clear()
+    else:
+        actors=protocol["actors"]
+        planned={wave["wave_id"]:wave for wave in protocol["waves"]}
+        partitions={}
+        for row in result["waves"]:
+            wid=row["wave_id"]
+            relation=_relation_wave(result["protocol_hash"],planned[wid],actors,
+                selected.get((wid,"relation")))
+            coverage=row["relation_coverage"]
+            conflict=row["actor_status_disagreement_count"]
+            signature=(result["protocol_hash"],relation,coverage,conflict)
+            def structure_result():
+                return _structure_summary(actors,relation,coverage,conflict)
+            structure,partition,top=(structure_result() if cache is None else
+                cache.remember(("structure",wid),signature,structure_result))
+            row["network_structure"]=structure
+            partitions[wid]=(partition,top)
+        for pair in result["adjacent_changes"]:
+            old_id,wid=pair["from_wave_id"],pair["to_wave_id"]
+            before,top_before=partitions[old_id]
+            after,top_after=partitions[wid]
+            def pair_result():
+                return _community_changes(actors,before,after,top_before,top_after)
+            signature=(result["protocol_hash"],before,after,top_before,top_after)
+            pair["structure"]=pair_result() if cache is None else cache.remember(
+                ("lineage",old_id,wid),signature,pair_result)
     result["result_hash"]=_digest(result)
     return result
 
