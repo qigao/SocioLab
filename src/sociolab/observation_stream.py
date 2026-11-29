@@ -97,17 +97,17 @@ class _IncrementalProjection(bridge._Projection):
             index=self.network_index if kind=="relation.observed" else self.behavior_index
             self.index_lookups+=1
             return index.records_at(at,kind)
-        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup,_owned=True)
+        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup)
 
     def _apply_network(self,dataset,batch,at):
         # The journal owner admits the tail; the point index only selects
         # its affected source times.
         before=self.network_state
         if not batch:
-            return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
+            return {"state":before,"transition":tracking._transition(before,before)}
         updated=self._network_admission.append(batch,received_at=at)
         if updated is dataset:
-            return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
+            return {"state":before,"transition":tracking._transition(before,before)}
         dirty=self.network_index.advance()
         records=updated.records
         registered=before["registration"]
@@ -129,7 +129,7 @@ class _IncrementalProjection(bridge._Projection):
                 views.append(_rebind(old,len(records),prefix))
                 self.rebindings+=1
         after=tracking._state(updated,deepcopy(registered),views,before["sequence"]+1,before["content_hash"])
-        return {"state":after,"transition":tracking._transition(before,after,_owned=True)}
+        return {"state":after,"transition":tracking._transition(before,after)}
 
     def checkpoint_state(self):
         """Persist the journal once, without repeated per-view prefix fields."""
