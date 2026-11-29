@@ -14,9 +14,10 @@ from .events import EventDataset, ingest_records, _FixedRosterJournal
 from .semantic_llm import _digest
 from .observation_protocol import _time
 from .observation_point_index import _PointFactIndex
+from .relation_blocks import KIND
 
 SCHEMA="sociolab.observation-tracking-stream-receipt.v1"
-POINT_KINDS={"relation.observed","membership.observed","coverage.observed"}
+POINT_KINDS={KIND,"membership.observed","coverage.observed"}
 
 
 def _bind_prefix(value,cutoff,prefix):
@@ -94,7 +95,7 @@ class _IncrementalProjection(bridge._Projection):
 
     def _verify(self,state):
         def lookup(kind,at):
-            index=self.network_index if kind=="relation.observed" else self.behavior_index
+            index=self.network_index if kind==KIND else self.behavior_index
             self.index_lookups+=1
             return index.records_at(at,kind)
         return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup)
