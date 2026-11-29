@@ -16,12 +16,11 @@ import re
 from ._json import unique_object
 from .observation_protocol import _fields, _text, read_study_json
 from .semantic_llm import _digest
+from .adaptive_task_metadata import (DOI, VERSION, ROUND_FILE, MAX_EVIDENCE_BYTES,
+    MAX_COLUMNS, MAX_ROWS, inspect_metadata)
 
-SCHEMA="sociolab.adaptive-task-source-review.v2"
-REPORT="sociolab.adaptive-task-source-audit.v2"
-DOI="10.7910/DVN/EOYZKH"
-VERSION="7.1"
-ROUND_FILE="all_studies_round_data.tab"
+SCHEMA="sociolab.adaptive-task-source-review.v3"
+REPORT="sociolab.adaptive-task-source-audit.v3"
 FILES=(ROUND_FILE,"metadata.json","codebook.xml","entry_roster.json","authorization.txt")
 PEER_FILE="peer_rows.json"
 PEER_STAGES=("CURRENT_ROUND_EXPOSURE","NEXT_ROUND_SELECTION")
@@ -30,9 +29,6 @@ ROUNDS=20
 ROLES=("study","condition","group","actor","round","truth","final_estimate")
 MEASURES=("truth","final_estimate")
 MAX_SOURCE_BYTES=32*1024*1024
-MAX_EVIDENCE_BYTES=4*1024*1024
-MAX_ROWS=100_000
-MAX_COLUMNS=128
 MAX_GROUPS=200
 MAX_ACTORS_PER_GROUP=200
 _SHA=re.compile(r"sha256:[a-f0-9]{64}\Z")
@@ -155,7 +151,7 @@ def _rosters(raw):
     return rosters
 
 
-def _mapped_rows(raw,review,rosters):
+def _mapped_rows(raw,review,rosters,ddi_columns):
     fields=review["fields"]
     _fields(fields," ".join(ROLES),"reviewed task field mapping")
     for value in fields.values():
@@ -176,6 +172,8 @@ def _mapped_rows(raw,review,rosters):
         if (not header or not len(ROLES)<=len(header)<=MAX_COLUMNS or
                 any(not name for name in header) or len(set(header))!=len(header)):
             raise ValueError("invalid or duplicate task source header")
+        if set(header)!=ddi_columns:
+            raise ValueError("source header does not match DDI variable inventory")
         if not set(fields.values())<=set(header):
             raise ValueError("reviewed task field mapping does not match source header")
         peer=review["peer_review"]
@@ -346,8 +344,10 @@ def adaptive_task_source_report(directory):
     root=Path(directory)
     review=read_study_json(root/"review.json")
     payloads=_bound_files(root,review)
+    metadata,ddi_columns=inspect_metadata(payloads["metadata.json"],payloads["codebook.xml"],
+        expected_file_id=review["file_id"])
     rosters=_rosters(payloads["entry_roster.json"])
-    columns,totals,rows=_mapped_rows(payloads[ROUND_FILE],review,rosters)
+    columns,totals,rows=_mapped_rows(payloads[ROUND_FILE],review,rosters,ddi_columns)
     coverage,complete_all,scalar_complete=_coverage(rosters,rows)
     peer=review["peer_review"]
     network=None if peer is None else _peer_coverage(payloads[PEER_FILE],peer,rosters,rows,scalar_complete)
@@ -357,6 +357,9 @@ def adaptive_task_source_report(directory):
         "catalogue_shape":{"variables":34,"observations":28460},
         "supplied_shape":{"variables":columns,"observations":totals["total_rows"]},
         "catalogue_shape_matches":columns==34 and totals["total_rows"]==28460,
+        "metadata_correspondence":metadata,
+        "source_shape_matches_ddi":metadata["ddi_shape"]=={
+            "variables":columns,"observations":totals["total_rows"]},
         "row_counts":totals,"declared_entry_groups":len(rosters),
         "declared_entry_actor_slots":sum(map(len,rosters.values())),
         "round_coverage":coverage,
