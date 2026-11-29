@@ -139,6 +139,10 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(analysis["cursor"],latest)
         self.assertEqual(analysis["endpoint_hash"],rows[-1]["receipt"]["timeline"]["result_hash"])
         self.assertEqual(analysis["timeline"]["waves"][0]["network_structure"]["status"],"OK")
+        joint=analysis["timeline"]["adjacent_changes"][0]["joint_degree_behavior"]
+        self.assertEqual(joint["status"],"COMPARABLE")
+        self.assertEqual(joint["incoming"]["counts"]["increased"]["same"],3)
+        self.assertEqual(joint["outgoing"]["counts"]["decreased"]["same"],1)
         health=self.call("health",{})
         self.assertEqual(health["schema"],service.HEALTH)
         self.assertEqual(health["status"],"RUNNING")

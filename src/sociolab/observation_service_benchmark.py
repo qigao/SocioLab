@@ -27,7 +27,7 @@ from . import observation_store as store
 from . import observation_service as service
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.observation-service-benchmark.v2"
+SCHEMA="sociolab.observation-service-benchmark.v3"
 TLS_PHASES=("client_context_ns","tcp_connect_ns","tls_handshake_ns")
 CASES=("baseline","actor-250","actor-1000","actor-1000-partial")
 SUBSCRIBERS=2
@@ -340,6 +340,8 @@ def benchmark_service_case(case,*,tls_server=None,tls_clients=None):
                 "live_known_dyad_counts":[wave["known_dyad_count"] for wave in live["waves"]],
                 "live_structure_summaries":[wave["network_structure"] for wave in analyzed["timeline"]["waves"]],
                 "live_adjacent_structure_summaries":[pair["structure"] for pair in analyzed["timeline"]["adjacent_changes"]],
+                "live_joint_degree_behavior":[pair["joint_degree_behavior"]
+                    for pair in analyzed["timeline"]["adjacent_changes"]],
                 "receipt_bytes":receipt_bytes,"receipt_files":len(events)+1,
                 "event_hashes":[event["event_hash"] for event in events],
                 "live_analysis_hash":analyzed["result_hash"],"final_analysis_hash":final["result_hash"]},

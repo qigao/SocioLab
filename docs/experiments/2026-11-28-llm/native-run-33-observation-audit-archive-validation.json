@@ -1,0 +1,2905 @@
+{
+  "source": "GitHub Actions native job log, actual printed JSON",
+  "run": 46261811903,
+  "job": 141342971508,
+  "artifacts": [
+    {
+      "id": 15310202782,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:b1781cb1395cdb5ab36a63f7baba8d9f7f40f94b0df9b7fc1fc52579f7ea0479"
+    }
+  ],
+  "head": "a6b26ed6315e462a8263c175ded24b2445332366",
+  "conclusion": "success",
+  "logged_test_methods": 525,
+  "report_result_hashes": {
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:476eefefe95207a3eedd75e137221378060cd7fa2cf9a7a405b125dea664af33",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:8ed344085cdc5ba988967c322dd67d27fcf1a918064c5a060ecdae3ce5d04db5"
+  },
+  "runtime": {
+    "OBSERVATION_SERVICE_BENCHMARK": {
+      "logical_cpus": 4,
+      "openssl": "OpenSSL 3.0.13 30 Jan 2024",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "python": "3.12.16"
+    },
+    "OBSERVATION_MTLS_BENCHMARK": {
+      "logical_cpus": 4,
+      "openssl": "OpenSSL 3.0.13 30 Jan 2024",
+      "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+      "python": "3.12.16"
+    }
+  },
+  "reports": {
+    "OBSERVATION_SERVICE_BENCHMARK": [
+      {
+        "audit": null,
+        "case": "baseline",
+        "checkpoint_bytes": 156382,
+        "configuration": {
+          "actors": 4,
+          "graph": "sparse",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:47afb5dd1c525faa801b33e04ac8ed0d6c0900bab0d3b9eb5c5058d0ef159ab9",
+            "sha256:4f948c6586f8c32d64e9d0560a5b16d2450bc80f6f6a1efcce9fab55524869b4",
+            "sha256:f0aef88cf7780871cd76532614e1ea5b7f0b32146f67946fb3e73feb9a4fbb1f",
+            "sha256:d3abe267dcedb02c9dcb8a93254a0109b08c0b376dc8cac112aa14fbdc3ab752",
+            "sha256:c13108ae03ce49ff09741eeca08106233b51cae84ec054db9e799bea5da8911a",
+            "sha256:55c50fb39b3b3832751eecd45a70207e257a42d685bb4e3aad9ab6feb94df768",
+            "sha256:0bfa71bad4b027529ee6173eb11102679b4dbfc46ae4b3793ba0627f22219a7c",
+            "sha256:f1c09454e51da1e994fa18806c2d23ac81694eeafaf5e4c57efeb56fb572bd90",
+            "sha256:2e9bdfdab76d3d0155f48a85973cbd94aba3911d0ea35c32030763bf8c902091",
+            "sha256:3f3093a291b5e8c0c03e1ac884200bf2d9d3e07d45b59bbf2cc983d8843d5024",
+            "sha256:84bd7aa97a34ef3184f655962cca446cce7ee34eb8143ff18ae5b1d309271215",
+            "sha256:29a7590f1077902707b28d88344a5a4ecf6ce5160987155e8797d3a2e0c44c01",
+            "sha256:6ec3319c17959709e545a5eae1527c502b7b1542df9258c109eb5ef6b1989839",
+            "sha256:714923deab944f33540489a0e3d02dc698ae0e657c1b08d781841d343498ae28",
+            "sha256:0f1549ea0a4a669368b6406747b26ff4a2f27834c58b821869190fe22d91897d"
+          ],
+          "final_analysis_hash": "sha256:9fada32e9f5bf2c0cf21ebcee30d0981d3aecac3a017861e417bc12b95f8ccb8",
+          "final_behavior_journal_hash": "sha256:41dcb81b21d0890730b56c240c7430a8b107e80848ee2c4b2cc2eb4a6d6e7d8e",
+          "final_checkpoint_hash": "sha256:da72b0a03a45a1ca787d8d9b587c205b440b23799168f5dcd6700ddbd710ebe1",
+          "final_network_state_hash": "sha256:5f46383ce935dcfb8152c7bef1f48ed8e6d23c38e387f045b4d699087a16b79e",
+          "live_adjacent_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 4,
+              "matched_member_fraction": 0.5,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 2,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 4,
+              "positive_maximum_betweenness_set_overlap_count": 0,
+              "positive_maximum_betweenness_set_same": false,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 2,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 4,
+              "matched_member_fraction": 0.5,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 2,
+              "positive_maximum_betweenness_set_entered_count": 4,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 0,
+              "positive_maximum_betweenness_set_same": false,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 2,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 4,
+              "matched_member_fraction": 0.5,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 2,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 4,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 2,
+              "status": "OK"
+            }
+          ],
+          "live_analysis_hash": "sha256:85215423cfcaea28edb490034153387cbb148f24f74f3cd03f70bd43f772d5ee",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            4,
+            4,
+            4,
+            4
+          ],
+          "live_known_dyad_counts": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "live_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0,
+              "modularity": 0.5,
+              "positive_betweenness_actor_count": 0,
+              "positive_maximum_betweenness_actor_count": 0,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            }
+          ],
+          "receipt_bytes": 216273,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 3784416,
+          "final_analysis_wait_ns": 1265479,
+          "head_ns": 1539627,
+          "health_ns": 830465,
+          "initial_analysis_wait_ns": 243657871,
+          "live_analysis_wait_ns": 4165199,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 16506138,
+            "median_ns": 10159280,
+            "p95_ns": 16506138,
+            "total_ns": 121028085
+          },
+          "live_wall_ns": 121056561,
+          "offline_page_ns": 68368653,
+          "retry_ns": 1611277,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 282760278,
+          "startup_ns": 296860638,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 13306751,
+            "median_ns": 8142115,
+            "p95_ns": 13158669,
+            "total_ns": 257520323
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 11703975,
+            "median_ns": 11058889,
+            "p95_ns": 11703975,
+            "total_ns": 28973480
+          },
+          "tls_phases_by_method": {}
+        }
+      },
+      {
+        "audit": null,
+        "case": "actor-250",
+        "checkpoint_bytes": 2638106,
+        "configuration": {
+          "actors": 250,
+          "graph": "sparse",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:4a43edd75f5b9f04855ef052064032b3160a8d9a143fb863ec79a566fa4f2a5e",
+            "sha256:2ce8a390d7df74c7527ed45b3b0b158e0ba8d59124d96d2125771793f500855a",
+            "sha256:aa4f918464c89347a74c50cba4753892c92d1535429602d6f8937b001f1bc289",
+            "sha256:894dd111938f169d2a110ac3cb2aace200f30fbcd01d9b36643946361bcaeb5b",
+            "sha256:94f5c3fd539fa25b2c4298bbfa38b98140056295dbb0765f6531cde53169244b",
+            "sha256:96e39c9b815ef91e6e2080d1bad58cc7dc7d77aa2dbc54ab6149c396a44af8b4",
+            "sha256:71ee4ba7a41bb626a0b6773557f691b69d6a54de42de39f4579c2b37777c3701",
+            "sha256:55474701212f4fa2096c793b3160642fdf91b639355b0be5bbe4009bdaf6b017",
+            "sha256:8c26600db071ef854c7e28ef9081916250b7485ff1b1e6411116077560b942b9",
+            "sha256:f72805c8722fe7c56b80189555200666b392a221fbf1c6c898ca68bde8fccdff",
+            "sha256:db71006c9f65282751c467a3b2a68a8634a97a87aa7c957faa1158760c9efe87",
+            "sha256:67e113a788ee782b9346845ad9c61b132f99638ce2786f36c997455b37a9d91b",
+            "sha256:92ac8149fa0992adb5e4db5358d5edb0795fe72f6eb001997ce976ba92a33f7d",
+            "sha256:11db5b5ff7806ff1cb2cf891c2558090de199272401b6f488bf86220cf53dec9",
+            "sha256:abba9e572db12ea9b250544f122e64541b27098dea48f3dc3de164f553ac6a43"
+          ],
+          "final_analysis_hash": "sha256:8f6fe668dc7671c6e3b033a3165fc7c79fc330a86971c9e2904e03572d04d9f1",
+          "final_behavior_journal_hash": "sha256:6f3f2189e0db1cd6417fd49ba2a4e5c49be089a769b39abc9141a62faf6fdedc",
+          "final_checkpoint_hash": "sha256:310ec672c213770df604ec6c147cd42725744207d376d50a127061a33ada24bc",
+          "final_network_state_hash": "sha256:7c592ebe109bf090c2015413fa2063657e8f0c880747b0e667517fe62bcc8dd5",
+          "live_adjacent_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 9,
+              "matched_member_fraction": 0.452,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 16,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 250,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 14,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 38,
+              "matched_member_fraction": 0.308,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 17,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 250,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 16,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 59,
+              "matched_member_fraction": 0.224,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 16,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 250,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 17,
+              "status": "OK"
+            }
+          ],
+          "live_analysis_hash": "sha256:0bd437ac47f6f9e928f3ed419946809c2cb266070a129f5a3e9a691d669a2f5f",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            250,
+            250,
+            250,
+            250
+          ],
+          "live_known_dyad_counts": [
+            62250,
+            62250,
+            62250,
+            62250
+          ],
+          "live_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 14,
+              "community_sizes": [
+                11,
+                11,
+                12,
+                12,
+                19,
+                19,
+                20,
+                20,
+                20,
+                21,
+                21,
+                21,
+                21,
+                22
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.8688,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 16,
+              "community_sizes": [
+                11,
+                11,
+                11,
+                12,
+                13,
+                14,
+                14,
+                15,
+                15,
+                16,
+                16,
+                18,
+                20,
+                20,
+                22,
+                22
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.12349397590361445,
+              "modularity": 0.870048,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 17,
+              "community_sizes": [
+                10,
+                11,
+                11,
+                12,
+                12,
+                13,
+                13,
+                14,
+                14,
+                14,
+                15,
+                15,
+                16,
+                18,
+                19,
+                21,
+                22
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.870048,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 16,
+              "community_sizes": [
+                10,
+                12,
+                12,
+                13,
+                14,
+                14,
+                15,
+                15,
+                16,
+                16,
+                16,
+                16,
+                19,
+                20,
+                21,
+                21
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.12349397590361445,
+              "modularity": 0.8709439999999999,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            }
+          ],
+          "receipt_bytes": 634547,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 3754692,
+          "final_analysis_wait_ns": 1353807,
+          "head_ns": 1788494,
+          "health_ns": 873022,
+          "initial_analysis_wait_ns": 237929687,
+          "live_analysis_wait_ns": 89882075,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 198098729,
+            "median_ns": 37216452,
+            "p95_ns": 198098729,
+            "total_ns": 908833400
+          },
+          "live_wall_ns": 908872406,
+          "offline_page_ns": 1100585246,
+          "retry_ns": 3534698,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 341838144,
+          "startup_ns": 389487966,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 198320408,
+            "median_ns": 38122489,
+            "p95_ns": 196997659,
+            "total_ns": 2244372240
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 144382438,
+            "median_ns": 69833803,
+            "p95_ns": 144382438,
+            "total_ns": 267422103
+          },
+          "tls_phases_by_method": {}
+        }
+      },
+      {
+        "audit": null,
+        "case": "actor-1000",
+        "checkpoint_bytes": 10223708,
+        "configuration": {
+          "actors": 1000,
+          "graph": "sparse",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:0af8f3b7f313efaea84277ef073d9444da707a037a85c5969d1165d81fb595cc",
+            "sha256:85dcf50ccfe8754f5f44cc9ad8bafd01e7ff990daefeeffe0b24b82fd7cb5dcf",
+            "sha256:9c54ccad0bba248f03bd50552394b3399d8c36a973a5e14af96280a404ff5b38",
+            "sha256:e59dbe36ca581924aee3bf37fd93c58a41b0aa52dd921163c077533f828e43d0",
+            "sha256:d8ed2b37f5aaee5eb4b951e178753a0a6ef9f8651be7b03c73db4a533272cf82",
+            "sha256:2d2fbf452376cd6c938dd75a4eef60ffb9c7003d117c95dd864400d615323da9",
+            "sha256:919d96d69b632f33944e83bd00fed11ac03800508da0898891402050dd8d8633",
+            "sha256:78cc623f3dd55b732b698a10d96d12e9bf2024f89e878a5e6e757d574ca17308",
+            "sha256:0561f761ef950986480f53154276ea07349cf25b8c839828ff8dc98e60425caa",
+            "sha256:19b415a20d24bd2c35049ed6fa8b93258a120254a32d3f46a00a9c5caf54dd5e",
+            "sha256:ab738987fcf1958fa5a201feac5905216fdb031e3740f1273885c05923c9539f",
+            "sha256:e55e99edbb97e341dbc82866b12e8d3b0dba461303d35f0ff7b069320bc76edd",
+            "sha256:337199fa827d8e9634864dfd4b9ea194bf581d6ef1cf22a225641ba269a30672",
+            "sha256:22378a7de138b245e0634a2082a9bfedaea7903830bce95c0ef790be812ca04a",
+            "sha256:6f1ecf1c109932e6d0ed26e4c838c8de8d8c17e2dad54ba03bc73eef01645511"
+          ],
+          "final_analysis_hash": "sha256:8cf28f5adf87d8edd276a22d63edf3b4143a8cd13e5ca8e3c2d476733d0c4815",
+          "final_behavior_journal_hash": "sha256:0565bc18154b407346c94547d2268bfc5870eebb9a98af56776be944b92220cf",
+          "final_checkpoint_hash": "sha256:08b0cd9237ea3c6d86cb54dbe4145d5025b89b95b78c9532f6c027c2489e2369",
+          "final_network_state_hash": "sha256:2d7001b2c7c4113fbbcbc2e0436b52819bd03bfba05eb0d13eb727c8bb72bb19",
+          "live_adjacent_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 13,
+              "matched_member_fraction": 0.47,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 34,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 1000,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 36,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 52,
+              "matched_member_fraction": 0.316,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 34,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 1000,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 34,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 104,
+              "matched_member_fraction": 0.229,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 36,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 1000,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 34,
+              "status": "OK"
+            }
+          ],
+          "live_analysis_hash": "sha256:df03bdf772c90e0e2f39d843b209ddc529552e4a3ecb34d1d97fe03064f033c4",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            1000,
+            1000,
+            1000,
+            1000
+          ],
+          "live_known_dyad_counts": [
+            999000,
+            999000,
+            999000,
+            999000
+          ],
+          "live_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 36,
+              "community_sizes": [
+                21,
+                22,
+                23,
+                23,
+                23,
+                23,
+                23,
+                24,
+                24,
+                24,
+                24,
+                24,
+                25,
+                25,
+                26,
+                26,
+                26,
+                26,
+                27,
+                27,
+                27,
+                27,
+                28,
+                28,
+                29,
+                30,
+                30,
+                31,
+                32,
+                32,
+                34,
+                34,
+                34,
+                38,
+                40,
+                40
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.93535,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 34,
+              "community_sizes": [
+                22,
+                23,
+                23,
+                23,
+                24,
+                24,
+                25,
+                25,
+                25,
+                25,
+                25,
+                26,
+                26,
+                27,
+                27,
+                27,
+                27,
+                28,
+                28,
+                28,
+                29,
+                30,
+                31,
+                31,
+                33,
+                35,
+                35,
+                35,
+                36,
+                37,
+                38,
+                38,
+                40,
+                44
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.12462462462462462,
+              "modularity": 0.935516,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 34,
+              "community_sizes": [
+                19,
+                22,
+                22,
+                22,
+                22,
+                23,
+                23,
+                23,
+                24,
+                25,
+                25,
+                26,
+                26,
+                27,
+                28,
+                28,
+                29,
+                29,
+                30,
+                31,
+                31,
+                32,
+                33,
+                33,
+                33,
+                34,
+                35,
+                35,
+                35,
+                36,
+                38,
+                40,
+                40,
+                41
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.9353940000000001,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 36,
+              "community_sizes": [
+                21,
+                21,
+                21,
+                21,
+                22,
+                22,
+                23,
+                23,
+                24,
+                24,
+                24,
+                24,
+                25,
+                25,
+                25,
+                26,
+                26,
+                27,
+                27,
+                27,
+                28,
+                28,
+                28,
+                29,
+                30,
+                31,
+                32,
+                32,
+                32,
+                32,
+                32,
+                33,
+                35,
+                36,
+                42,
+                42
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.030968844596099106,
+              "modularity": 0.93518,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 4,
+              "weak_component_count": 4
+            }
+          ],
+          "receipt_bytes": 1911757,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 3917269,
+          "final_analysis_wait_ns": 1315267,
+          "head_ns": 1796200,
+          "health_ns": 845018,
+          "initial_analysis_wait_ns": 238110227,
+          "live_analysis_wait_ns": 2213418078,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 824030322,
+            "median_ns": 147130731.5,
+            "p95_ns": 824030322,
+            "total_ns": 3443709097
+          },
+          "live_wall_ns": 3443775443,
+          "offline_page_ns": 4591397012,
+          "retry_ns": 9755327,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 522594776,
+          "startup_ns": 650637240,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 824497461,
+            "median_ns": 150857481.5,
+            "p95_ns": 823477642,
+            "total_ns": 8647667474
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 596275118,
+            "median_ns": 258962313,
+            "p95_ns": 596275118,
+            "total_ns": 1023093803
+          },
+          "tls_phases_by_method": {}
+        }
+      },
+      {
+        "audit": null,
+        "case": "actor-1000-partial",
+        "checkpoint_bytes": 10149013,
+        "configuration": {
+          "actors": 1000,
+          "graph": "sparse-partial",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:b67d814594c5cdcee71b10e36b63ccb1cdb693e6d3fd2091d1bcf2ebe284f150",
+            "sha256:20ec08b54045397b37dbea60072a0b9c247ee77471c3a05dbce15b484400bbd6",
+            "sha256:fa4d84be467d53c055e795218355183f2496ed3a658b913e94ce520306ec4802",
+            "sha256:3bd3a7b6503018539b3c3161c57ad369d9eeaa9a0a35d510667f09a4f1dd4b87",
+            "sha256:bb8181bdff0226c4f799d948d1473ea509c6290f62039eb5dbecc46c159877b7",
+            "sha256:3a94d9e2b30f3bf8c4a04abb83d1dcb4ce05b32d7cd231e7c8f3d00f56168afe",
+            "sha256:e98e0cc28238c8900bab7f80d9016aa611a9ba43a67e8d41e37aadb21ebd66d6",
+            "sha256:ec069fa5c7f97bdf37307fbfe73a14c986ff6c314bd129955436ff67c7c5747c",
+            "sha256:b5a2252369a29ead0748140baaaf69c76fa88223605d2ebe20fa4aef2d89dc4c",
+            "sha256:c251267b47243efca1b4138217ebc1022cd1518508968385ef0a84c4f869e394",
+            "sha256:6c77736a0d56aa15239c3a44c79aa4959bccf80d8358ef7299fc0cd8ae7533d5",
+            "sha256:1aa06ca066b9fa0fd16549cb10a5a9f9c6b70015dec7da0b100f0a2f29c3192d",
+            "sha256:93a1e1513d5e743c14d84f2ff59d0afd801fefe3ef8130b5901a8661a255060a",
+            "sha256:31ecc264e8c43ef8dc18af64c38256a287ab6f551f29e2292569db5b8c6f077f",
+            "sha256:98b089e6d14e6205b12d132df3eea854ccd3a5c40beec9d974d8eb2c98f981eb"
+          ],
+          "final_analysis_hash": "sha256:bb534de93d906400247b098dfaaadcc359c2985672c01902f32cd88a6d3cb033",
+          "final_behavior_journal_hash": "sha256:05105e33eb8a162888c126ad2ff6e614272aacd983e8438ca4326bd2831a3c01",
+          "final_checkpoint_hash": "sha256:f5923737b5ea30cf074a1a2b828661b44a989fdd8527a55224e16a77b1336ba6",
+          "final_network_state_hash": "sha256:f68e614e9d80629a3c8dcb80ca16481635d405954db01ae8ac1ae9e1c188779d",
+          "live_adjacent_structure_summaries": [
+            {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            }
+          ],
+          "live_analysis_hash": "sha256:71207ad96be403cd689d67d1f1efc31a0db21d96e2014db6995111572a4576e2",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            1000,
+            1000,
+            1000,
+            1000
+          ],
+          "live_known_dyad_counts": [
+            3000,
+            3000,
+            3000,
+            3000
+          ],
+          "live_structure_summaries": [
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            }
+          ],
+          "receipt_bytes": 1588508,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 3858867,
+          "final_analysis_wait_ns": 1176794,
+          "head_ns": 1663751,
+          "health_ns": 883895,
+          "initial_analysis_wait_ns": 242507860,
+          "live_analysis_wait_ns": 12983736,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 780855177,
+            "median_ns": 126456126,
+            "p95_ns": 780855177,
+            "total_ns": 3305386700
+          },
+          "live_wall_ns": 3305431373,
+          "offline_page_ns": 4297647383,
+          "retry_ns": 10158688,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 520785854,
+          "startup_ns": 664901174,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 781108115,
+            "median_ns": 129760646,
+            "p95_ns": 779241604,
+            "total_ns": 8293956766
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 566575422,
+            "median_ns": 287132974,
+            "p95_ns": 566575422,
+            "total_ns": 985718053
+          },
+          "tls_phases_by_method": {}
+        }
+      }
+    ],
+    "OBSERVATION_MTLS_BENCHMARK": [
+      {
+        "audit": {
+          "all_client_outcomes_matched": true,
+          "bytes": 55574,
+          "chain_verified": true,
+          "final_record_hash": "sha256:5ae5a98717a565fd3a730ff77754bba70591cc64e400787f5fdc182852bb08da",
+          "intents": 55,
+          "outcomes": 55,
+          "records": 112,
+          "submit_receipts_matched": true
+        },
+        "case": "baseline",
+        "checkpoint_bytes": 156382,
+        "configuration": {
+          "actors": 4,
+          "graph": "sparse",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:47afb5dd1c525faa801b33e04ac8ed0d6c0900bab0d3b9eb5c5058d0ef159ab9",
+            "sha256:4f948c6586f8c32d64e9d0560a5b16d2450bc80f6f6a1efcce9fab55524869b4",
+            "sha256:f0aef88cf7780871cd76532614e1ea5b7f0b32146f67946fb3e73feb9a4fbb1f",
+            "sha256:d3abe267dcedb02c9dcb8a93254a0109b08c0b376dc8cac112aa14fbdc3ab752",
+            "sha256:c13108ae03ce49ff09741eeca08106233b51cae84ec054db9e799bea5da8911a",
+            "sha256:55c50fb39b3b3832751eecd45a70207e257a42d685bb4e3aad9ab6feb94df768",
+            "sha256:0bfa71bad4b027529ee6173eb11102679b4dbfc46ae4b3793ba0627f22219a7c",
+            "sha256:f1c09454e51da1e994fa18806c2d23ac81694eeafaf5e4c57efeb56fb572bd90",
+            "sha256:2e9bdfdab76d3d0155f48a85973cbd94aba3911d0ea35c32030763bf8c902091",
+            "sha256:3f3093a291b5e8c0c03e1ac884200bf2d9d3e07d45b59bbf2cc983d8843d5024",
+            "sha256:84bd7aa97a34ef3184f655962cca446cce7ee34eb8143ff18ae5b1d309271215",
+            "sha256:29a7590f1077902707b28d88344a5a4ecf6ce5160987155e8797d3a2e0c44c01",
+            "sha256:6ec3319c17959709e545a5eae1527c502b7b1542df9258c109eb5ef6b1989839",
+            "sha256:714923deab944f33540489a0e3d02dc698ae0e657c1b08d781841d343498ae28",
+            "sha256:0f1549ea0a4a669368b6406747b26ff4a2f27834c58b821869190fe22d91897d"
+          ],
+          "final_analysis_hash": "sha256:9fada32e9f5bf2c0cf21ebcee30d0981d3aecac3a017861e417bc12b95f8ccb8",
+          "final_behavior_journal_hash": "sha256:41dcb81b21d0890730b56c240c7430a8b107e80848ee2c4b2cc2eb4a6d6e7d8e",
+          "final_checkpoint_hash": "sha256:da72b0a03a45a1ca787d8d9b587c205b440b23799168f5dcd6700ddbd710ebe1",
+          "final_network_state_hash": "sha256:5f46383ce935dcfb8152c7bef1f48ed8e6d23c38e387f045b4d699087a16b79e",
+          "live_adjacent_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 4,
+              "matched_member_fraction": 0.5,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 2,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 4,
+              "positive_maximum_betweenness_set_overlap_count": 0,
+              "positive_maximum_betweenness_set_same": false,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 2,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 4,
+              "matched_member_fraction": 0.5,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 2,
+              "positive_maximum_betweenness_set_entered_count": 4,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 0,
+              "positive_maximum_betweenness_set_same": false,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 2,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 4,
+              "matched_member_fraction": 0.5,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 2,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 4,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 2,
+              "status": "OK"
+            }
+          ],
+          "live_analysis_hash": "sha256:85215423cfcaea28edb490034153387cbb148f24f74f3cd03f70bd43f772d5ee",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            4,
+            4,
+            4,
+            4
+          ],
+          "live_known_dyad_counts": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "live_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0,
+              "modularity": 0.5,
+              "positive_betweenness_actor_count": 0,
+              "positive_maximum_betweenness_actor_count": 0,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 32,
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            }
+          ],
+          "receipt_bytes": 216273,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 51111352,
+          "final_analysis_wait_ns": 46264721,
+          "head_ns": 46854681,
+          "health_ns": 45387298,
+          "initial_analysis_wait_ns": 143024765,
+          "live_analysis_wait_ns": 49126834,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 61146105,
+            "median_ns": 55351585.5,
+            "p95_ns": 61146105,
+            "total_ns": 675008968
+          },
+          "live_wall_ns": 675050787,
+          "offline_page_ns": 65787649,
+          "retry_ns": 46141598,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 284244721,
+          "startup_ns": 366939204,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 59869611,
+            "median_ns": 54142859,
+            "p95_ns": 59147702,
+            "total_ns": 1624328909
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 57422698,
+            "median_ns": 57124176,
+            "p95_ns": 57422698,
+            "total_ns": 169995489
+          },
+          "tls_phases_by_method": {
+            "analysis": {
+              "client_context_ns": {
+                "calls": 3,
+                "max_ns": 2112366,
+                "median_ns": 2053564,
+                "p95_ns": 2112366,
+                "total_ns": 5618022
+              },
+              "tcp_connect_ns": {
+                "calls": 3,
+                "max_ns": 116980,
+                "median_ns": 105709,
+                "p95_ns": 116980,
+                "total_ns": 308881
+              },
+              "tls_handshake_ns": {
+                "calls": 3,
+                "max_ns": 3844162,
+                "median_ns": 2567201,
+                "p95_ns": 3844162,
+                "total_ns": 8344170
+              }
+            },
+            "changes": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 1548424,
+                "median_ns": 1530279.5,
+                "p95_ns": 1548424,
+                "total_ns": 3060559
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 137920,
+                "median_ns": 116704.5,
+                "p95_ns": 137920,
+                "total_ns": 233409
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 2098489,
+                "median_ns": 2023482.5,
+                "p95_ns": 2098489,
+                "total_ns": 4046965
+              }
+            },
+            "head": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 1964777,
+                "median_ns": 1723563.5,
+                "p95_ns": 1964777,
+                "total_ns": 3447127
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 124144,
+                "median_ns": 109661.5,
+                "p95_ns": 124144,
+                "total_ns": 219323
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 5471236,
+                "median_ns": 3674209,
+                "p95_ns": 5471236,
+                "total_ns": 7348418
+              }
+            },
+            "health": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1389575,
+                "median_ns": 1389575,
+                "p95_ns": 1389575,
+                "total_ns": 1389575
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 88787,
+                "median_ns": 88787,
+                "p95_ns": 88787,
+                "total_ns": 88787
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1860321,
+                "median_ns": 1860321,
+                "p95_ns": 1860321,
+                "total_ns": 1860321
+              }
+            },
+            "next": {
+              "client_context_ns": {
+                "calls": 30,
+                "max_ns": 4520026,
+                "median_ns": 2401606,
+                "p95_ns": 3726042,
+                "total_ns": 76489276
+              },
+              "tcp_connect_ns": {
+                "calls": 30,
+                "max_ns": 996255,
+                "median_ns": 105528.5,
+                "p95_ns": 432073,
+                "total_ns": 5091669
+              },
+              "tls_handshake_ns": {
+                "calls": 30,
+                "max_ns": 6883383,
+                "median_ns": 2881303,
+                "p95_ns": 6192462,
+                "total_ns": 99095350
+              }
+            },
+            "shutdown": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1639475,
+                "median_ns": 1639475,
+                "p95_ns": 1639475,
+                "total_ns": 1639475
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 109716,
+                "median_ns": 109716,
+                "p95_ns": 109716,
+                "total_ns": 109716
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1999302,
+                "median_ns": 1999302,
+                "p95_ns": 1999302,
+                "total_ns": 1999302
+              }
+            },
+            "submit": {
+              "client_context_ns": {
+                "calls": 16,
+                "max_ns": 2875562,
+                "median_ns": 1966721,
+                "p95_ns": 2875562,
+                "total_ns": 29877977
+              },
+              "tcp_connect_ns": {
+                "calls": 16,
+                "max_ns": 472078,
+                "median_ns": 96671.5,
+                "p95_ns": 472078,
+                "total_ns": 2360653
+              },
+              "tls_handshake_ns": {
+                "calls": 16,
+                "max_ns": 5537602,
+                "median_ns": 2547128.5,
+                "p95_ns": 5537602,
+                "total_ns": 45391418
+              }
+            }
+          }
+        }
+      },
+      {
+        "audit": {
+          "all_client_outcomes_matched": true,
+          "bytes": 55573,
+          "chain_verified": true,
+          "final_record_hash": "sha256:1cdf056acfabdbd8949b0080afff747a17ec5b5b8b8a6108234e39d5f5ea36ac",
+          "intents": 55,
+          "outcomes": 55,
+          "records": 112,
+          "submit_receipts_matched": true
+        },
+        "case": "actor-250",
+        "checkpoint_bytes": 2638106,
+        "configuration": {
+          "actors": 250,
+          "graph": "sparse",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:4a43edd75f5b9f04855ef052064032b3160a8d9a143fb863ec79a566fa4f2a5e",
+            "sha256:2ce8a390d7df74c7527ed45b3b0b158e0ba8d59124d96d2125771793f500855a",
+            "sha256:aa4f918464c89347a74c50cba4753892c92d1535429602d6f8937b001f1bc289",
+            "sha256:894dd111938f169d2a110ac3cb2aace200f30fbcd01d9b36643946361bcaeb5b",
+            "sha256:94f5c3fd539fa25b2c4298bbfa38b98140056295dbb0765f6531cde53169244b",
+            "sha256:96e39c9b815ef91e6e2080d1bad58cc7dc7d77aa2dbc54ab6149c396a44af8b4",
+            "sha256:71ee4ba7a41bb626a0b6773557f691b69d6a54de42de39f4579c2b37777c3701",
+            "sha256:55474701212f4fa2096c793b3160642fdf91b639355b0be5bbe4009bdaf6b017",
+            "sha256:8c26600db071ef854c7e28ef9081916250b7485ff1b1e6411116077560b942b9",
+            "sha256:f72805c8722fe7c56b80189555200666b392a221fbf1c6c898ca68bde8fccdff",
+            "sha256:db71006c9f65282751c467a3b2a68a8634a97a87aa7c957faa1158760c9efe87",
+            "sha256:67e113a788ee782b9346845ad9c61b132f99638ce2786f36c997455b37a9d91b",
+            "sha256:92ac8149fa0992adb5e4db5358d5edb0795fe72f6eb001997ce976ba92a33f7d",
+            "sha256:11db5b5ff7806ff1cb2cf891c2558090de199272401b6f488bf86220cf53dec9",
+            "sha256:abba9e572db12ea9b250544f122e64541b27098dea48f3dc3de164f553ac6a43"
+          ],
+          "final_analysis_hash": "sha256:8f6fe668dc7671c6e3b033a3165fc7c79fc330a86971c9e2904e03572d04d9f1",
+          "final_behavior_journal_hash": "sha256:6f3f2189e0db1cd6417fd49ba2a4e5c49be089a769b39abc9141a62faf6fdedc",
+          "final_checkpoint_hash": "sha256:310ec672c213770df604ec6c147cd42725744207d376d50a127061a33ada24bc",
+          "final_network_state_hash": "sha256:7c592ebe109bf090c2015413fa2063657e8f0c880747b0e667517fe62bcc8dd5",
+          "live_adjacent_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 9,
+              "matched_member_fraction": 0.452,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 16,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 250,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 14,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 38,
+              "matched_member_fraction": 0.308,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 17,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 250,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 16,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 59,
+              "matched_member_fraction": 0.224,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 16,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 250,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 17,
+              "status": "OK"
+            }
+          ],
+          "live_analysis_hash": "sha256:0bd437ac47f6f9e928f3ed419946809c2cb266070a129f5a3e9a691d669a2f5f",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            250,
+            250,
+            250,
+            250
+          ],
+          "live_known_dyad_counts": [
+            62250,
+            62250,
+            62250,
+            62250
+          ],
+          "live_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 14,
+              "community_sizes": [
+                11,
+                11,
+                12,
+                12,
+                19,
+                19,
+                20,
+                20,
+                20,
+                21,
+                21,
+                21,
+                21,
+                22
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.8688,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 16,
+              "community_sizes": [
+                11,
+                11,
+                11,
+                12,
+                13,
+                14,
+                14,
+                15,
+                15,
+                16,
+                16,
+                18,
+                20,
+                20,
+                22,
+                22
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.12349397590361445,
+              "modularity": 0.870048,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 17,
+              "community_sizes": [
+                10,
+                11,
+                11,
+                12,
+                12,
+                13,
+                13,
+                14,
+                14,
+                14,
+                15,
+                15,
+                16,
+                18,
+                19,
+                21,
+                22
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.870048,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 125000,
+              "community_count": 16,
+              "community_sizes": [
+                10,
+                12,
+                12,
+                13,
+                14,
+                14,
+                15,
+                15,
+                16,
+                16,
+                16,
+                16,
+                19,
+                20,
+                21,
+                21
+              ],
+              "community_status": "OK",
+              "directed_density": 0.004016064257028112,
+              "directed_edge_count": 250,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.12349397590361445,
+              "modularity": 0.8709439999999999,
+              "positive_betweenness_actor_count": 250,
+              "positive_maximum_betweenness_actor_count": 250,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            }
+          ],
+          "receipt_bytes": 634547,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 49635705,
+          "final_analysis_wait_ns": 46036232,
+          "head_ns": 46718776,
+          "health_ns": 45048334,
+          "initial_analysis_wait_ns": 154270006,
+          "live_analysis_wait_ns": 76901642,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 248950846,
+            "median_ns": 91793010,
+            "p95_ns": 248950846,
+            "total_ns": 1496846837
+          },
+          "live_wall_ns": 1496890551,
+          "offline_page_ns": 1095370837,
+          "retry_ns": 49332585,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 347679746,
+          "startup_ns": 438570278,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 249324477,
+            "median_ns": 89382565,
+            "p95_ns": 247339963,
+            "total_ns": 3685455265
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 191863078,
+            "median_ns": 119437630,
+            "p95_ns": 191863078,
+            "total_ns": 415074840
+          },
+          "tls_phases_by_method": {
+            "analysis": {
+              "client_context_ns": {
+                "calls": 3,
+                "max_ns": 2271495,
+                "median_ns": 2149795,
+                "p95_ns": 2271495,
+                "total_ns": 5597052
+              },
+              "tcp_connect_ns": {
+                "calls": 3,
+                "max_ns": 442804,
+                "median_ns": 139824,
+                "p95_ns": 442804,
+                "total_ns": 669211
+              },
+              "tls_handshake_ns": {
+                "calls": 3,
+                "max_ns": 3348128,
+                "median_ns": 2639828,
+                "p95_ns": 3348128,
+                "total_ns": 7828229
+              }
+            },
+            "changes": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 2140128,
+                "median_ns": 1770893,
+                "p95_ns": 2140128,
+                "total_ns": 3541786
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 134123,
+                "median_ns": 113604,
+                "p95_ns": 134123,
+                "total_ns": 227208
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 2557322,
+                "median_ns": 2217803,
+                "p95_ns": 2557322,
+                "total_ns": 4435606
+              }
+            },
+            "head": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 1734023,
+                "median_ns": 1559309.5,
+                "p95_ns": 1734023,
+                "total_ns": 3118619
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 123202,
+                "median_ns": 110292.5,
+                "p95_ns": 123202,
+                "total_ns": 220585
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 3941115,
+                "median_ns": 2915655.5,
+                "p95_ns": 3941115,
+                "total_ns": 5831311
+              }
+            },
+            "health": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1187835,
+                "median_ns": 1187835,
+                "p95_ns": 1187835,
+                "total_ns": 1187835
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 92063,
+                "median_ns": 92063,
+                "p95_ns": 92063,
+                "total_ns": 92063
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1874467,
+                "median_ns": 1874467,
+                "p95_ns": 1874467,
+                "total_ns": 1874467
+              }
+            },
+            "next": {
+              "client_context_ns": {
+                "calls": 30,
+                "max_ns": 5695538,
+                "median_ns": 2260073.5,
+                "p95_ns": 3990288,
+                "total_ns": 77179507
+              },
+              "tcp_connect_ns": {
+                "calls": 30,
+                "max_ns": 557869,
+                "median_ns": 112416.5,
+                "p95_ns": 343046,
+                "total_ns": 4462474
+              },
+              "tls_handshake_ns": {
+                "calls": 30,
+                "max_ns": 18949439,
+                "median_ns": 3373853,
+                "p95_ns": 18548354,
+                "total_ns": 137812964
+              }
+            },
+            "shutdown": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1367914,
+                "median_ns": 1367914,
+                "p95_ns": 1367914,
+                "total_ns": 1367914
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 95009,
+                "median_ns": 95009,
+                "p95_ns": 95009,
+                "total_ns": 95009
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1883032,
+                "median_ns": 1883032,
+                "p95_ns": 1883032,
+                "total_ns": 1883032
+              }
+            },
+            "submit": {
+              "client_context_ns": {
+                "calls": 16,
+                "max_ns": 4276357,
+                "median_ns": 1946122,
+                "p95_ns": 4276357,
+                "total_ns": 31172891
+              },
+              "tcp_connect_ns": {
+                "calls": 16,
+                "max_ns": 500331,
+                "median_ns": 102502.5,
+                "p95_ns": 500331,
+                "total_ns": 2786684
+              },
+              "tls_handshake_ns": {
+                "calls": 16,
+                "max_ns": 7503117,
+                "median_ns": 2334759,
+                "p95_ns": 7503117,
+                "total_ns": 47321686
+              }
+            }
+          }
+        }
+      },
+      {
+        "audit": {
+          "all_client_outcomes_matched": true,
+          "bytes": 55573,
+          "chain_verified": true,
+          "final_record_hash": "sha256:b9a439682f35fcb7711099faa774d6cb175c08f02d1fd9df729a6bc94f0dc0ab",
+          "intents": 55,
+          "outcomes": 55,
+          "records": 112,
+          "submit_receipts_matched": true
+        },
+        "case": "actor-1000",
+        "checkpoint_bytes": 10223708,
+        "configuration": {
+          "actors": 1000,
+          "graph": "sparse",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:0af8f3b7f313efaea84277ef073d9444da707a037a85c5969d1165d81fb595cc",
+            "sha256:85dcf50ccfe8754f5f44cc9ad8bafd01e7ff990daefeeffe0b24b82fd7cb5dcf",
+            "sha256:9c54ccad0bba248f03bd50552394b3399d8c36a973a5e14af96280a404ff5b38",
+            "sha256:e59dbe36ca581924aee3bf37fd93c58a41b0aa52dd921163c077533f828e43d0",
+            "sha256:d8ed2b37f5aaee5eb4b951e178753a0a6ef9f8651be7b03c73db4a533272cf82",
+            "sha256:2d2fbf452376cd6c938dd75a4eef60ffb9c7003d117c95dd864400d615323da9",
+            "sha256:919d96d69b632f33944e83bd00fed11ac03800508da0898891402050dd8d8633",
+            "sha256:78cc623f3dd55b732b698a10d96d12e9bf2024f89e878a5e6e757d574ca17308",
+            "sha256:0561f761ef950986480f53154276ea07349cf25b8c839828ff8dc98e60425caa",
+            "sha256:19b415a20d24bd2c35049ed6fa8b93258a120254a32d3f46a00a9c5caf54dd5e",
+            "sha256:ab738987fcf1958fa5a201feac5905216fdb031e3740f1273885c05923c9539f",
+            "sha256:e55e99edbb97e341dbc82866b12e8d3b0dba461303d35f0ff7b069320bc76edd",
+            "sha256:337199fa827d8e9634864dfd4b9ea194bf581d6ef1cf22a225641ba269a30672",
+            "sha256:22378a7de138b245e0634a2082a9bfedaea7903830bce95c0ef790be812ca04a",
+            "sha256:6f1ecf1c109932e6d0ed26e4c838c8de8d8c17e2dad54ba03bc73eef01645511"
+          ],
+          "final_analysis_hash": "sha256:8cf28f5adf87d8edd276a22d63edf3b4143a8cd13e5ca8e3c2d476733d0c4815",
+          "final_behavior_journal_hash": "sha256:0565bc18154b407346c94547d2268bfc5870eebb9a98af56776be944b92220cf",
+          "final_checkpoint_hash": "sha256:08b0cd9237ea3c6d86cb54dbe4145d5025b89b95b78c9532f6c027c2489e2369",
+          "final_network_state_hash": "sha256:2d7001b2c7c4113fbbcbc2e0436b52819bd03bfba05eb0d13eb727c8bb72bb19",
+          "live_adjacent_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 13,
+              "matched_member_fraction": 0.47,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 34,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 1000,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 36,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 52,
+              "matched_member_fraction": 0.316,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 34,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 1000,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 34,
+              "status": "OK"
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "equal_weight_matching_candidate_count": 104,
+              "matched_member_fraction": 0.229,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 36,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 0,
+              "positive_maximum_betweenness_set_overlap_count": 1000,
+              "positive_maximum_betweenness_set_same": true,
+              "reason": null,
+              "same_partition": false,
+              "split_source_community_count": 34,
+              "status": "OK"
+            }
+          ],
+          "live_analysis_hash": "sha256:df03bdf772c90e0e2f39d843b209ddc529552e4a3ecb34d1d97fe03064f033c4",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            1000,
+            1000,
+            1000,
+            1000
+          ],
+          "live_known_dyad_counts": [
+            999000,
+            999000,
+            999000,
+            999000
+          ],
+          "live_structure_summaries": [
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 36,
+              "community_sizes": [
+                21,
+                22,
+                23,
+                23,
+                23,
+                23,
+                23,
+                24,
+                24,
+                24,
+                24,
+                24,
+                25,
+                25,
+                26,
+                26,
+                26,
+                26,
+                27,
+                27,
+                27,
+                27,
+                28,
+                28,
+                29,
+                30,
+                30,
+                31,
+                32,
+                32,
+                34,
+                34,
+                34,
+                38,
+                40,
+                40
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.93535,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 34,
+              "community_sizes": [
+                22,
+                23,
+                23,
+                23,
+                24,
+                24,
+                25,
+                25,
+                25,
+                25,
+                25,
+                26,
+                26,
+                27,
+                27,
+                27,
+                27,
+                28,
+                28,
+                28,
+                29,
+                30,
+                31,
+                31,
+                33,
+                35,
+                35,
+                35,
+                36,
+                37,
+                38,
+                38,
+                40,
+                44
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.12462462462462462,
+              "modularity": 0.935516,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 34,
+              "community_sizes": [
+                19,
+                22,
+                22,
+                22,
+                22,
+                23,
+                23,
+                23,
+                24,
+                25,
+                25,
+                26,
+                26,
+                27,
+                28,
+                28,
+                29,
+                29,
+                30,
+                31,
+                31,
+                32,
+                33,
+                33,
+                33,
+                34,
+                35,
+                35,
+                35,
+                36,
+                38,
+                40,
+                40,
+                41
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0.9353940000000001,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            {
+              "centrality_reason": null,
+              "centrality_status": "OK",
+              "centrality_work_units": 2000000,
+              "community_count": 36,
+              "community_sizes": [
+                21,
+                21,
+                21,
+                21,
+                22,
+                22,
+                23,
+                23,
+                24,
+                24,
+                24,
+                24,
+                25,
+                25,
+                25,
+                26,
+                26,
+                27,
+                27,
+                27,
+                28,
+                28,
+                28,
+                29,
+                30,
+                31,
+                32,
+                32,
+                32,
+                32,
+                32,
+                33,
+                35,
+                36,
+                42,
+                42
+              ],
+              "community_status": "OK",
+              "directed_density": 0.001001001001001001,
+              "directed_edge_count": 1000,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.030968844596099106,
+              "modularity": 0.93518,
+              "positive_betweenness_actor_count": 1000,
+              "positive_maximum_betweenness_actor_count": 1000,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 4,
+              "weak_component_count": 4
+            }
+          ],
+          "receipt_bytes": 1911757,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 49725703,
+          "final_analysis_wait_ns": 45707069,
+          "head_ns": 46617183,
+          "health_ns": 45018805,
+          "initial_analysis_wait_ns": 149157578,
+          "live_analysis_wait_ns": 1912969303,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 885669271,
+            "median_ns": 194157442.5,
+            "p95_ns": 885669271,
+            "total_ns": 4014764325
+          },
+          "live_wall_ns": 4014810753,
+          "offline_page_ns": 4621336192,
+          "retry_ns": 58729122,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 532093202,
+          "startup_ns": 703971606,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 884037252,
+            "median_ns": 196699246.5,
+            "p95_ns": 882961436,
+            "total_ns": 10040853990
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 617223539,
+            "median_ns": 314922044,
+            "p95_ns": 617223539,
+            "total_ns": 1157567046
+          },
+          "tls_phases_by_method": {
+            "analysis": {
+              "client_context_ns": {
+                "calls": 3,
+                "max_ns": 2093389,
+                "median_ns": 1862345,
+                "p95_ns": 2093389,
+                "total_ns": 5251582
+              },
+              "tcp_connect_ns": {
+                "calls": 3,
+                "max_ns": 477899,
+                "median_ns": 135464,
+                "p95_ns": 477899,
+                "total_ns": 699635
+              },
+              "tls_handshake_ns": {
+                "calls": 3,
+                "max_ns": 2469617,
+                "median_ns": 2365480,
+                "p95_ns": 2469617,
+                "total_ns": 6637198
+              }
+            },
+            "changes": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 2238101,
+                "median_ns": 1862810,
+                "p95_ns": 2238101,
+                "total_ns": 3725620
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 133250,
+                "median_ns": 110422,
+                "p95_ns": 133250,
+                "total_ns": 220844
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 2609249,
+                "median_ns": 2276919,
+                "p95_ns": 2609249,
+                "total_ns": 4553838
+              }
+            },
+            "head": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 2055357,
+                "median_ns": 1726699,
+                "p95_ns": 2055357,
+                "total_ns": 3453398
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 169158,
+                "median_ns": 135855.5,
+                "p95_ns": 169158,
+                "total_ns": 271711
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 3861335,
+                "median_ns": 2871954,
+                "p95_ns": 3861335,
+                "total_ns": 5743908
+              }
+            },
+            "health": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1366722,
+                "median_ns": 1366722,
+                "p95_ns": 1366722,
+                "total_ns": 1366722
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 80571,
+                "median_ns": 80571,
+                "p95_ns": 80571,
+                "total_ns": 80571
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1840172,
+                "median_ns": 1840172,
+                "p95_ns": 1840172,
+                "total_ns": 1840172
+              }
+            },
+            "next": {
+              "client_context_ns": {
+                "calls": 30,
+                "max_ns": 6392618,
+                "median_ns": 2423524.5,
+                "p95_ns": 6140734,
+                "total_ns": 79513501
+              },
+              "tcp_connect_ns": {
+                "calls": 30,
+                "max_ns": 2952285,
+                "median_ns": 129403,
+                "p95_ns": 1268718,
+                "total_ns": 9945293
+              },
+              "tls_handshake_ns": {
+                "calls": 30,
+                "max_ns": 7270840,
+                "median_ns": 3296477.5,
+                "p95_ns": 5276949,
+                "total_ns": 106882244
+              }
+            },
+            "shutdown": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1352284,
+                "median_ns": 1352284,
+                "p95_ns": 1352284,
+                "total_ns": 1352284
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 78087,
+                "median_ns": 78087,
+                "p95_ns": 78087,
+                "total_ns": 78087
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1832949,
+                "median_ns": 1832949,
+                "p95_ns": 1832949,
+                "total_ns": 1832949
+              }
+            },
+            "submit": {
+              "client_context_ns": {
+                "calls": 16,
+                "max_ns": 4361777,
+                "median_ns": 2028496.5,
+                "p95_ns": 4361777,
+                "total_ns": 35209818
+              },
+              "tcp_connect_ns": {
+                "calls": 16,
+                "max_ns": 536187,
+                "median_ns": 109496,
+                "p95_ns": 536187,
+                "total_ns": 2725839
+              },
+              "tls_handshake_ns": {
+                "calls": 16,
+                "max_ns": 8400134,
+                "median_ns": 2598334,
+                "p95_ns": 8400134,
+                "total_ns": 54143278
+              }
+            }
+          }
+        }
+      },
+      {
+        "audit": {
+          "all_client_outcomes_matched": true,
+          "bytes": 55573,
+          "chain_verified": true,
+          "final_record_hash": "sha256:a919cca2b2c27b12c7b8186c0f43bdf4309ef8acda72b56466d3afa9bea3e9b3",
+          "intents": 55,
+          "outcomes": 55,
+          "records": 112,
+          "submit_receipts_matched": true
+        },
+        "case": "actor-1000-partial",
+        "checkpoint_bytes": 10149013,
+        "configuration": {
+          "actors": 1000,
+          "graph": "sparse-partial",
+          "live_requests": 12,
+          "subscribers": 2,
+          "tail_requests": 3,
+          "waves": 4
+        },
+        "correctness": {
+          "all_subscribers_received_all_events": true,
+          "analysis_bound_to_live_commit": true,
+          "event_hashes": [
+            "sha256:b67d814594c5cdcee71b10e36b63ccb1cdb693e6d3fd2091d1bcf2ebe284f150",
+            "sha256:20ec08b54045397b37dbea60072a0b9c247ee77471c3a05dbce15b484400bbd6",
+            "sha256:fa4d84be467d53c055e795218355183f2496ed3a658b913e94ce520306ec4802",
+            "sha256:3bd3a7b6503018539b3c3161c57ad369d9eeaa9a0a35d510667f09a4f1dd4b87",
+            "sha256:bb8181bdff0226c4f799d948d1473ea509c6290f62039eb5dbecc46c159877b7",
+            "sha256:3a94d9e2b30f3bf8c4a04abb83d1dcb4ce05b32d7cd231e7c8f3d00f56168afe",
+            "sha256:e98e0cc28238c8900bab7f80d9016aa611a9ba43a67e8d41e37aadb21ebd66d6",
+            "sha256:ec069fa5c7f97bdf37307fbfe73a14c986ff6c314bd129955436ff67c7c5747c",
+            "sha256:b5a2252369a29ead0748140baaaf69c76fa88223605d2ebe20fa4aef2d89dc4c",
+            "sha256:c251267b47243efca1b4138217ebc1022cd1518508968385ef0a84c4f869e394",
+            "sha256:6c77736a0d56aa15239c3a44c79aa4959bccf80d8358ef7299fc0cd8ae7533d5",
+            "sha256:1aa06ca066b9fa0fd16549cb10a5a9f9c6b70015dec7da0b100f0a2f29c3192d",
+            "sha256:93a1e1513d5e743c14d84f2ff59d0afd801fefe3ef8130b5901a8661a255060a",
+            "sha256:31ecc264e8c43ef8dc18af64c38256a287ab6f551f29e2292569db5b8c6f077f",
+            "sha256:98b089e6d14e6205b12d132df3eea854ccd3a5c40beec9d974d8eb2c98f981eb"
+          ],
+          "final_analysis_hash": "sha256:bb534de93d906400247b098dfaaadcc359c2985672c01902f32cd88a6d3cb033",
+          "final_behavior_journal_hash": "sha256:05105e33eb8a162888c126ad2ff6e614272aacd983e8438ca4326bd2831a3c01",
+          "final_checkpoint_hash": "sha256:f5923737b5ea30cf074a1a2b828661b44a989fdd8527a55224e16a77b1336ba6",
+          "final_network_state_hash": "sha256:f68e614e9d80629a3c8dcb80ca16481635d405954db01ae8ac1ae9e1c188779d",
+          "live_adjacent_structure_summaries": [
+            {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            }
+          ],
+          "live_analysis_hash": "sha256:71207ad96be403cd689d67d1f1efc31a0db21d96e2014db6995111572a4576e2",
+          "live_and_offline_events_equal": true,
+          "live_edge_counts": [
+            1000,
+            1000,
+            1000,
+            1000
+          ],
+          "live_known_dyad_counts": [
+            3000,
+            3000,
+            3000,
+            3000
+          ],
+          "live_structure_summaries": [
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            }
+          ],
+          "receipt_bytes": 1588508,
+          "receipt_files": 16
+        },
+        "timing": {
+          "analysis_wait_timeouts": 0,
+          "change_page_ns": 48549137,
+          "final_analysis_wait_ns": 45996434,
+          "head_ns": 46187373,
+          "health_ns": 45227516,
+          "initial_analysis_wait_ns": 150665904,
+          "live_analysis_wait_ns": 49526768,
+          "live_submit_ack_ns": {
+            "calls": 12,
+            "max_ns": 826814001,
+            "median_ns": 171025700.5,
+            "p95_ns": 826814001,
+            "total_ns": 3833246588
+          },
+          "live_wall_ns": 3833294678,
+          "offline_page_ns": 4334385236,
+          "retry_ns": 53552500,
+          "rpc_outcomes": {
+            "analysis": {
+              "OK": 3
+            },
+            "changes": {
+              "OK": 2
+            },
+            "head": {
+              "OK": 2
+            },
+            "health": {
+              "OK": 1
+            },
+            "next": {
+              "OK": 30
+            },
+            "shutdown": {
+              "OK": 1
+            },
+            "submit": {
+              "OK": 16
+            }
+          },
+          "shutdown_ns": 523548020,
+          "startup_ns": 709249496,
+          "submit_start_to_event_received_ns": {
+            "calls": 30,
+            "max_ns": 826028465,
+            "median_ns": 172993872,
+            "p95_ns": 824704553,
+            "total_ns": 9661369191
+          },
+          "tail_submit_ack_ns": {
+            "calls": 3,
+            "max_ns": 625092629,
+            "median_ns": 331543228,
+            "p95_ns": 625092629,
+            "total_ns": 1131122957
+          },
+          "tls_phases_by_method": {
+            "analysis": {
+              "client_context_ns": {
+                "calls": 3,
+                "max_ns": 1933819,
+                "median_ns": 1410254,
+                "p95_ns": 1933819,
+                "total_ns": 4549441
+              },
+              "tcp_connect_ns": {
+                "calls": 3,
+                "max_ns": 101441,
+                "median_ns": 91121,
+                "p95_ns": 101441,
+                "total_ns": 270208
+              },
+              "tls_handshake_ns": {
+                "calls": 3,
+                "max_ns": 3879531,
+                "median_ns": 2016775,
+                "p95_ns": 3879531,
+                "total_ns": 7687957
+              }
+            },
+            "changes": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 1394765,
+                "median_ns": 1347896.5,
+                "p95_ns": 1394765,
+                "total_ns": 2695793
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 112091,
+                "median_ns": 96001,
+                "p95_ns": 112091,
+                "total_ns": 192002
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 2036171,
+                "median_ns": 1923990,
+                "p95_ns": 2036171,
+                "total_ns": 3847980
+              }
+            },
+            "head": {
+              "client_context_ns": {
+                "calls": 2,
+                "max_ns": 2162278,
+                "median_ns": 1778962,
+                "p95_ns": 2162278,
+                "total_ns": 3557924
+              },
+              "tcp_connect_ns": {
+                "calls": 2,
+                "max_ns": 135254,
+                "median_ns": 115868,
+                "p95_ns": 135254,
+                "total_ns": 231736
+              },
+              "tls_handshake_ns": {
+                "calls": 2,
+                "max_ns": 3114620,
+                "median_ns": 2490150,
+                "p95_ns": 3114620,
+                "total_ns": 4980300
+              }
+            },
+            "health": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1298513,
+                "median_ns": 1298513,
+                "p95_ns": 1298513,
+                "total_ns": 1298513
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 79820,
+                "median_ns": 79820,
+                "p95_ns": 79820,
+                "total_ns": 79820
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1842977,
+                "median_ns": 1842977,
+                "p95_ns": 1842977,
+                "total_ns": 1842977
+              }
+            },
+            "next": {
+              "client_context_ns": {
+                "calls": 30,
+                "max_ns": 5159109,
+                "median_ns": 2568533,
+                "p95_ns": 4771197,
+                "total_ns": 79944208
+              },
+              "tcp_connect_ns": {
+                "calls": 30,
+                "max_ns": 927295,
+                "median_ns": 126082,
+                "p95_ns": 501814,
+                "total_ns": 5309389
+              },
+              "tls_handshake_ns": {
+                "calls": 30,
+                "max_ns": 61628076,
+                "median_ns": 3415771.5,
+                "p95_ns": 50579787,
+                "total_ns": 216041605
+              }
+            },
+            "shutdown": {
+              "client_context_ns": {
+                "calls": 1,
+                "max_ns": 1500834,
+                "median_ns": 1500834,
+                "p95_ns": 1500834,
+                "total_ns": 1500834
+              },
+              "tcp_connect_ns": {
+                "calls": 1,
+                "max_ns": 98255,
+                "median_ns": 98255,
+                "p95_ns": 98255,
+                "total_ns": 98255
+              },
+              "tls_handshake_ns": {
+                "calls": 1,
+                "max_ns": 1790659,
+                "median_ns": 1790659,
+                "p95_ns": 1790659,
+                "total_ns": 1790659
+              }
+            },
+            "submit": {
+              "client_context_ns": {
+                "calls": 16,
+                "max_ns": 3197126,
+                "median_ns": 2006034,
+                "p95_ns": 3197126,
+                "total_ns": 31643538
+              },
+              "tcp_connect_ns": {
+                "calls": 16,
+                "max_ns": 495294,
+                "median_ns": 110207.5,
+                "p95_ns": 495294,
+                "total_ns": 3315869
+              },
+              "tls_handshake_ns": {
+                "calls": 16,
+                "max_ns": 5267671,
+                "median_ns": 2696883.5,
+                "p95_ns": 5267671,
+                "total_ns": 46201824
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
