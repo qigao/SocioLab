@@ -175,8 +175,27 @@ class ObservationTLSTests(unittest.TestCase):
         tampered[1]["method"]="shutdown"
         # Rehashing one modified entry cannot preserve the next link.
         tampered[1]["record_hash"]=_digest({k:v for k,v in tampered[1].items() if k!="record_hash"})
+        corrupted=self.root/"tampered.jsonl"
+        corrupted.write_text("".join(json.dumps(r,sort_keys=True,separators=(",",":"))+"\n" for r in tampered))
+        corrupted.chmod(0o600)
         with self.assertRaisesRegex(ValueError,"hash chain"):
-            audit._verify_closed_records(tampered)
+            audit.inspect_operation_audit(corrupted)
+        inspected=subprocess.run([sys.executable,"-m","sociolab","observation",
+            "audit-inspect",str(self.audit_path)],capture_output=True,text=True,timeout=15)
+        self.assertEqual(inspected.returncode,0,inspected.stderr)
+        summary=json.loads(inspected.stdout)
+        self.assertEqual(summary,audit.inspect_operation_audit(self.audit_path))
+        self.assertEqual(summary["status"],"CLOSED")
+        self.assertEqual(summary["incomplete_intents"],0)
+        self.assertEqual(summary["final_record_hash"],records[-1]["record_hash"])
+        self.assertEqual(summary["remaining_intent_budget"],audit.MAX_AUDIT_REQUESTS-summary["intents"])
+        self.assertFalse(summary["externally_authenticated"])
+        corrupted.write_bytes(self.audit_path.read_bytes()[:-1])
+        with self.assertRaisesRegex(ValueError,"incomplete frame"):
+            audit.inspect_operation_audit(corrupted)
+        corrupted.chmod(0o644)
+        with self.assertRaisesRegex(ValueError,"private owned"):
+            audit.inspect_operation_audit(corrupted)
         self.assertEqual(sum(r.get("error_code")=="FORBIDDEN" for r in records),5)
         self.assertEqual([r["receipt_status"] for r in records if r.get("receipt_status") in ("APPLIED","DUPLICATE")],["APPLIED"]*3+["DUPLICATE"])
         for actor in ACTORS:
@@ -184,9 +203,9 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertNotIn("measurements",json.dumps(records))
 
     def audit_records(self,path):
-        records=[json.loads(line) for line in path.read_text().splitlines()]
+        records,_,_=audit.read_operation_audit(path)
         self.assertEqual(path.stat().st_mode&0o777,0o600)
-        audit._verify_closed_records(records)
+        self.assertEqual(records[-1]["kind"],"STOP")
         return records
 
     def test_certificate_revocation_rotation_and_new_audit_run(self):
@@ -269,7 +288,10 @@ class ObservationTLSTests(unittest.TestCase):
                 self.assertIsInstance(error.__cause__,ValueError)
                 saved=store.inspect_observation_store(self.path)
                 self.assertEqual(saved["sequence"],expected_sequence)
-                records=[json.loads(line) for line in self.audit_path.read_text().splitlines()]
+                records,_,_=audit.read_operation_audit(self.audit_path)
+                summary=audit.inspect_operation_audit(self.audit_path)
+                self.assertEqual(summary["status"],"NO_STOP")
+                self.assertEqual(summary["incomplete_intents"],expected_sequence)
                 self.assertNotEqual(records[-1]["kind"],"STOP")
                 intents=[r for r in records if r["kind"]=="INTENT" and r["method"]=="submit"]
                 self.assertEqual(len(intents),expected_sequence)
