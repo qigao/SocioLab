@@ -121,7 +121,13 @@ def _server_tls(config):
     context.load_cert_chain(config["certificate"],config["private_key"],password="")
     # Every connection must establish its current peer certificate.
     context.num_tickets=0
-    return context,allowed
+    # Operator-provisioned certificate and trust files are immutable for
+    # this startup. Bind the configuration before replaying the store.
+    policy_hash=_digest({
+        "certificate_file_sha256":sha256(Path(config["certificate"]).read_bytes()).hexdigest(),
+        "trust_bundle_sha256":sha256(Path(config["trust_bundle"]).read_bytes()).hexdigest(),
+        "permissions":{fp:sorted(methods) for fp,methods in allowed.items()}})
+    return context,allowed,policy_hash
 
 
 def _client_tls(config):
@@ -409,7 +415,7 @@ def _listener(path,address,writer,feed,worker,tls_context,permissions,audit):
 
 def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=8,tls_config=None):
     """Serve one store over a private Unix socket or explicit mTLS endpoint."""
-    context,permissions=(None,None) if tls_config is None else _server_tls(tls_config)
+    context,permissions,policy_hash=(None,None,None) if tls_config is None else _server_tls(tls_config)
     feed=ObservationChangeFeed()
     worker=ObservationAnalysisWorker()
     with _tracking_writer(path,checkpoint_key=checkpoint_key,checkpoint_every=checkpoint_every,
@@ -417,9 +423,6 @@ def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=
         if tls_config is None:
             audit_owner=nullcontext(None)
         else:
-            policy_hash=_digest({"certificate_file_sha256":sha256(Path(tls_config["certificate"]).read_bytes()).hexdigest(),
-                "trust_bundle_sha256":sha256(Path(tls_config["trust_bundle"]).read_bytes()).hexdigest(),
-                "permissions":{fp:sorted(methods) for fp,methods in permissions.items()}})
             audit_owner=_Audit(tls_config["audit_file"],path,policy_hash,writer.state["head"])
         with audit_owner as audit:
             with _listener(path,address,writer,feed,worker,context,permissions,audit) as server:
