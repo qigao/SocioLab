@@ -178,6 +178,7 @@ class ObservationAnalysisWorker:
         self._thread=None
         self._compute_pid=None
         self._pending=None
+        self._running_sequence=None
         self._latest=None
         self._result=None
         self._failure=None
@@ -222,8 +223,10 @@ class ObservationAnalysisWorker:
                             break
                         job=self._pending
                         self._pending=None
+                        self._running_sequence=job[0]["sequence"]
                     pid,result=compute.execute(job)
                     with self._condition:
+                        self._running_sequence=None
                         self._compute_pid=pid
                         if job[0]==self._latest:
                             self._result=result
@@ -232,6 +235,7 @@ class ObservationAnalysisWorker:
             with self._condition:
                 self._failure=error
                 self._pending=None
+                self._running_sequence=None
                 self._result=None
                 self._closing=True
                 self._condition.notify_all()
@@ -254,6 +258,16 @@ class ObservationAnalysisWorker:
             ready=self._condition.wait_for(lambda:self._latest is not None or self._closed,timeout)
             self._raise_failure_locked()
             return ready and self._latest is not None
+
+    def resource_status(self):
+        """Sample actual latest-only scheduling state under its own lock."""
+        with self._condition:
+            self._raise_failure_locked()
+            return {"latest_sequence":None if self._latest is None else self._latest["sequence"],
+                "running_sequence":self._running_sequence,
+                "pending_sequence":None if self._pending is None else self._pending[0]["sequence"],
+                "result_ready":self._result is not None,
+                "closing":self._closing,"closed":self._closed}
 
     def latest_cursor(self):
         with self._condition:
