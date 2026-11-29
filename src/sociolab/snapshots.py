@@ -476,11 +476,17 @@ def load_view(path: str | Path, clock: dict) -> dict:
 class _TemporalView:
     """Source-state replay and interval selection in the declared clock."""
 
-    def __init__(self, dataset: EventDataset, view: dict, cutoff: int | None):
+    def __init__(self, dataset: EventDataset, view: dict, cutoff: int | None, *, _point=None):
         self.dataset, self.view, self.clock = dataset, view, dataset.clock
-        self.records = dataset.as_known(cutoff)
-        self.identities = dataset.identity_map_at(cutoff)
-        self.entities = dataset.entities_at(cutoff)
+        if _point is None:
+            self.records = dataset.as_known(cutoff)
+            self.identities = dataset.identity_map_at(cutoff)
+            self.entities = dataset.entities_at(cutoff)
+        else:
+            # Private bridge-only input: fixed roster, no identity mappings,
+            # all relevant effective observations confined to this point.
+            self.records, self.entities = _point
+            self.identities = {}
         self.people = sorted({self.identity(n) for n, kind in self.entities.items() if kind == "person"})
         self.membership = {actor: [] for actor in self.people}
         for record in self.records:
@@ -586,6 +592,37 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
     records = dataset.records
     cutoff = len(records) if knowledge_cutoff is None else knowledge_cutoff
     temporal = _TemporalView(dataset, view, cutoff)
+    return _materialize_from_temporal(dataset, view, temporal, cutoff,
+                                      _snapshot_prefix(dataset, records, cutoff))
+
+
+def _snapshot_prefix(dataset: EventDataset, records, cutoff: int):
+    """Canonical metadata for one complete receipt prefix, reusable by views."""
+    prefix = [r for r in records if r["ingest_seq"] <= cutoff]
+    prefix_dataset = dataset.to_dict()
+    prefix_dataset["records"] = prefix
+    history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
+                "source_system": r["source"]["system"], "operation": r["operation"],
+                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+    metadata = {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
+                "source_revision": dataset.source_revision, "clock": dataset.clock,
+                "content_hash": content_hash(prefix_dataset), "known_records_hash": content_hash(prefix)}
+    return metadata, history
+
+
+def _materialize_indexed_point(dataset, view_spec, cutoff, point_records, entities, prefix):
+    """Internal exact-point bridge path; the owned index validates its scope.
+
+    Not a public arbitrary snapshot/cache admission interface.
+    """
+    view = validate_view_spec(view_spec, dataset.clock)
+    if view["mode"] != "state" or not view["directed"]:
+        raise ValueError("indexed bridge requires a directed state point")
+    temporal = _TemporalView(dataset, view, cutoff, _point=(point_records, entities))
+    return _materialize_from_temporal(dataset, view, temporal, cutoff, prefix)
+
+
+def _materialize_from_temporal(dataset, view, temporal, cutoff, prefix):
     mode = view["mode"]
     at = temporal.time(view["at"]) if mode == "state" else None
     start = temporal.time(view["start"]) if mode != "state" else None
@@ -875,18 +912,11 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
             "projected_events": sum(r["outcome"] == "edge" for r in annotation_summary["decisions"]),
             "topic_decisions": sum(r["subject"]["kind"] == "topic" for r in annotation_summary["decisions"]),
         }
-    prefix = [r for r in records if r["ingest_seq"] <= cutoff]
-    prefix_dataset = dataset.to_dict()
-    prefix_dataset["records"] = prefix
-    history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
-                "source_system": r["source"]["system"], "operation": r["operation"],
-                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+    metadata, history = prefix
     edges = [{**e, "evidence": sorted(e["evidence"])} for e in edge_map.values()]
     result = {
         "schema": SCHEMA,
-        "dataset": {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
-                    "source_revision": dataset.source_revision, "clock": dataset.clock,
-                    "content_hash": content_hash(prefix_dataset), "known_records_hash": content_hash(prefix)},
+        "dataset": metadata,
         "view": view, "knowledge_cutoff": cutoff, "directed": view["directed"],
         "bipartite": mode == "participation", "persons": eligible,
         "activities": sorted(activities), "edges": edges,
