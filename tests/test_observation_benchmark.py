@@ -4,14 +4,12 @@ from pathlib import Path
 import unittest
 
 from sociolab import observation_benchmark as bench
-from sociolab import observation_protocol as op
-from sociolab import observation_store as store
 from sociolab import observation_journal_bridge as bridge
 from sociolab.semantic_llm import _digest
 
 
 class ObservationBenchmarkTests(unittest.TestCase):
-    def test_workloads_are_deterministic_bounded_and_validated(self):
+    def test_workloads_are_deterministic_and_bounded(self):
         for case,(n,waves,density,revisions,advances) in bench.CASES.items():
             with self.subTest(case=case):
                 frozen,requests,tail=bench._workload(case)
@@ -19,15 +17,18 @@ class ObservationBenchmarkTests(unittest.TestCase):
                 self.assertEqual(len(requests),3*waves+revisions+advances)
                 self.assertEqual(len(requests)+len(tail)+1<=bridge.MAX_CHECKPOINTS,True)
                 self.assertEqual(len(frozen["protocol"]["actors"]),n)
-                state=store._initial(frozen)
-                # Only the original receipt parser/transition admits the
-                # deterministic workload. This is not a second graph oracle.
-                from sociolab.observation_timeline import _TimelineCache
-                cache=_TimelineCache()
-                for req in requests+tail:
-                    state=store._next(state,req,cache=cache)
-                self.assertEqual(state["head"]["sequence"],len(requests)+len(tail))
-                self.assertEqual(state["head"]["timeline"]["preflight"]["complete_wave_count"],waves-1)
+                # The native benchmark exercises the full parser, writer,
+                # replay and subscriber. Only check deterministic generation
+                # and declared workload bounds here, not a second replay.
+                self.assertLessEqual(n,bridge.MAX_ACTORS)
+                self.assertLessEqual(waves,bridge.MAX_WAVES)
+                self.assertLessEqual(n*(2*waves+3)+2*waves+2,bridge.MAX_DERIVED_RECORDS)
+                known=3*n if density=="sparse-partial" else n*(n-1)
+                for req in requests:
+                    packet=req["packet"]
+                    if packet is not None and packet["stream"]=="relation":
+                        self.assertEqual(sum(end-start for row in packet["measurements"]
+                            for start,end in row["known"]),known)
 
     def test_archived_native_benchmark_preserves_exact_numeric_types_and_digest(self):
         root=Path(__file__).resolve().parents[1]/"docs/experiments/2026-11-28-llm"
