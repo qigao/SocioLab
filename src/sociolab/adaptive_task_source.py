@@ -87,7 +87,8 @@ def _measurement_policy(review):
     policies={}
     for role in MEASURES:
         spec=review["numeric"][role]
-        _fields(spec,"minimum maximum missing_tokens","numeric source field")
+        _fields(spec,"unit minimum maximum missing_tokens","numeric source field")
+        _text(spec["unit"],"declared measurement unit",128)
         lo,hi=_number(spec["minimum"]),_number(spec["maximum"])
         tokens=spec["missing_tokens"]
         if (lo>=hi or type(tokens) is not list or len(tokens)>16 or
@@ -95,6 +96,8 @@ def _measurement_policy(review):
                 len(tokens)!=len(set(tokens))):
             raise ValueError("invalid task measurement bounds or missing encoding")
         policies[role]=(lo,hi,set(tokens))
+    if review["numeric"]["truth"]["unit"]!=review["numeric"]["final_estimate"]["unit"]:
+        raise ValueError("truth and final estimate must use the same declared unit")
     return policies
 
 
