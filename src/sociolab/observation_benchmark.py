@@ -167,6 +167,7 @@ TARGETS=(
     ("community_lineage",timeline,"compare_communities"),
     ("component_structure",timeline,"_component_structure"),
     ("exact_betweenness",timeline.nx,"betweenness_centrality"),
+    ("upstream_louvain",timeline.nx.community,"louvain_communities"),
     ("indexed_journal_import",stream,"ingest_records"),
     ("bridge_journal_import",bridge,"ingest_records"),
     ("original_journal_import",network_tracking,"ingest_records"),
