@@ -236,6 +236,10 @@ class ObservationProtocolTests(unittest.TestCase):
             op.preflight_observations(f,packets,as_of=at(29))
 
     def test_protocol_declaration_and_fixed_schedule_guards(self):
+        oversized=protocol()
+        oversized["actors"]=[f"p-{i:016x}" for i in range(1,blocks.MAX_ACTORS+2)]
+        with self.assertRaisesRegex(ValueError,"fixed cohort requires"):
+            op.freeze_observation_protocol(oversized)
         p=protocol()
         p["actors"][0]="real-name"
         with self.assertRaisesRegex(ValueError,"opaque"):
