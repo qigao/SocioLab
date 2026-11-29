@@ -390,6 +390,15 @@ class ForecastControlTests(unittest.TestCase):
                     issue_semantic_forecast(earlier_dataset,earlier_store,self.panel_plan,earlier_panel,
                         history_outcomes[2],plans[2],fold_id="w5",
                         r5_consumer=late_consumer,r5_cursors=pins[:4])
+            if i==3:
+                with self.assertRaisesRegex(ValueError,"one bound R5 consumer"):
+                    issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
+                        fold_id="w5",r5_path=path,r5_consumer=consumer,r5_cursors=pins)
+                wrong_binding={**binding,"actor_map":dict(zip(OBS_ACTORS,ACTORS))}
+                wrong_consumer=CrossStoreAlignmentConsumer(live_path,address,self.panel_plan,wrong_binding)
+                with self.assertRaisesRegex(ValueError,"differs from frozen forecast binding"):
+                    issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
+                        fold_id="w5",r5_consumer=wrong_consumer,r5_cursors=pins)
             with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
                     patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames,
                     patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers):
@@ -492,10 +501,11 @@ class ForecastControlTests(unittest.TestCase):
         call("shutdown",{})
         out,err=child.communicate(timeout=20)
         self.assertEqual(child.returncode,0,(out,err))
-        self.assertEqual(evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
-            plans[2],live_manifests,r5_path=live_path),
-            evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
-                plans[2],manifests[2],r5_path=path))
+        with patch("numpy.linalg.lstsq",side_effect=AssertionError("scoring must not fit")):
+            self.assertEqual(evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                plans[2],live_manifests,r5_path=live_path),
+                evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                    plans[2],manifests[2],r5_path=path))
         # Restart the same immutable store to exercise the live withdrawal
         # barrier before another prediction can be fitted.
         child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
