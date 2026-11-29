@@ -241,20 +241,30 @@ def _aggregate(rows):
     return {"replicate_count":len(rows),"horizons":horizons}
 
 
-def run_network_adaptation_study(plan):
-    _verify(plan)
-    study=plan["study"]
-    rows=[]
+def _run_policies(study,plans):
+    """Share each actual committed trajectory and monitor across registered policies."""
+    results={name:[] for name in plans}
     with TemporaryDirectory(prefix="sociolab-adaptation-") as tmp:
         for condition in ns.CONDITIONS:
             for seed in study["seeds"][condition]:
-                tracker=_AdaptiveRun(plan)
+                trackers={name:_AdaptiveRun(plan) for name,plan in plans.items()}
+                def advance(*args):
+                    for tracker in trackers.values():
+                        tracker.advance(*args)
                 forecast_plan,monitor,report,final,_=ns._run_replication(study,condition,seed,
-                    Path(tmp)/f"{condition}-{seed}",on_deadline=tracker.advance)
-                rows.append({"condition":condition,"seed":seed,"forecast_plan_hash":forecast_plan["plan_hash"],
+                    Path(tmp)/f"{condition}-{seed}",on_deadline=advance)
+                evidence={"condition":condition,"seed":seed,"forecast_plan_hash":forecast_plan["plan_hash"],
                     "monitor_plan_hash":monitor["plan_hash"],"monitor_report_hash":report["result_hash"],
                     "final_checkpoint_hash":final["checkpoint_hash"],
-                    "committed_request_count":final["sequence"],**tracker.finish(forecast_plan)})
+                    "committed_request_count":final["sequence"]}
+                for name,tracker in trackers.items():
+                    results[name].append({**evidence,**tracker.finish(forecast_plan)})
+    return results
+
+
+def run_network_adaptation_study(plan):
+    _verify(plan)
+    rows=_run_policies(plan["study"],{"registered":plan})["registered"]
     result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "replicates":rows,"conditions":{condition:_aggregate([row for row in rows
             if row["condition"]==condition]) for condition in ns.CONDITIONS},
