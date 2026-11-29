@@ -99,7 +99,7 @@ def _capture_point(state,protocol,point,available_by,expected):
     if cursor!=expected:
         raise ValueError("selected cursor does not identify an exact replayed commit")
     as_of=head["timeline"]["as_of"]
-    if op._time(as_of)>op._time(slot["as_of"]):
+    if op._time(as_of)>op._time(available_by):
         raise ValueError("selected observation receipt exceeds common availability")
     wid=point["wave_id"]
     coverage=next(w for w in head["timeline"]["preflight"]["waves"] if w["wave_id"]==wid)
