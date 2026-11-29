@@ -247,7 +247,9 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
                 ({**records[0],"peers":["fictional-b","fictional-b"]},"duplicate"),
                 ({**records[0],"status":"UNKNOWN","peers":[]},"requires null"),
                 ({**records[0],"source_row":len(self.rows)},"distinct selected entry"),
-                ({**records[0],"source_row":records[1]["source_row"]},"distinct selected entry")):
+                # Repeat an otherwise valid row, isolating the duplicate
+                # source ordinal from the separate self-choice rejection.
+                (records[1].copy(),"distinct selected entry")):
             with self.subTest(bad=bad):
                 save_extract([bad,*records[1:]])
                 with self.assertRaisesRegex(ValueError,message):
