@@ -5,6 +5,7 @@ on:
     branches:
       - feat/observation-receipt-store
       - feat/observation-journal-bridge
+      - feat/observation-incremental-stream
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -308,6 +309,12 @@ jobs:
           assert views[-1]["aggregate_comparison"]["observed_removals"]==2
           print("OBSERVATION_BRIDGE_NATIVE_JSON="+json.dumps(report,sort_keys=True,allow_nan=False))
           PY
+      - name: Regress shared snapshot materialization and original event admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p test_events.py -v 2>&1 | tee validation-results/original-events.log
+          python -m unittest discover -s tests -p test_snapshots.py -v 2>&1 | tee validation-results/original-snapshots.log
       - name: Validate incremental stream against full replay
         shell: bash
         run: |
@@ -329,6 +336,11 @@ jobs:
           assert rows[-1]["receipt"]["checkpoint_hash"]==report["head_checkpoint_hash"]
           assert rows[-1]["work"]["timeline_cache_hits"]>0
           assert rows[-1]["work"]["snapshot_provenance_rebindings"]>0
+          work=rows[-1]["work"]
+          assert work["network_records_indexed"]==report["network_knowledge_cutoff"]
+          assert work["behavior_records_indexed"]==report["behavior_knowledge_cutoff"]
+          assert work["dirty_point_records_selected"]==67
+          assert work["point_verification_lookups"]==80
           print("OBSERVATION_STREAM_NATIVE_JSON="+json.dumps(rows[-1],sort_keys=True,allow_nan=False))
           PY
       - name: Retain native validation logs
