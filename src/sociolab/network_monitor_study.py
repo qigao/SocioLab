@@ -129,7 +129,7 @@ def _submit(writer,packet,at,rid):
         "at":at,"packet":packet,"predecessor":None,"review_ref":None})
 
 
-def _run_replication(study,condition,seed,path):
+def _run_replication(study,condition,seed,path,*,on_deadline=None):
     plan,monitor=_replicate_plans(study,condition,seed)
     frozen=plan["frozen"]
     protocol,spec=op._replay(frozen)
@@ -155,6 +155,8 @@ def _run_replication(study,condition,seed,path):
             # Advance the same monitor at each actual deadline, including
             # warm-up. Its future windows cannot enter issuance.
             monitored=nf._monitor_report(plan,monitor,selected,scores,len(pins),cache)
+            if on_deadline is not None:
+                on_deadline(plan,pins,history,forecasts,scores,monitored)
     # Verify actual committed prefix after closing the writer.
     final=receipts.inspect_observation_store(path)
     if any(current[k]!=final[k] for k in ("sequence","protocol_hash","checkpoint_hash")):
