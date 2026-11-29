@@ -1,5 +1,6 @@
 """Native benchmark contracts: deterministic inputs, real engines, no timing SLA."""
 import json
+from pathlib import Path
 import unittest
 
 from sociolab import observation_benchmark as bench
@@ -27,6 +28,22 @@ class ObservationBenchmarkTests(unittest.TestCase):
                     state=store._next(state,req,cache=cache)
                 self.assertEqual(state["head"]["sequence"],len(requests)+len(tail))
                 self.assertEqual(state["head"]["timeline"]["preflight"]["complete_wave_count"],waves-1)
+
+    def test_archived_native_benchmark_preserves_exact_numeric_types_and_digest(self):
+        path=Path(__file__).resolve().parents[1]/"docs/experiments/2026-11-28-llm/native-run-6-observation-benchmark.json"
+        saved=json.loads(path.read_text(encoding="utf-8"))
+        report=saved["report"]
+        self.assertEqual(saved["head_sha"],"533593e674203d283c0e2b8953bd42d504e6ee07")
+        self.assertEqual(saved["run_id"],46230039435)
+        self.assertEqual(saved["core_tests"],473)
+        self.assertEqual(report["result_hash"],
+            "sha256:34a684b2add2c84d9a903d145b8584d3a5c17b997f4bc6904d9cc9f4f4313ab4")
+        self.assertEqual(_digest({k:v for k,v in report.items() if k!="result_hash"}),
+            report["result_hash"])
+        self.assertEqual([r["case"] for r in report["rows"]],list(bench.CASES))
+        medians=[call["median_ns"] for row in report["rows"]
+            for phase in row["timing"].values() for call in phase["calls"].values()]
+        self.assertTrue(any(type(v) is float and v.is_integer() for v in medians))
 
     def test_actual_baseline_stream_restart_and_full_replay(self):
         report=bench.benchmark(["baseline"])
