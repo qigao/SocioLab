@@ -98,23 +98,37 @@ workflow, automatic retraining or persistent forecast/alert ledger.
 
 ## Native acceptance
 
-Keep existing #55 tests and extend the same network-horizon test module by
-one real IPC control. Use nine independently generated four-actor waves:
-A remains fixed through w5, disjoint four-edge B starts at w6, and w8 loses
-one measurement. Five common planned origins, direct horizons 1 and 2,
-two reference origins and two rolling origins. Check warm-up/maturity
-independently, old-window immutability, score/coverage/structure separation,
-cold missed issuance without loss of observed counts, plan tampering,
-late-revision stability and withdrawal eviction.
+[Native CI #56](https://github.com/qigao/SocioLab/actions/runs/46291271239)
+failed on the new test's IPC startup; the two original network tests passed.
+The new nine-wave fixture exceeds the existing journal bridge MAX_WAVES=8
+contract. Startup stderr was not retained by that version of the test.
+Keep all production budgets and guards unchanged; expose child output on
+premature startup exit.
 
-Expected (not yet observed in this branch's CI): first rolling one-wave
-persistence Brier 1/3 vs reference zero, formation .25, dissolution .5;
-first rolling two-wave persistence Brier 2/3, formation .5, dissolution 1.
-Last rolling two-wave target coverage 23/24, unavailable complete Brier
-and formation rate, but explicit target/score-coverage drop. Count new
-window computations (0,0,0,0,1,1,1,2,1); unchanged refresh and late
-revision add none. Full local checkout unavailable due to GitHub DNS
-failure; exact-head native CI is the acceptance gate. No merge claimed.
+Keep existing #55 tests and extend the same network-horizon test module by
+one real IPC control. Use eight independently generated four-actor waves:
+A remains fixed through w5, disjoint four-edge B starts at w6, and w7 loses
+one measured dyad (0,2). Four common planned origins, direct horizons 1 and
+2, two reference origins and two rolling origins. A second consumer of the
+same committed IPC store registers only horizon 1, with five origins,
+allowing the next overlapping rolling window within the eight-wave budget.
+Check warm-up/maturity independently, old-window immutability, separate
+score/coverage/structure signals, missed issuance without loss of observed
+counts, plan tampering, late-revision stability and withdrawal eviction.
+
+Expected (pending exact-head CI): first rolling one-wave persistence Brier
+1/3 vs reference zero, formation .25, dissolution .5. The two-wave rolling
+window has 7 observed formations and 8 dissolutions, target coverage 23/24,
+complete dissolution rate 1 but unavailable complete formation rate and
+Brier. The single-horizon consumer's first comparison matches the dual
+horizon consumer, and its second window detects the last target's coverage
+loss without fabricating complete Brier. Count new window computations
+(0,0,0,0,1,1,1,1) for the dual-horizon consumer and
+(0,0,0,0,1,0,1,1) for the single-horizon consumer. Unchanged refresh and
+late revision add no window computations. No new production code, limits,
+dependencies, test methods or workflows in the fix. Full local checkout
+unavailable due to GitHub DNS failure; native CI remains the acceptance
+gate. No merge claimed.
 
 ## Next
 
