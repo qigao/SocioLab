@@ -280,6 +280,32 @@ def benchmark_service_case(case,*,tls_server=None,tls_clients=None):
             final_analysis_wait_ns=perf_counter_ns()-final_started
             if final["cursor"]!=latest or final["endpoint_hash"]!=current["receipt"]["timeline"]["result_hash"]:
                 raise RuntimeError("service benchmark final analysis differs from head")
+            # Sample health after the final result and subscriber drain,
+            # outside the original submission and analysis timing windows.
+            health,health_ns=_timed(call,"health",{})
+            if (health["schema"]!=service.HEALTH or health["status"]!="RUNNING" or
+                    health["transport"]!=("IPC" if tls_server is None else "MTLS") or
+                    health["feed"]["latest_sequence"]!=latest["sequence"] or
+                    health["feed"]["retained_events"]!=len(events)+1 or
+                    health["feed"]["subscribers"]!=0 or
+                    health["analysis"]["latest_sequence"]!=latest["sequence"] or
+                    not health["analysis"]["result_ready"] or
+                    health["analysis"]["running_sequence"] is not None or
+                    health["analysis"]["pending_sequence"] is not None or
+                    health["long_polls"]["in_use"]!=0):
+                raise RuntimeError("service benchmark health differs from drained committed head")
+            if tls_server is None:
+                if health["audit"] is not None:
+                    raise RuntimeError("private IPC benchmark reported a TLS audit")
+            else:
+                # All preceding client calls returned after durable outcomes;
+                # the health sample includes its own intent, not its outcome.
+                count=sum(meter.calls.values())
+                if health["audit"]!={"records":2*count,"intents":count,
+                        "intent_limit":audit.MAX_AUDIT_REQUESTS,
+                        "remaining_intent_budget":audit.MAX_AUDIT_REQUESTS-count,
+                        "incomplete_intents":1}:
+                    raise RuntimeError("service benchmark health audit budget differs from actual calls")
             shutdown_started=perf_counter_ns()
             if call("shutdown",{})!={"status":"STOPPING"}:
                 raise RuntimeError("service benchmark shutdown rejected")
@@ -323,7 +349,7 @@ def benchmark_service_case(case,*,tls_server=None,tls_clients=None):
                 "submit_start_to_event_received_ns":bench._summarize(delivery_ns),
                 "live_analysis_wait_ns":analysis_wait_ns,"final_analysis_wait_ns":final_analysis_wait_ns,
                 "retry_ns":retry_ns,"head_ns":head_ns,"change_page_ns":page_ns,
-                "shutdown_ns":shutdown_ns,"offline_page_ns":offline_ns,
+                "health_ns":health_ns,"shutdown_ns":shutdown_ns,"offline_page_ns":offline_ns,
                 "analysis_wait_timeouts":warm_timeouts+analysis_timeouts+final_timeouts,
                 "rpc_outcomes":meter.counts(),"tls_phases_by_method":meter.timing()},
             "audit":audit_summary,
