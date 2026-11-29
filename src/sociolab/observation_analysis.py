@@ -4,11 +4,14 @@ One local worker owns one running job and one replaceable pending job.
 Results are derived, not authoritative commits, and never expose private
 actor identities or individual measurements.
 """
-from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
+import ctypes
 from multiprocessing import get_context
 import os
-from threading import Condition, Thread
+import signal
+import sys
+from threading import Condition, Event, Thread, Timer
+from time import monotonic
 
 from . import observation_store as store
 from . import observation_timeline as timeline
@@ -17,6 +20,8 @@ from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
 SCHEMA="sociolab.observation-analysis-result.v1"
+ANALYSIS_JOB_TIMEOUT_SECONDS=30
+COMPUTE_CLOSE_TIMEOUT_SECONDS=5
 
 
 def _job(state):
@@ -48,21 +53,113 @@ def analyze_observation_store(path):
     return _analyze(job)
 
 
-def _initialize_compute():
-    # One cache belongs exclusively to the spawned compute process. No
-    # writer locks, sockets or parent-owned mutable state are inherited.
-    global _compute_cache
-    _compute_cache=timeline._TimelineCache()
+class ComputeProcessError(RuntimeError):
+    """The single compute process failed; no replacement is started."""
 
 
-def _compute(job):
-    return os.getpid(),_analyze(job,cache=_compute_cache)
+class AnalysisDeadlineExceeded(TimeoutError):
+    """A submitted compute job exhausted its hard execution budget."""
 
 
-def _execute(executor,job):
-    # Exactly one submitted future at a time. The scheduler owns coalescing,
-    # so the process executor never accumulates superseded queued jobs.
-    return executor.submit(_compute,job).result()
+def _bind_parent_death(owner_pid):
+    # Linux PR_SET_PDEATHSIG is tied to the creating parent thread.
+    # Checking getppid after prctl closes the startup race: no job is
+    # executed if the owner died before the kernel guard was installed.
+    libc=ctypes.CDLL(None,use_errno=True)
+    prctl=libc.prctl
+    prctl.argtypes=(ctypes.c_int,ctypes.c_ulong,ctypes.c_ulong,
+        ctypes.c_ulong,ctypes.c_ulong)
+    prctl.restype=ctypes.c_int
+    if prctl(1,signal.SIGKILL,0,0,0)!=0:
+        raise OSError(ctypes.get_errno(),"cannot bind compute process to owner lifetime")
+    if os.getppid()!=owner_pid:
+        os._exit(1)
+
+
+def _compute_main(channel,owner_pid):
+    try:
+        _bind_parent_death(owner_pid)
+        cache=timeline._TimelineCache()
+        while True:
+            try:
+                job=channel.recv()
+            except EOFError:
+                return
+            try:
+                result=_analyze(job,cache=cache)
+            except Exception as error:
+                channel.send(("error",f"{type(error).__name__}: {error}"))
+                return
+            channel.send(("ok",result))
+    finally:
+        channel.close()
+
+
+class _ComputeProcess:
+    """One spawned child and one private channel; no executor or auto-respawn."""
+    def __enter__(self):
+        if sys.platform!="linux":
+            raise ValueError("supervised live analysis requires Linux parent-death signaling")
+        context=get_context("spawn")
+        self.channel,child=context.Pipe(duplex=True)
+        self.process=context.Process(target=_compute_main,args=(child,os.getpid()),
+            name="observation-compute",daemon=True)
+        try:
+            self.process.start()
+        except BaseException:
+            self.channel.close()
+            raise
+        finally:
+            child.close()
+        return self
+
+    def require_alive(self):
+        code=self.process.exitcode
+        if code is not None:
+            raise ComputeProcessError(f"compute process exited with status {code}")
+
+    def execute(self,job):
+        self.require_alive()
+        expired=Event()
+        deadline=monotonic()+ANALYSIS_JOB_TIMEOUT_SECONDS
+        def terminate_overdue():
+            expired.set()
+            self.process.kill()
+        # The watchdog also covers pipe writes and partial result frames,
+        # not only waiting for an already complete result.
+        timer=Timer(ANALYSIS_JOB_TIMEOUT_SECONDS,terminate_overdue)
+        timer.start()
+        try:
+            self.channel.send(job)
+            status,value=self.channel.recv()
+        except (EOFError,OSError) as error:
+            if expired.is_set():
+                raise AnalysisDeadlineExceeded("structural analysis execution deadline exceeded") from error
+            raise ComputeProcessError("compute process channel closed") from error
+        finally:
+            timer.cancel()
+            timer.join()
+        if expired.is_set() or monotonic()>=deadline:
+            raise AnalysisDeadlineExceeded("structural analysis execution deadline exceeded")
+        if status!="ok":
+            raise ComputeProcessError(value)
+        return self.process.pid,value
+
+    def __exit__(self,kind,value,traceback):
+        self.channel.close()
+        try:
+            if kind is not None and self.process.is_alive():
+                self.process.kill()
+            self.process.join(COMPUTE_CLOSE_TIMEOUT_SECONDS)
+            if self.process.is_alive():
+                self.process.kill()
+                self.process.join()
+                if kind is None:
+                    raise ComputeProcessError("compute process did not close before deadline")
+            elif kind is None and self.process.exitcode!=0:
+                raise ComputeProcessError(f"compute process exited with status {self.process.exitcode}")
+        finally:
+            self.process.close()
 
 
 class AnalysisSuperseded(RuntimeError):
@@ -73,10 +170,10 @@ class ObservationAnalysisWorker:
     """Single-use owner-local scheduler with latest-commit semantics.
 
     The receipt writer offers each newly committed state before acknowledging
-    it. An executing NetworkX call is not forcibly interrupted; its obsolete
-    result is discarded. Pending work is replaced, never queued without bound.
-    A parent scheduler thread coordinates one spawned compute process.
-    The child runs the original algorithm and owns its reusable cache.
+    it. Superseded results are discarded; a job exceeding its execution
+    deadline terminates the child and fails the owner. Pending work is
+    replaced, never queued without bound. One supervised spawned process
+    runs the original algorithm and owns its reusable cache.
     """
     def __init__(self):
         self._condition=Condition()
@@ -90,6 +187,8 @@ class ObservationAnalysisWorker:
         self._closed=False
 
     def _start(self,state):
+        if sys.platform!="linux":
+            raise ValueError("supervised live analysis requires Linux parent-death signaling")
         with self._condition:
             if self._thread is not None or self._closing:
                 raise RuntimeError("analysis worker already used")
@@ -115,16 +214,17 @@ class ObservationAnalysisWorker:
 
     def _run(self):
         try:
-            with ProcessPoolExecutor(max_workers=1,mp_context=get_context("spawn"),
-                    initializer=_initialize_compute) as executor:
+            with _ComputeProcess() as compute:
                 while True:
                     with self._condition:
-                        self._condition.wait_for(lambda:self._pending is not None or self._closing)
+                        while self._pending is None and not self._closing:
+                            self._condition.wait(timeout=.2)
+                            compute.require_alive()
                         if self._pending is None:
                             break
                         job=self._pending
                         self._pending=None
-                    pid,result=_execute(executor,job)
+                    pid,result=compute.execute(job)
                     with self._condition:
                         self._compute_pid=pid
                         if job[0]==self._latest:
