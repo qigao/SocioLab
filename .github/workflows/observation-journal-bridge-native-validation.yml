@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - feat/observation-receipt-store
+      - feat/observation-journal-bridge
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -306,6 +307,29 @@ jobs:
           assert views[-1]["aggregate_comparison"]["observed_additions"]==2
           assert views[-1]["aggregate_comparison"]["observed_removals"]==2
           print("OBSERVATION_BRIDGE_NATIVE_JSON="+json.dumps(report,sort_keys=True,allow_nan=False))
+          PY
+      - name: Validate incremental stream against full replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p test_observation_stream.py -v 2>&1 | tee validation-results/observation-stream.log
+          python -m sociolab observation store-init "$RUNNER_TEMP/observation-stream" validation-results/fictional-frozen.json > validation-results/stream-initial.json
+          python -m sociolab observation stream "$RUNNER_TEMP/observation-stream" < "$RUNNER_TEMP/observation-requests.jsonl" > validation-results/stream-receipts.jsonl
+          python -m sociolab observation bridge "$RUNNER_TEMP/observation-stream" > validation-results/stream-oracle.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("validation-results")
+          rows=[json.loads(line) for line in (root/"stream-receipts.jsonl").read_text().splitlines()]
+          report=json.loads((root/"stream-oracle.json").read_text())
+          assert len(rows)==9
+          for row in rows:
+              receipt=row["receipt"]
+              assert row["bridge_checkpoint"]==report["checkpoints"][receipt["sequence"]]
+          assert rows[-1]["receipt"]["checkpoint_hash"]==report["head_checkpoint_hash"]
+          assert rows[-1]["work"]["timeline_cache_hits"]>0
+          assert rows[-1]["work"]["snapshot_provenance_rebindings"]>0
+          print("OBSERVATION_STREAM_NATIVE_JSON="+json.dumps(rows[-1],sort_keys=True,allow_nan=False))
           PY
       - name: Retain native validation logs
         if: always()
