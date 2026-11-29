@@ -1,0 +1,1524 @@
+{
+  "source": "Actual native R5 control JSON including matched regularized models, logged method count and benchmark hashes",
+  "run": 46272522185,
+  "job": 141376381673,
+  "head": "a64e29ebfceeffeb2645484d7b6efcfc9b26328f",
+  "conclusion": "success",
+  "logged_test_methods": 532,
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:6eda438a888a26cbc06a3dbbc3a164d17ec1e63f9f9c8f203e44dd1db740167e",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:41f25d21fd77883c5f7fb7ba1502d0c77a0996b49b91b324f37c9a7b8398d3f6",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:7701b89cd923e0f334723a532397ef011c9482d1f7cfd102540519a6d6756300"
+  },
+  "controls": [
+    {
+      "evaluation": {
+        "actor_forecast_count": 12,
+        "causal_effect_identified": false,
+        "clipped_pooled_mae_differences": {
+          "language_network_ols_minus_language_ols": -1.2829996994976804,
+          "language_network_ols_minus_own_lag_ols": -1.3850733664814252,
+          "language_network_r5_ols_minus_language_network_ols": 0.001892760363043866,
+          "language_network_r5_ols_minus_r5_ols": -1.2013687865449925,
+          "language_network_source_ols_minus_language_network_ols": -0.5675505480302049,
+          "language_network_source_ols_minus_source_ols": -1.965606166923069,
+          "language_network_source_r5_elastic_net_minus_language_network_source_r5_ols": 0.7509767947038469,
+          "language_network_source_r5_lasso_minus_language_network_source_r5_ols": 0.34478746770213853,
+          "language_network_source_r5_ols_minus_language_network_r5_ols": -0.5694433083932405,
+          "language_network_source_r5_ols_minus_language_network_source_ols": 8.141635513917814e-15,
+          "language_network_source_r5_ridge_minus_language_network_source_r5_ols": 0.7499758776697153,
+          "language_ols_minus_own_lag_ols": -0.10207366698374476,
+          "r5_ols_minus_own_lag_ols": -0.18181181957338888,
+          "source_ols_minus_own_lag_ols": 0.012982252411439132
+        },
+        "empirical_accuracy_established": false,
+        "external_issuance_attested": false,
+        "fold_count": 3,
+        "models": {
+          "language_network_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.5675505480302148,
+                "rmse": 0.6592838274577847
+              },
+              "raw": {
+                "mae": 0.5675505480302148,
+                "rmse": 0.6592838274577847
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_r5_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.5694433083932586,
+                "rmse": 0.6728885850724197
+              },
+              "raw": {
+                "mae": 0.5694433083932586,
+                "rmse": 0.6728885850724197
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 9.917992353318065e-15,
+                "rmse": 1.1057732150366859e-14
+              },
+              "raw": {
+                "mae": 9.917992353318065e-15,
+                "rmse": 1.1057732150366859e-14
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_elastic_net": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.750976794703865,
+                "rmse": 0.7818814403025277
+              },
+              "raw": {
+                "mae": 0.750976794703865,
+                "rmse": 0.7818814403025277
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_lasso": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.34478746770215657,
+                "rmse": 0.42798424803907226
+              },
+              "raw": {
+                "mae": 0.34478746770215657,
+                "rmse": 0.42798424803907226
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.805962786723588e-14,
+                "rmse": 2.1488289443074933e-14
+              },
+              "raw": {
+                "mae": 1.805962786723588e-14,
+                "rmse": 2.1488289443074933e-14
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_ridge": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.7499758776697334,
+                "rmse": 0.7760616827169827
+              },
+              "raw": {
+                "mae": 0.7499758776697334,
+                "rmse": 0.7760616827169827
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.8505502475278952,
+                "rmse": 2.150067691554624
+              },
+              "raw": {
+                "mae": 1.8505502475278952,
+                "rmse": 2.150067691554624
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "own_lag_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.95262391451164,
+                "rmse": 2.3257958334173505
+              },
+              "raw": {
+                "mae": 1.95262391451164,
+                "rmse": 2.3257958334173505
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "persistence": {
+            "metrics": {
+              "clipped": {
+                "mae": 3.75,
+                "rmse": 4.112987559751022
+              },
+              "raw": {
+                "mae": 3.75,
+                "rmse": 4.112987559751022
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "r5_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.770812094938251,
+                "rmse": 2.232108828376929
+              },
+              "raw": {
+                "mae": 1.770812094938251,
+                "rmse": 2.232108828376929
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "source_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.965606166923079,
+                "rmse": 2.310572102759462
+              },
+              "raw": {
+                "mae": 1.965606166923079,
+                "rmse": 2.310572102759462
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          }
+        },
+        "plan_hash": "sha256:fa434c752bbf6db0f4ca0bf5ebcd3c29eda066f051de513a7925e595014e1002",
+        "profile": "SYNTHETIC_RESEARCH_ONLY",
+        "qualification_status": "NOT_ESTABLISHED",
+        "result_hash": "sha256:3707633490e9b0957c78aeec9074ea638ba5514541559853b53cb21549ea05f2",
+        "schema": "sociolab.semantic-forecast-evaluation.v4",
+        "scores": [
+          {
+            "actor_count": 4,
+            "causal_effect_identified": false,
+            "fold_id": "w5",
+            "forecast_hash": "sha256:e947c5666bdec4c3dd8aaa12b235252f2e7670f222daf9babb7500fd919b7c4e",
+            "models": {
+              "language_network_ols": {
+                "clipped": {
+                  "mae": 0.709881129271908,
+                  "rmse": 0.7877573392691273
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.709881129271908,
+                  "rmse": 0.7877573392691273
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_r5_ols": {
+                "clipped": {
+                  "mae": 0.6648397530759875,
+                  "rmse": 0.765469690086863
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.6648397530759875,
+                  "rmse": 0.765469690086863
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_ols": {
+                "clipped": {
+                  "mae": 1.199040866595169e-14,
+                  "rmse": 1.2080532582046505e-14
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.199040866595169e-14,
+                  "rmse": 1.2080532582046505e-14
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_elastic_net": {
+                "clipped": {
+                  "mae": 0.722363706119614,
+                  "rmse": 0.7636254329108144
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.722363706119614,
+                  "rmse": 0.7636254329108144
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_lasso": {
+                "clipped": {
+                  "mae": 0.4664377272027407,
+                  "rmse": 0.5176050497888873
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.4664377272027407,
+                  "rmse": 0.5176050497888873
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ols": {
+                "clipped": {
+                  "mae": 5.329070518200751e-15,
+                  "rmse": 5.617333549722722e-15
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 5.329070518200751e-15,
+                  "rmse": 5.617333549722722e-15
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ridge": {
+                "clipped": {
+                  "mae": 0.8098886075915308,
+                  "rmse": 0.839138773761736
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8098886075915308,
+                  "rmse": 0.839138773761736
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_ols": {
+                "clipped": {
+                  "mae": 0.7596439169139475,
+                  "rmse": 1.0849244139448275
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.7596439169139475,
+                  "rmse": 1.0849244139448275
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "own_lag_ols": {
+                "clipped": {
+                  "mae": 1.0247875354107623,
+                  "rmse": 1.1251729165243993
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.0247875354107623,
+                  "rmse": 1.1251729165243993
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "persistence": {
+                "clipped": {
+                  "mae": 3.25,
+                  "rmse": 3.427827300200522
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 3.25,
+                  "rmse": 3.427827300200522
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "r5_ols": {
+                "clipped": {
+                  "mae": 0.8164697193500823,
+                  "rmse": 0.9040490902312891
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8164697193500823,
+                  "rmse": 0.9040490902312891
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "source_ols": {
+                "clipped": {
+                  "mae": 1.0726152197213334,
+                  "rmse": 1.181905808159913
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.0726152197213334,
+                  "rmse": 1.181905808159913
+                },
+                "reason": null,
+                "status": "OK"
+              }
+            },
+            "plan_hash": "sha256:fa434c752bbf6db0f4ca0bf5ebcd3c29eda066f051de513a7925e595014e1002",
+            "profile": "SYNTHETIC_RESEARCH_ONLY",
+            "qualification_status": "NOT_ESTABLISHED",
+            "schema": "sociolab.semantic-forecast-score.v4",
+            "score_hash": "sha256:09a55a429f788c4c046c4f3b9c94d4d06882da13203f9cf05ccb7faef998b3a0",
+            "target_cutoff": 24,
+            "target_evidence_hash": "sha256:8a4e5771c49dbc4ba670396302d7b1a7702377344c5983114dbe104f41ac2cd8",
+            "target_prefix_hash": "sha256:232d91cd93c77604c22aaddf167f425a49b5303320da3737cd3dff93b3f4a408"
+          },
+          {
+            "actor_count": 4,
+            "causal_effect_identified": false,
+            "fold_id": "w6",
+            "forecast_hash": "sha256:d39292ae2ad9fddbe38bfafe76b3ad0e5235204eafde637424618ab2cd7f0edb",
+            "models": {
+              "language_network_ols": {
+                "clipped": {
+                  "mae": 0.46124889282550807,
+                  "rmse": 0.5146850223947977
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.46124889282550807,
+                  "rmse": 0.5146850223947977
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_r5_ols": {
+                "clipped": {
+                  "mae": 0.509231718951682,
+                  "rmse": 0.5931744988255172
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.509231718951682,
+                  "rmse": 0.5931744988255172
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_ols": {
+                "clipped": {
+                  "mae": 1.4210854715202004e-14,
+                  "rmse": 1.443119118362539e-14
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.4210854715202004e-14,
+                  "rmse": 1.443119118362539e-14
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_elastic_net": {
+                "clipped": {
+                  "mae": 0.7540319671744165,
+                  "rmse": 0.7921917491794308
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.7540319671744165,
+                  "rmse": 0.7921917491794308
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_lasso": {
+                "clipped": {
+                  "mae": 0.43551257776552976,
+                  "rmse": 0.49907206683484046
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.43551257776552976,
+                  "rmse": 0.49907206683484046
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ols": {
+                "clipped": {
+                  "mae": 3.2862601528904634e-14,
+                  "rmse": 3.299436390059666e-14
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 3.2862601528904634e-14,
+                  "rmse": 3.299436390059666e-14
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ridge": {
+                "clipped": {
+                  "mae": 0.6696855393172845,
+                  "rmse": 0.6967640631208117
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.6696855393172845,
+                  "rmse": 0.6967640631208117
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_ols": {
+                "clipped": {
+                  "mae": 1.9620141342756297,
+                  "rmse": 2.028065139111042
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.9620141342756297,
+                  "rmse": 2.028065139111042
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "own_lag_ols": {
+                "clipped": {
+                  "mae": 2.0625,
+                  "rmse": 2.3460405473904324
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.0625,
+                  "rmse": 2.3460405473904324
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "persistence": {
+                "clipped": {
+                  "mae": 5.5,
+                  "rmse": 5.612486080160912
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 5.5,
+                  "rmse": 5.612486080160912
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "r5_ols": {
+                "clipped": {
+                  "mae": 1.8045490240071889,
+                  "rmse": 2.3357197964088408
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.8045490240071889,
+                  "rmse": 2.3357197964088408
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "source_ols": {
+                "clipped": {
+                  "mae": 2.1006400514379315,
+                  "rmse": 2.3590247839989043
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.1006400514379315,
+                  "rmse": 2.3590247839989043
+                },
+                "reason": null,
+                "status": "OK"
+              }
+            },
+            "plan_hash": "sha256:fa434c752bbf6db0f4ca0bf5ebcd3c29eda066f051de513a7925e595014e1002",
+            "profile": "SYNTHETIC_RESEARCH_ONLY",
+            "qualification_status": "NOT_ESTABLISHED",
+            "schema": "sociolab.semantic-forecast-score.v4",
+            "score_hash": "sha256:9b0d1cf861bed99f0140bed88a461e93894d779eddf66529f8c231faebf2719a",
+            "target_cutoff": 28,
+            "target_evidence_hash": "sha256:03496c0aba0bd8a90e92ae3137db89d3f4cc8d1461fe7b58bd34cd93b47ac502",
+            "target_prefix_hash": "sha256:3df2e8c2477f5b9db0f5c70e5a43e9fef8bcf0e2c8a8cdc549e317c32b80dce2"
+          },
+          {
+            "actor_count": 4,
+            "causal_effect_identified": false,
+            "fold_id": "w7",
+            "forecast_hash": "sha256:5e51e1885738ae397eae40576e98a6528dae3e11e648064cb73b24527173c5b6",
+            "models": {
+              "language_network_ols": {
+                "clipped": {
+                  "mae": 0.5315216219932282,
+                  "rmse": 0.646918230993879
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.5315216219932282,
+                  "rmse": 0.646918230993879
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_r5_ols": {
+                "clipped": {
+                  "mae": 0.5342584531521064,
+                  "rmse": 0.6484884819822997
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.5342584531521064,
+                  "rmse": 0.6484884819822997
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_ols": {
+                "clipped": {
+                  "mae": 3.552713678800501e-15,
+                  "rmse": 3.552713678800501e-15
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 3.552713678800501e-15,
+                  "rmse": 3.552713678800501e-15
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_elastic_net": {
+                "clipped": {
+                  "mae": 0.7765347108175646,
+                  "rmse": 0.7895088288375697
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.7765347108175646,
+                  "rmse": 0.7895088288375697
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_lasso": {
+                "clipped": {
+                  "mae": 0.13241209813819932,
+                  "rmse": 0.18034310146760382
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.13241209813819932,
+                  "rmse": 0.18034310146760382
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ols": {
+                "clipped": {
+                  "mae": 1.5987211554602254e-14,
+                  "rmse": 1.6280579355608324e-14
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.5987211554602254e-14,
+                  "rmse": 1.6280579355608324e-14
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ridge": {
+                "clipped": {
+                  "mae": 0.7703534861003849,
+                  "rmse": 0.7856087861382226
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.7703534861003849,
+                  "rmse": 0.7856087861382226
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_ols": {
+                "clipped": {
+                  "mae": 2.829992691394109,
+                  "rmse": 2.9288673651003854
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.829992691394109,
+                  "rmse": 2.9288673651003854
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "own_lag_ols": {
+                "clipped": {
+                  "mae": 2.7705842081241583,
+                  "rmse": 3.0753956548945856
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.7705842081241583,
+                  "rmse": 3.0753956548945856
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "persistence": {
+                "clipped": {
+                  "mae": 2.5,
+                  "rmse": 2.7386127875258306
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.5,
+                  "rmse": 2.7386127875258306
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "r5_ols": {
+                "clipped": {
+                  "mae": 2.691417541457482,
+                  "rmse": 2.945171937301879
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.691417541457482,
+                  "rmse": 2.945171937301879
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "source_ols": {
+                "clipped": {
+                  "mae": 2.7235632296099723,
+                  "rmse": 3.009041550937379
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.7235632296099723,
+                  "rmse": 3.009041550937379
+                },
+                "reason": null,
+                "status": "OK"
+              }
+            },
+            "plan_hash": "sha256:fa434c752bbf6db0f4ca0bf5ebcd3c29eda066f051de513a7925e595014e1002",
+            "profile": "SYNTHETIC_RESEARCH_ONLY",
+            "qualification_status": "NOT_ESTABLISHED",
+            "schema": "sociolab.semantic-forecast-score.v4",
+            "score_hash": "sha256:893f89c7a8abc01249bf48906a37ba8534f458efe2beb2edf701490b16ec42f8",
+            "target_cutoff": 32,
+            "target_evidence_hash": "sha256:0d7e5df4e1949188264e6d0a5787e6531df0acc172b86b5b2a039ff659cffdaf",
+            "target_prefix_hash": "sha256:f0675086ab108f2c62afb4128e714c88e0c2a495d336736c3cce06029f075117"
+          }
+        ]
+      },
+      "known_coefficients": [
+        1,
+        1,
+        2,
+        1,
+        1,
+        0
+      ],
+      "source_effect": 0
+    },
+    {
+      "evaluation": {
+        "actor_forecast_count": 12,
+        "causal_effect_identified": false,
+        "clipped_pooled_mae_differences": {
+          "language_network_ols_minus_language_ols": -0.7452242459645884,
+          "language_network_ols_minus_own_lag_ols": -0.654803597520315,
+          "language_network_r5_ols_minus_language_network_ols": -0.4333562090488199,
+          "language_network_r5_ols_minus_r5_ols": -1.2193251199998272,
+          "language_network_source_ols_minus_language_network_ols": 0.014942935291516912,
+          "language_network_source_ols_minus_source_ols": -0.6108577482181068,
+          "language_network_source_r5_elastic_net_minus_language_network_source_r5_ols": 0.8863546351638412,
+          "language_network_source_r5_lasso_minus_language_network_source_r5_ols": 0.36746486051452987,
+          "language_network_source_r5_ols_minus_language_network_r5_ols": -0.5523674594050781,
+          "language_network_source_r5_ols_minus_language_network_source_ols": -1.0006666037454148,
+          "language_network_source_r5_ridge_minus_language_network_source_r5_ols": 0.9184578512676088,
+          "language_ols_minus_own_lag_ols": 0.09042064844427333,
+          "r5_ols_minus_own_lag_ols": 0.13116531343069227,
+          "source_ols_minus_own_lag_ols": -0.029002914010691327
+        },
+        "empirical_accuracy_established": false,
+        "external_issuance_attested": false,
+        "fold_count": 3,
+        "models": {
+          "language_network_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.9857236684539528,
+                "rmse": 1.1690877262700168
+              },
+              "raw": {
+                "mae": 0.9857236684539528,
+                "rmse": 1.1690877262700168
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_r5_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.5523674594051329,
+                "rmse": 0.6395529786468178
+              },
+              "raw": {
+                "mae": 0.5523674594051329,
+                "rmse": 0.6395529786468178
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.0006666037454697,
+                "rmse": 1.114920456095319
+              },
+              "raw": {
+                "mae": 1.0006666037454697,
+                "rmse": 1.114920456095319
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_elastic_net": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.8863546351638959,
+                "rmse": 0.935029902306633
+              },
+              "raw": {
+                "mae": 0.8863546351638959,
+                "rmse": 0.935029902306633
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_lasso": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.36746486051458466,
+                "rmse": 0.4798408513512954
+              },
+              "raw": {
+                "mae": 0.36746486051458466,
+                "rmse": 0.4798408513512954
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 5.477100254817439e-14,
+                "rmse": 8.33374550221315e-14
+              },
+              "raw": {
+                "mae": 5.477100254817439e-14,
+                "rmse": 8.33374550221315e-14
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_network_source_r5_ridge": {
+            "metrics": {
+              "clipped": {
+                "mae": 0.9184578512676635,
+                "rmse": 0.9447171177295517
+              },
+              "raw": {
+                "mae": 0.9184578512676635,
+                "rmse": 0.9447171177295517
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "language_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.7309479144185411,
+                "rmse": 2.1302053927346267
+              },
+              "raw": {
+                "mae": 1.7309479144185411,
+                "rmse": 2.1302053927346267
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "own_lag_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.6405272659742678,
+                "rmse": 2.1611985987204223
+              },
+              "raw": {
+                "mae": 1.6405272659742678,
+                "rmse": 2.1611985987204223
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "persistence": {
+            "metrics": {
+              "clipped": {
+                "mae": 4.583333333333333,
+                "rmse": 4.890466917040404
+              },
+              "raw": {
+                "mae": 4.583333333333333,
+                "rmse": 4.890466917040404
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "r5_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.77169257940496,
+                "rmse": 2.2078824680583056
+              },
+              "raw": {
+                "mae": 1.77169257940496,
+                "rmse": 2.2078824680583056
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          },
+          "source_ols": {
+            "metrics": {
+              "clipped": {
+                "mae": 1.6115243519635765,
+                "rmse": 2.144613908163223
+              },
+              "raw": {
+                "mae": 1.6115243519635765,
+                "rmse": 2.144613908163223
+              }
+            },
+            "n_evaluated": 12,
+            "n_planned": 12,
+            "status": "OK",
+            "unavailable_folds": []
+          }
+        },
+        "plan_hash": "sha256:ac160724a1c835ad6b8652edea2bb4a0e7a95c8d9b1e666e155ddf38fed90b7c",
+        "profile": "SYNTHETIC_RESEARCH_ONLY",
+        "qualification_status": "NOT_ESTABLISHED",
+        "result_hash": "sha256:4baad7bdb71f007c4f7478e271bca3935a32f736d38827f6188a84b961af5931",
+        "schema": "sociolab.semantic-forecast-evaluation.v4",
+        "scores": [
+          {
+            "actor_count": 4,
+            "causal_effect_identified": false,
+            "fold_id": "w5",
+            "forecast_hash": "sha256:9db6f69a5ef9c9d3756dd589c1d82248137eacd64c4c172eb48930a046575148",
+            "models": {
+              "language_network_ols": {
+                "clipped": {
+                  "mae": 0.9948255217242554,
+                  "rmse": 1.1206707796213553
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.9948255217242554,
+                  "rmse": 1.1206707796213553
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_r5_ols": {
+                "clipped": {
+                  "mae": 0.5984187610400102,
+                  "rmse": 0.6546806315221884
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.5984187610400102,
+                  "rmse": 0.6546806315221884
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_ols": {
+                "clipped": {
+                  "mae": 0.8927844588344103,
+                  "rmse": 1.0051779324013783
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8927844588344103,
+                  "rmse": 1.0051779324013783
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_elastic_net": {
+                "clipped": {
+                  "mae": 0.8168408333077242,
+                  "rmse": 0.8284344421648435
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8168408333077242,
+                  "rmse": 0.8284344421648435
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_lasso": {
+                "clipped": {
+                  "mae": 0.45566498517147647,
+                  "rmse": 0.4955133450108247
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.45566498517147647,
+                  "rmse": 0.4955133450108247
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ols": {
+                "clipped": {
+                  "mae": 5.329070518200751e-15,
+                  "rmse": 5.617333549722722e-15
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 5.329070518200751e-15,
+                  "rmse": 5.617333549722722e-15
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ridge": {
+                "clipped": {
+                  "mae": 0.9656433426507709,
+                  "rmse": 0.9778458460949959
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.9656433426507709,
+                  "rmse": 0.9778458460949959
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_ols": {
+                "clipped": {
+                  "mae": 1.185165609584221,
+                  "rmse": 1.5861998405094855
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.185165609584221,
+                  "rmse": 1.5861998405094855
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "own_lag_ols": {
+                "clipped": {
+                  "mae": 0.7500000000000009,
+                  "rmse": 0.9454590633327584
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.7500000000000009,
+                  "rmse": 0.9454590633327584
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "persistence": {
+                "clipped": {
+                  "mae": 4.25,
+                  "rmse": 4.330127018922194
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 4.25,
+                  "rmse": 4.330127018922194
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "r5_ols": {
+                "clipped": {
+                  "mae": 0.8945783132530032,
+                  "rmse": 0.9796185367918718
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8945783132530032,
+                  "rmse": 0.9796185367918718
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "source_ols": {
+                "clipped": {
+                  "mae": 0.7847169811320764,
+                  "rmse": 0.9756147480965258
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.7847169811320764,
+                  "rmse": 0.9756147480965258
+                },
+                "reason": null,
+                "status": "OK"
+              }
+            },
+            "plan_hash": "sha256:ac160724a1c835ad6b8652edea2bb4a0e7a95c8d9b1e666e155ddf38fed90b7c",
+            "profile": "SYNTHETIC_RESEARCH_ONLY",
+            "qualification_status": "NOT_ESTABLISHED",
+            "schema": "sociolab.semantic-forecast-score.v4",
+            "score_hash": "sha256:cfb12d23391c6204336e928948bee1304853158ba92acb480c82810bcd67a117",
+            "target_cutoff": 24,
+            "target_evidence_hash": "sha256:ea6c9e38a3f5e4918f8571e82ce93e9b4835b5feb7f958f5e7d3bb1067dd6da4",
+            "target_prefix_hash": "sha256:e7c29836d8f1ac68194aab63de0ee37db337bec97be373caeccdaf9caa80f40c"
+          },
+          {
+            "actor_count": 4,
+            "causal_effect_identified": false,
+            "fold_id": "w6",
+            "forecast_hash": "sha256:f8bd225f59c44e755022fca96085076addfbbf8dd39507ffa99cc08ab9b72f5a",
+            "models": {
+              "language_network_ols": {
+                "clipped": {
+                  "mae": 1.3391377072099022,
+                  "rmse": 1.5341126089723456
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.3391377072099022,
+                  "rmse": 1.5341126089723456
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_r5_ols": {
+                "clipped": {
+                  "mae": 0.5170154381750987,
+                  "rmse": 0.613485450505395
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.5170154381750987,
+                  "rmse": 0.613485450505395
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_ols": {
+                "clipped": {
+                  "mae": 1.0743410393202852,
+                  "rmse": 1.269582253989503
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.0743410393202852,
+                  "rmse": 1.269582253989503
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_elastic_net": {
+                "clipped": {
+                  "mae": 0.8554561218631518,
+                  "rmse": 0.9469456134362546
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8554561218631518,
+                  "rmse": 0.9469456134362546
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_lasso": {
+                "clipped": {
+                  "mae": 0.4845469117072456,
+                  "rmse": 0.6461830575109003
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.4845469117072456,
+                  "rmse": 0.6461830575109003
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ols": {
+                "clipped": {
+                  "mae": 1.4299672557172016e-13,
+                  "rmse": 1.4331358110219096e-13
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.4299672557172016e-13,
+                  "rmse": 1.4331358110219096e-13
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ridge": {
+                "clipped": {
+                  "mae": 0.8097110848643467,
+                  "rmse": 0.8412341449678314
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.8097110848643467,
+                  "rmse": 0.8412341449678314
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_ols": {
+                "clipped": {
+                  "mae": 1.5953947368421133,
+                  "rmse": 2.212945250713134
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.5953947368421133,
+                  "rmse": 2.212945250713134
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "own_lag_ols": {
+                "clipped": {
+                  "mae": 1.8202565632458203,
+                  "rmse": 2.486826679222072
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.8202565632458203,
+                  "rmse": 2.486826679222072
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "persistence": {
+                "clipped": {
+                  "mae": 6,
+                  "rmse": 6.284902544988268
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 6,
+                  "rmse": 6.284902544988268
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "r5_ols": {
+                "clipped": {
+                  "mae": 1.8042291950886735,
+                  "rmse": 2.338306584257362
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.8042291950886735,
+                  "rmse": 2.338306584257362
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "source_ols": {
+                "clipped": {
+                  "mae": 1.790267438096774,
+                  "rmse": 2.47838335969954
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.790267438096774,
+                  "rmse": 2.47838335969954
+                },
+                "reason": null,
+                "status": "OK"
+              }
+            },
+            "plan_hash": "sha256:ac160724a1c835ad6b8652edea2bb4a0e7a95c8d9b1e666e155ddf38fed90b7c",
+            "profile": "SYNTHETIC_RESEARCH_ONLY",
+            "qualification_status": "NOT_ESTABLISHED",
+            "schema": "sociolab.semantic-forecast-score.v4",
+            "score_hash": "sha256:5a01c0b6b9f2e199d44564aab5c1f74672a9318d14e519e451a7d4fe82359320",
+            "target_cutoff": 28,
+            "target_evidence_hash": "sha256:8398b8bbffd5e233c2c9eb82fe538d0a9a945d1d830d15e6d3414746a6d56a93",
+            "target_prefix_hash": "sha256:8f9ce3b5b5a84f58b5a0511794cda9f111184109f5b8bd5e99c64e933cc9e09f"
+          },
+          {
+            "actor_count": 4,
+            "causal_effect_identified": false,
+            "fold_id": "w7",
+            "forecast_hash": "sha256:e771e7678f32970bca642e92e8000c955ec2b6fe6c7a6e0225a6d9031399c460",
+            "models": {
+              "language_network_ols": {
+                "clipped": {
+                  "mae": 0.6232077764277006,
+                  "rmse": 0.700638167559062
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.6232077764277006,
+                  "rmse": 0.700638167559062
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_r5_ols": {
+                "clipped": {
+                  "mae": 0.5416681790002897,
+                  "rmse": 0.6497021703949836
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.5416681790002897,
+                  "rmse": 0.6497021703949836
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_ols": {
+                "clipped": {
+                  "mae": 1.0348743130817137,
+                  "rmse": 1.0521031768926492
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.0348743130817137,
+                  "rmse": 1.0521031768926492
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_elastic_net": {
+                "clipped": {
+                  "mae": 0.9867669503208116,
+                  "rmse": 1.0197220870666255
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.9867669503208116,
+                  "rmse": 1.0197220870666255
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_lasso": {
+                "clipped": {
+                  "mae": 0.16218268466503183,
+                  "rmse": 0.1663000570614928
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.16218268466503183,
+                  "rmse": 0.1663000570614928
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ols": {
+                "clipped": {
+                  "mae": 1.5987211554602254e-14,
+                  "rmse": 1.6280579355608324e-14
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 1.5987211554602254e-14,
+                  "rmse": 1.6280579355608324e-14
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_network_source_r5_ridge": {
+                "clipped": {
+                  "mae": 0.980019126287873,
+                  "rmse": 1.0067839451484606
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 0.980019126287873,
+                  "rmse": 1.0067839451484606
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "language_ols": {
+                "clipped": {
+                  "mae": 2.412283396829289,
+                  "rmse": 2.49001374072934
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.412283396829289,
+                  "rmse": 2.49001374072934
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "own_lag_ols": {
+                "clipped": {
+                  "mae": 2.351325234676982,
+                  "rmse": 2.63327521850729
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.351325234676982,
+                  "rmse": 2.63327521850729
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "persistence": {
+                "clipped": {
+                  "mae": 3.5,
+                  "rmse": 3.6742346141747673
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 3.5,
+                  "rmse": 3.6742346141747673
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "r5_ols": {
+                "clipped": {
+                  "mae": 2.6162702298732032,
+                  "rmse": 2.8630237195437496
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.6162702298732032,
+                  "rmse": 2.8630237195437496
+                },
+                "reason": null,
+                "status": "OK"
+              },
+              "source_ols": {
+                "clipped": {
+                  "mae": 2.2595886366618787,
+                  "rmse": 2.5891887206077446
+                },
+                "n_evaluated": 4,
+                "raw": {
+                  "mae": 2.2595886366618787,
+                  "rmse": 2.5891887206077446
+                },
+                "reason": null,
+                "status": "OK"
+              }
+            },
+            "plan_hash": "sha256:ac160724a1c835ad6b8652edea2bb4a0e7a95c8d9b1e666e155ddf38fed90b7c",
+            "profile": "SYNTHETIC_RESEARCH_ONLY",
+            "qualification_status": "NOT_ESTABLISHED",
+            "schema": "sociolab.semantic-forecast-score.v4",
+            "score_hash": "sha256:bc151a69af6228e9edacd5be4e289ee117945569143de537a94ab0bbc204abd0",
+            "target_cutoff": 32,
+            "target_evidence_hash": "sha256:cfcea1fceb3bcd5136ff04930e88116de327ef0aba37948d118231a54b9d10f7",
+            "target_prefix_hash": "sha256:960917dfa7fb42b55d47707085995455d04e629c8838e51ff090f01e2f1bbe9d"
+          }
+        ]
+      },
+      "known_coefficients": [
+        1,
+        1,
+        2,
+        1,
+        1,
+        2
+      ],
+      "source_effect": 2
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 15314781663,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:1fd43d2b12aa5337ea1e162a4c71af1e298ed2300556da116e2a62466e6b4d5f"
+    }
+  ]
+}
