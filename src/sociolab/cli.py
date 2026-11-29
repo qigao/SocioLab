@@ -398,6 +398,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         source_action = forecast_actions.add_parser(action, help=help_text)
         source_action.add_argument("archive", help="local s50_data.zip; no automatic download")
+    observation = commands.add_parser("observation", help="freeze a private longitudinal protocol or preflight separate measurement packets")
+    observation_actions = observation.add_subparsers(dest="action", required=True)
+    observation_freeze = observation_actions.add_parser("freeze", help="bind a declared protocol; output is private")
+    observation_freeze.add_argument("protocol")
+    observation_preflight = observation_actions.add_parser("preflight", help="check planned wave coverage; output contains no individual measurements")
+    observation_preflight.add_argument("frozen")
+    observation_preflight.add_argument("packets", help="JSON array of separate wave/stream packets")
+    observation_preflight.add_argument("--as-of", required=True, help="explicit UTC analysis instant")
+
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
     for action, help_text in (("inspect", "describe endpoint changes and observation coverage"),
@@ -507,6 +516,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command == "forecast":
         try:
             report = _forecast_report(args)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    elif args.command == "observation":
+        from .observation_protocol import read_study_json, freeze_observation_protocol, preflight_observations
+
+        try:
+            if args.action == "freeze":
+                report = freeze_observation_protocol(read_study_json(args.protocol))
+            else:
+                report = preflight_observations(read_study_json(args.frozen),
+                    read_study_json(args.packets), as_of=args.as_of)
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "partial":
