@@ -14,7 +14,6 @@ from unittest.mock import patch
 from sociolab import observation_analysis as analysis
 from sociolab import observation_store as store
 from sociolab import observation_stream as stream
-from sociolab import observation_timeline as timeline
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
 from test_observation_protocol import fixture, ACTORS
