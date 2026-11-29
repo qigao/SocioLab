@@ -101,7 +101,7 @@ class _RPCMeasurements:
 
 
 def _audit_summary(path,meter,initial,rows,retry):
-    records,intents,outcomes=audit.read_operation_audit(path)
+    records,intents,outcomes,summary=audit.read_operation_audit(path)
     if (records[0]["head"]!={k:initial[k] for k in ("sequence","checkpoint_hash","protocol_hash")} or
             records[-1]["kind"]!="STOP" or records[-1]["status"]!="CLOSED" or records[-1]["incomplete_intents"] or
             path.stat().st_mode&0o777!=0o600):
@@ -126,7 +126,7 @@ def _audit_summary(path,meter,initial,rows,retry):
     if submissions!=expected:
         raise RuntimeError("audit submit outcomes differ from actual committed receipts and retry")
     return {"records":len(records),"intents":len(intents),"outcomes":len(outcomes),
-        "bytes":path.stat().st_size,"final_record_hash":records[-1]["record_hash"],
+        "bytes":summary["bytes"],"final_record_hash":summary["final_record_hash"],
         "chain_verified":True,"all_client_outcomes_matched":True,"submit_receipts_matched":True}
 
 
