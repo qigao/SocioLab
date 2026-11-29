@@ -5,6 +5,7 @@ an event count, an independently collected empirical source or a simulation.
 Reuse the canonical bitset endpoint transition arithmetic; no graph completion.
 """
 from copy import deepcopy
+from itertools import product
 from math import fsum
 
 from . import observation_protocol as op
@@ -16,12 +17,28 @@ from .partial_changes import _period_report,_EndpointWave
 from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
-PLAN="sociolab.network-horizon-forecast-plan.v1"
-FORECAST="sociolab.network-horizon-forecast.v1"
-SCORE="sociolab.network-horizon-forecast-score.v1"
-EVALUATION="sociolab.network-horizon-forecast-evaluation.v1"
+PLAN="sociolab.network-horizon-forecast-plan.v2"
+FORECAST="sociolab.network-horizon-forecast.v2"
+SCORE="sociolab.network-horizon-forecast-score.v2"
+EVALUATION="sociolab.network-horizon-forecast-evaluation.v2"
 STATES=("absent","present")
-MODELS=("persistence","direct_transition_frequency")
+ALL_STATES=(*STATES,"unknown")
+MODEL_FEATURES={
+    "persistence":("current",),
+    "direct_transition_frequency":("current",),
+    "direct_history_frequency":("current","previous"),
+    "direct_reciprocal_frequency":("current","previous","reverse"),
+    "direct_shared_neighbor_frequency":("current","previous","reverse","shared_out_neighbor"),
+}
+MODELS=tuple(MODEL_FEATURES)
+COMPARISONS=tuple(zip(MODELS[1:],MODELS[:-1]))
+
+
+def _strata(features):
+    return tuple("|".join(values) for values in product(STATES,*[ALL_STATES for _ in features[1:]]))
+
+
+STRATA={name:_strata(features) for name,features in MODEL_FEATURES.items()}
 
 
 def freeze_network_forecast_plan(frozen,*,initial_history_waves,horizons):
@@ -45,9 +62,12 @@ def freeze_network_forecast_plan(frozen,*,initial_history_waves,horizons):
                 for h in horizons]})
     result={"schema":PLAN,"profile":"SYNTHETIC_RESEARCH_ONLY","frozen":deepcopy(frozen),
         "initial_history_waves":initial_history_waves,"horizons":horizons[:],"folds":folds,
-        "models":list(MODELS),"target":"DIRECTED_RELATION_ENDPOINT_PRESENT",
+        "models":list(MODELS),"model_features":{name:list(features) for name,features in MODEL_FEATURES.items()},
+        "target":"DIRECTED_RELATION_ENDPOINT_PRESENT",
         "receipt_policy":"EXACT_REGISTERED_WAVE_DEADLINE_CHECKPOINT",
         "training_policy":"PAST_KNOWN_ENDPOINT_PAIRS_DIRECT_PER_HORIZON",
+        "missing_feature_policy":"NO_PROBABILITY_WITH_UNKNOWN_REQUIRED_FEATURE_OR_UNSUPPORTED_STRATUM",
+        "shared_neighbor_definition":"AT_LEAST_ONE_COMMON_OBSERVED_OUT_NEIGHBOR_EXCLUDING_FOCAL_ACTORS",
         "primary_metric":"BRIER_ON_COMPLETE_ORIGIN_KNOWN_RISK_SET",
         "qualification_status":"NOT_ESTABLISHED"}
     result["plan_hash"]=_digest(result)
@@ -114,37 +134,111 @@ def _counts(before,after,universe):
     return _period_report(before,after,universe)["transition_counts"]
 
 
-def _risk(wave):
-    known=sum(k.bit_count() for k,_ in wave.masks)
-    present=sum(p.bit_count() for _,p in wave.masks)
-    return {"absent":known-present,"present":present}
+def _state_masks(known,positive,universe):
+    return (known^positive,positive,universe&~known)
+
+
+def _feature_partitions(wave,previous):
+    """Compact disjoint origin-risk masks, never export dyad identifiers.
+
+    A common outgoing neighbor is present with an observed positive witness;
+    absent only if no witness is possible under the two known/unknown rows.
+    """
+    n=len(wave.masks)
+    full=(1<<n)-1
+    possible=[full^(1<<i)^ (known^positive)
+        for i,(known,positive) in enumerate(wave.masks)]
+    prior=((0,0),)*n if previous is None else previous.masks
+    partitions={name:[] for name in MODELS}
+    for i,(known,positive) in enumerate(wave.masks):
+        universe=full^(1<<i)
+        reverse_known=reverse_positive=shared_known=shared_positive=0
+        focal=known
+        while focal:
+            bit=focal & -focal
+            j=bit.bit_length()-1
+            rk,rp=wave.masks[j]
+            if rk&(1<<i):
+                reverse_known|=bit
+                if rp&(1<<i):
+                    reverse_positive|=bit
+            if positive&rp:
+                shared_known|=bit
+                shared_positive|=bit
+            elif not possible[i]&possible[j]:
+                shared_known|=bit
+            focal^=bit
+        groups={state:mask for state,mask in zip(STATES,(known^positive,positive)) if mask}
+        partitions["persistence"].append(groups)
+        partitions["direct_transition_frequency"].append(groups)
+        for name,(fk,fp) in zip(MODELS[2:],(prior[i],(reverse_known,reverse_positive),
+                (shared_known,shared_positive))):
+            feature_masks=_state_masks(fk,fp,universe)
+            groups={key+"|"+state:mask&candidate
+                for key,mask in groups.items()
+                for state,candidate in zip(ALL_STATES,feature_masks) if mask&candidate}
+            partitions[name].append(groups)
+    return partitions
+
+
+def _stratified_counts(partition,target,keys):
+    counts={key:{state:0 for state in ALL_STATES} for key in keys}
+    for groups,(known,positive) in zip(partition,target.masks):
+        for key,mask in groups.items():
+            row=counts[key]
+            row["absent"]+=(mask&(known^positive)).bit_count()
+            row["present"]+=(mask&positive).bit_count()
+            row["unknown"]+=(mask&~known).bit_count()
+    return counts
+
+
+def _partition_risk(partition,keys):
+    risk=dict.fromkeys(keys,0)
+    for groups in partition:
+        for key,mask in groups.items():
+            risk[key]+=mask.bit_count()
+    return risk
 
 
 def _fit_horizons(fold,selected):
-    """Two state strata, fitted separately at each direct horizon."""
+    """Direct frequency estimates on frozen nested feature strata."""
     n=fold["history_wave_count"]
     origin=selected[n-1][0]
     universe=len(origin.masks)*(len(origin.masks)-1)
-    risk=_risk(origin)
+    partitions=[_feature_partitions(selected[i][0],None if not i else selected[i-1][0])
+        for i in range(n)]
+    risks={name:_partition_risk(partitions[-1][name],STRATA[name]) for name in MODELS}
+    risk=risks["persistence"]
     result=[]
     for target in fold["targets"]:
         h=target["horizon"]
-        counts={a:{b:0 for b in (*STATES,"unknown")} for a in (*STATES,"unknown")}
+        counts={a:{b:0 for b in ALL_STATES} for a in ALL_STATES}
+        stratified={name:{key:{state:0 for state in ALL_STATES} for key in STRATA[name]}
+            for name in MODELS[2:]}
         for i in range(n-h):
             table=_counts(selected[i][0],selected[i+h][0],universe)
             for a in counts:
                 for b in counts[a]:
                     counts[a][b]+=table[a][b]
-        probabilities={}
-        for a in STATES:
-            total=counts[a]["absent"]+counts[a]["present"]
-            probabilities[a]=counts[a]["present"]/total if total else None
+            for name,rows in stratified.items():
+                table=_stratified_counts(partitions[i][name],selected[i+h][0],STRATA[name])
+                for key,row in rows.items():
+                    for state in ALL_STATES:
+                        row[state]+=table[key][state]
+        probabilities={"persistence":{"absent":0.0,"present":1.0}}
+        for name,rows in (("direct_transition_frequency",counts),*stratified.items()):
+            probabilities[name]={}
+            for key in STRATA[name]:
+                row=rows[key]
+                total=row["absent"]+row["present"]
+                probabilities[name][key]=(row["present"]/total
+                    if total and "unknown" not in key.split("|") else None)
         result.append({"horizon":h,"target":deepcopy(target),"training_endpoint_pairs":n-h,
             "training_transition_counts":counts,"origin_risk_counts":dict(risk),
             "origin_unknown_dyads":universe-sum(risk.values()),
-            "probability_present":{
-                "persistence":{"absent":0.0,"present":1.0},
-                "direct_transition_frequency":probabilities}})
+            "feature_training_counts":stratified,
+            "model_origin_risk_counts":deepcopy(risks),
+            "probability_present":probabilities})
     return result
 
 
@@ -168,9 +262,8 @@ def issue_network_forecast(path,plan,*,origin_wave_id,history_cursors):
 
 def _score_model(probabilities,table,risk):
     strata={}
-    for state in STATES:
+    for state,planned in risk.items():
         counts=table[state]
-        planned=risk[state]
         known=counts["absent"]+counts["present"]
         probability=probabilities[state]
         scored=known if probability is not None else 0
@@ -207,6 +300,7 @@ def score_network_forecast(path,plan,forecast,*,target_cursors):
     n=fold["history_wave_count"]
     origin=selected[n-1][0]
     universe=len(protocol["actors"])*(len(protocol["actors"])-1)
+    partitions=_feature_partitions(origin,selected[n-2][0])
     results=[]
     for estimate,cursor in zip(forecast["horizon_forecasts"],target_cursors):
         h=estimate["horizon"]
@@ -216,7 +310,9 @@ def score_network_forecast(path,plan,forecast,*,target_cursors):
             "target_metadata_hash":_digest(meta),"transition_counts":table,
             "observed_formations":table["absent"]["present"],
             "observed_dissolutions":table["present"]["absent"],
-            "models":{name:_score_model(probabilities,table,estimate["origin_risk_counts"])
+            "models":{name:_score_model(probabilities,
+                table if name in MODELS[:2] else _stratified_counts(partitions[name],relation,STRATA[name]),
+                estimate["model_origin_risk_counts"][name])
                 for name,probabilities in estimate["probability_present"].items()}})
     result={"schema":SCORE,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "forecast_hash":forecast["forecast_hash"],"origin_wave_id":fold["origin_wave_id"],
@@ -266,9 +362,11 @@ def evaluate_network_forecasts(path,plan,folds):
             models[name]={"n_planned":planned,"n_scored":scored,
                 "brier_complete":value,"unavailable_origins":[s["origin_wave_id"]
                     for s,row in zip(scores,results) if row["brier_complete"] is None]}
-        a,b=(models[name]["brier_complete"] for name in MODELS)
-        summary.append({"horizon":h,"models":models,
-            "direct_minus_persistence_brier":None if a is None or b is None else b-a})
+        differences={}
+        for candidate,baseline in COMPARISONS:
+            a,b=(models[name]["brier_complete"] for name in (candidate,baseline))
+            differences[candidate+"_minus_"+baseline]=None if a is None or b is None else a-b
+        summary.append({"horizon":h,"models":models,"paired_brier_differences":differences})
     result={"schema":EVALUATION,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "fold_count":len(scores),"scores":scores,"horizons":summary,
         "qualification_status":"NOT_ESTABLISHED","empirical_accuracy_established":False,
