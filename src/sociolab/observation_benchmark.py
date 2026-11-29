@@ -148,6 +148,8 @@ TARGETS=(
     ("bridge_journal_import",bridge,"ingest_records"),
     ("original_journal_import",network_tracking,"ingest_records"),
     ("journal_validation",events,"_validate_dataset"),
+    ("journal_receipt_acceptance",events,"_accept_receipt"),
+    ("incremental_journal_admission",events._FixedRosterJournal,"append"),
     ("packet_validation",op,"_packet"),
     ("packet_projection_verification",bridge,"_verify_projection"),
     ("snapshot_materialization",snapshots,"_materialize_from_temporal"),
