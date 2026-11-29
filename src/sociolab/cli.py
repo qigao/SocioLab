@@ -335,6 +335,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     adaptive_actions = adaptive.add_subparsers(dest="action", required=True)
     adaptive_inspect = adaptive_actions.add_parser("inspect", help="report bound source evidence and scalar round coverage; never admit")
     adaptive_inspect.add_argument("directory", help="private reviewed local source package; no automatic download")
+    adaptive_metadata = adaptive_actions.add_parser("metadata", help="fetch only public version-pinned metadata and DDI")
+    adaptive_metadata.add_argument("directory", help="fresh local directory for two metadata documents; no raw records")
     study = commands.add_parser("study", help="reproduce a bounded descriptive source case")
     study_sources = study.add_subparsers(dest="study_source", required=True)
     contact_study = study_sources.add_parser("hypertext2009", help="compare recorded proximity graphs from the reviewed official TSV gzip")
@@ -543,9 +545,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command == "source":
         try:
             if args.source_format == "adaptive-task":
-                from .adaptive_task_source import adaptive_task_source_report
+                if args.action == "metadata":
+                    from .adaptive_task_metadata import fetch_adaptive_task_metadata
 
-                report = adaptive_task_source_report(args.directory)
+                    report = fetch_adaptive_task_metadata(args.directory)
+                else:
+                    from .adaptive_task_source import adaptive_task_source_report
+
+                    report = adaptive_task_source_report(args.directory)
             elif args.source_format == "mauldin":
                 from .mauldin import mauldin_source_report
 
