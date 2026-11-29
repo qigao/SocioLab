@@ -163,11 +163,12 @@ def _views(dataset: EventDataset, registration: dict) -> list[dict]:
 
 
 def _state(dataset: EventDataset, registration: dict, views: list[dict], sequence: int, previous: str | None) -> dict:
+    value = dataset.to_dict()
     state = {
         "schema": "sociolab.network-tracking-state.v1", "kind": "NETWORK_TRACKING_STATE", "profile": _PROFILE,
         "sequence": sequence, "previous_state_hash": previous, "registration": registration,
-        "registration_hash": content_hash(registration), "dataset": dataset.to_dict(),
-        "knowledge_cutoff": len(dataset.records), "views": views, "scope": deepcopy(_SCOPE),
+        "registration_hash": content_hash(registration), "dataset": value,
+        "knowledge_cutoff": len(value["records"]), "views": views, "scope": deepcopy(_SCOPE),
     }
     state["content_hash"] = content_hash(state)
     return state
