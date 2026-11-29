@@ -57,25 +57,9 @@ def _behavior_changes(before,after):
         "meaning":"ORDINAL_ENDPOINT_DIRECTION_NOT_BEHAVIOR_EVENT_COUNT"}
 
 
-def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,conflict):
-    """Aggregate paired ordinal, degree and partner-set changes on known endpoints.
-
-    Each direction has its own complete fixed-roster incident-dyad exposure
-    denominator. No partial degree, imputation, individual output or model.
-    """
-    n=len(old_behavior)
-    result={"actor_count":n,
-        "meaning":"PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE"}
-    if conflict:
-        return {**result,"status":"NOT_RUN","reason":"actor_status_disagreement",
-            "incoming":None,"outgoing":None}
-    directions=("decreased","same","increased")
-    turnover_states=("unchanged","additions_only","removals_only",
-        "mixed_balanced","mixed_net_increase","mixed_net_decrease")
-    def direction(a,b):
-        return directions[1+(b>a)-(b<a)]
-    behavior=[None if a is None or b is None else direction(a,b)
-        for a,b in zip(old_behavior,new_behavior)]
+def _incident_partner_changes(before,after):
+    """Exact gains/losses on complete fixed-roster incident dyads, by direction."""
+    n=len(before.masks)
     full=(1<<n)-1
     missing_incoming=0
     outgoing=[]
@@ -99,6 +83,29 @@ def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,confli
             changed^=bit
     incoming=[(gained[i],lost[i]) if complete_incoming&(1<<i) else None
         for i in range(n)]
+    return incoming,outgoing
+
+
+def _joint_degree_behavior_changes(before,after,old_behavior,new_behavior,conflict):
+    """Aggregate paired ordinal, degree and partner-set changes on known endpoints.
+
+    Each direction has its own complete fixed-roster incident-dyad exposure
+    denominator. No partial degree, imputation, individual output or model.
+    """
+    n=len(old_behavior)
+    result={"actor_count":n,
+        "meaning":"PAIRED_OBSERVED_ENDPOINT_DIRECTIONS_NOT_CAUSAL_OR_PREDICTIVE"}
+    if conflict:
+        return {**result,"status":"NOT_RUN","reason":"actor_status_disagreement",
+            "incoming":None,"outgoing":None}
+    directions=("decreased","same","increased")
+    turnover_states=("unchanged","additions_only","removals_only",
+        "mixed_balanced","mixed_net_increase","mixed_net_decrease")
+    def direction(a,b):
+        return directions[1+(b>a)-(b<a)]
+    behavior=[None if a is None or b is None else direction(a,b)
+        for a,b in zip(old_behavior,new_behavior)]
+    incoming,outgoing=_incident_partner_changes(before,after)
 
     def joint(changes):
         counts={b:{d:0 for d in directions} for b in directions}
