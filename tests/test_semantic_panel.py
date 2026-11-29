@@ -260,3 +260,14 @@ class SemanticPanelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"direction"):
             analyze_aligned_source_layers(updated,self.store,plan,second,
                 state_directions={"cooperation":True})
+        # Fixed expression cohort can be narrower than native attendance;
+        # the aligned source profile must not quietly change denominators.
+        subset_settings={**self.settings,"actors":["A","B"]}
+        subset_plan=self.freeze(settings=subset_settings)
+        empty=start_semantic_panel(dataset,self.store,subset_plan)
+        subset=self.append(empty,dataset,plan=subset_plan)
+        withheld=analyze_aligned_source_layers(dataset,self.store,subset_plan,subset,
+            state_directions=directions)["waves"][0]["measurements"]
+        self.assertTrue(all(v["known_actors"]==0 and v["selected_total"] is None
+            for v in withheld.values()))
+
