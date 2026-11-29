@@ -94,6 +94,7 @@ class ObservationAnalysisTests(unittest.TestCase):
                     "closing":False,"closed":False})
                 self.assertFalse(rows[-1]["receipt"]["timeline"]["structural_analysis_included"])
                 self.assertNotIn("network_structure",rows[-1]["receipt"]["timeline"]["waves"][0])
+                self.assertNotIn("joint_degree_behavior",rows[-1]["receipt"]["timeline"]["adjacent_changes"][0])
                 with self.assertRaises(analysis.AnalysisSuperseded):
                     worker.wait_for(old,timeout=0)
                 with self.assertRaises(TimeoutError):
@@ -115,6 +116,10 @@ class ObservationAnalysisTests(unittest.TestCase):
             self.assertEqual(result["endpoint_hash"],rows[-1]["receipt"]["timeline"]["result_hash"])
             self.assertEqual(result["timeline"]["waves"][0]["network_structure"]["status"],"OK")
             self.assertEqual(result["timeline"]["adjacent_changes"][0]["structure"]["status"],"OK")
+            joint=result["timeline"]["adjacent_changes"][0]["joint_degree_behavior"]
+            self.assertEqual(joint["status"],"COMPARABLE")
+            self.assertEqual(joint["outgoing"]["counts"]["increased"]["same"],3)
+            self.assertEqual(joint["incoming"]["counts"]["decreased"]["same"],1)
             self.assertEqual(result["result_hash"],_digest({k:v for k,v in result.items() if k!="result_hash"}))
             self.assertFalse({4,5}&set(seen))
             self.assertEqual(seen.count(6),1)
