@@ -183,7 +183,7 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         def lookup(kind,at):
             records=active if kind==blocks.KIND else outcome
             return [r for r in records if r["kind"]==kind and op._time(r["occurred_at"])==at]
-    rows=[]
+    summaries=[]
     for view,wave,report in zip(network_state["views"],protocol["waves"],timeline["preflight"]["waves"]):
         value=view["snapshot"]
         at=op._time(wave["observed_at"])
@@ -211,9 +211,9 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         # private structures are never emitted in the returned report.
         if available:
             rel=state["active"].get((wave["wave_id"],"relation"))
-            rows=rel["data"]["measurements"] if rel is not None and rel["on_time"] else None
-            expected_edges=set(blocks.mask_edges(actors,blocks.row_masks(rows))) if rows is not None else set()
-            if block is not None and (block["actors"]!=actors or block["rows"]!=rows):
+            source_rows=rel["data"]["measurements"] if rel is not None and rel["on_time"] else None
+            expected_edges=set(blocks.mask_edges(actors,blocks.row_masks(source_rows))) if source_rows is not None else set()
+            if block is not None and (block["actors"]!=actors or block["rows"]!=source_rows):
                 raise RuntimeError("relation block differs from source packet")
             packet=state["active"].get((wave["wave_id"],"behavior"))
             expected_behavior={a:x for a,x in zip(actors,packet["data"]["measurements"])
@@ -222,9 +222,9 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
             if (actual_behavior!=expected_behavior or
                     {(e["source"],e["target"]) for e in value["edges"]}!=expected_edges):
                 raise RuntimeError("projected relation or ordinal values differ from source packet")
-        rows.append({**_snapshot_summary(view),"known_dyad_count":known,
+        summaries.append({**_snapshot_summary(view),"known_dyad_count":known,
             "explicit_zero_dyad_count":zeros,"known_behavior_count":len(measures)})
-    return rows
+    return summaries
 
 
 def _comparison_summary(comparison):
