@@ -119,6 +119,7 @@ def _client_tls(config):
         raise ValueError("explicit TLS server hostname or IP is required")
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.minimum_version=ssl.TLSVersion.TLSv1_3
+    context.hostname_checks_common_name=False
     context.load_verify_locations(cafile=config["ca"])
     context.load_cert_chain(config["certificate"],config["private_key"],password="")
     return context
@@ -383,7 +384,8 @@ def _connection(address,tls_config):
     else:
         context=_client_tls(tls_config)
         with socket.create_connection(_tcp_address(address,listener=False),timeout=timeout) as raw:
-            with context.wrap_socket(raw,server_hostname=tls_config["server_hostname"]) as client:
+            with context.wrap_socket(raw,server_hostname=tls_config["server_hostname"],
+                    suppress_ragged_eofs=False) as client:
                 yield client
 
 
