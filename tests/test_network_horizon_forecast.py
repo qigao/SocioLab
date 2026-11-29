@@ -62,7 +62,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     {"absent":.5,"present":0.0})
                 self.assertEqual(direct[1]["probability_present"]["direct_transition_frequency"],
                     {"absent":0.0,"present":1.0})
-                self.assertEqual(direct[0]["origin_risk_counts"],{"absent":8,"present":4})
+                self.assertEqual(direct[0]["model_origin_risk_counts"]["persistence"],{"absent":8,"present":4})
                 forecasts.append(forecast)
             if i==3:
                 with self.assertRaisesRegex(ValueError,"actual origin head"):
@@ -83,10 +83,14 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         for model in last["models"].values():
             self.assertEqual((model["n_planned"],model["n_scored"]),(12,11))
             self.assertIsNone(model["brier_complete"])
-            self.assertEqual(model["strata"]["present"]["n_missing_target"],1)
-        self.assertAlmostEqual(report["horizons"][0]["direct_minus_persistence_brier"],-.5)
-        self.assertIsNone(report["horizons"][1]["direct_minus_persistence_brier"])
+            self.assertEqual(sum(row["n_missing_target"] for key,row in model["strata"].items()
+                if key.split("|")[0]=="present"),1)
+        comparison="direct_transition_frequency_minus_persistence"
+        self.assertAlmostEqual(report["horizons"][0]["paired_brier_differences"][comparison],-.5)
+        self.assertIsNone(report["horizons"][1]["paired_brier_differences"][comparison])
         self.assertFalse(report["probability_calibration_established"])
+        self.assertAlmostEqual(report["horizons"][0]["models"]["direct_history_frequency"]["brier_complete"],0)
+        self.assertIsNone(report["horizons"][1]["models"]["direct_history_frequency"]["brier_complete"])
         self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
         forged=deepcopy(forecasts[0])
         forged["horizon_forecasts"][0]["probability_present"]["direct_transition_frequency"]["absent"]=.9
@@ -116,8 +120,9 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             0:(empty,None),1:(empty,None),2:(current,None)})[1]
         self.assertIsNone(missing_support["probability_present"]["direct_transition_frequency"]["present"])
         score=network._score_model(missing_support["probability_present"]["direct_transition_frequency"],
-            network._counts(current,current,12),missing_support["origin_risk_counts"])
+            network._counts(current,current,12),missing_support["model_origin_risk_counts"]["direct_transition_frequency"])
         self.assertEqual(score["strata"]["present"]["n_missing_prediction"],4)
+        self.assertEqual(score["n_unsupported_stratum"],4)
         self.assertIsNone(score["brier_complete"])
         print("NETWORK_HORIZON_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
         withdrawn={**behavior,"source_revision":"behavior-6-withdrawn",
@@ -128,3 +133,100 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             predecessor=predecessor,review="synthetic-review:withdrawal"))
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             network.evaluate_network_forecasts(path,plan,manifest)
+
+
+    def test_past_only_structural_known_law_and_partial_feature_strata(self):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"structural"
+        spec=protocol()
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(12)]
+        frozen=op.freeze_observation_protocol(spec)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=8,horizons=[1])
+        receipts.initialize_observation_store(path,frozen)
+        pairs={(i,j) for i in range(4) for j in range(4) if i!=j}
+        edges={(0,1),(1,2),(2,3),(3,1)}
+        pins=[]
+        forecasts=[]
+        # Independent known-law generator. The next endpoint is present
+        # iff exactly one of the reverse tie and common out-neighbor exists.
+        # This does not call the forecast partition or estimation routines.
+        for i in range(12):
+            packets=[]
+            for kind,values in (("relation",relation_rows(edges)),("behavior",[1,2,4,5])):
+                packet=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+                packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+                packets.append(packet)
+            _,rows=stream(path,request(f"rel-{i}","submit",at(7*(i+1),.5),packets[0]),
+                request(f"beh-{i}","submit",at(7*(i+1),1),packets[1]),
+                request(f"close-{i}","advance",at(7*(i+1),2)))
+            pins.append({"schema":CURSOR,**{k:rows[-1][k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            if 7<=i<=10:
+                forecast=network.issue_network_forecast(path,plan,origin_wave_id=f"w{i}",
+                    history_cursors=pins[:])
+                estimates=forecast["horizon_forecasts"][0]
+                for name,counts in estimates["model_origin_risk_counts"].items():
+                    self.assertEqual(sum(counts.values()),12,name)
+                for key,count in estimates["model_origin_risk_counts"]["direct_shared_neighbor_frequency"].items():
+                    if count:
+                        parts=key.split("|")
+                        expected=float((parts[2]=="present")!=(parts[3]=="present"))
+                        self.assertEqual(estimates["probability_present"]["direct_shared_neighbor_frequency"][key],expected)
+                forecasts.append(forecast)
+            edges={(i,j) for i,j in pairs if ((j,i) in edges)!=any(
+                (i,k) in edges and (j,k) in edges for k in range(4) if k!=i and k!=j)}
+        manifest=[{"forecast":f,"target_cursors":[pins[i+1]]} for i,f in zip(range(7,11),forecasts)]
+        report=network.evaluate_network_forecasts(path,plan,manifest)
+        models=report["horizons"][0]["models"]
+        self.assertEqual(report["fold_count"],4)
+        for name,model in models.items():
+            self.assertEqual((model["n_planned"],model["n_scored"]),(48,48),name)
+        self.assertEqual(models["direct_shared_neighbor_frequency"]["brier_complete"],0)
+        self.assertLess(models["direct_reciprocal_frequency"]["brier_complete"],
+            models["direct_history_frequency"]["brier_complete"])
+        self.assertLess(models["direct_shared_neighbor_frequency"]["brier_complete"],
+            models["direct_reciprocal_frequency"]["brier_complete"])
+        self.assertEqual(report,network.evaluate_network_forecasts(path,plan,manifest))
+
+        # Unknown reverse and common-neighbor states cannot masquerade as
+        # absent. A known positive witness remains sufficient for a shared
+        # out-neighbor even with other unresolved candidate neighbors.
+        from sociolab.partial_changes import _EndpointWave
+        def wave(index,positive,unknown=()):
+            return _EndpointWave(index,str(index),op.blocks.row_masks(relation_rows(positive,unknown=unknown)))
+        previous=wave(0,{(0,1)})
+        partial=wave(1,{(0,2),(1,2)},unknown=[(1,0),(0,3),(1,3)])
+        strata=network._feature_partitions(partial,previous)
+        def key_for(name,i,j):
+            return next(key for key,mask in strata[name][i].items() if mask&(1<<j))
+        self.assertEqual(key_for("direct_shared_neighbor_frequency",0,1),
+            "absent|present|unknown|present")
+        no_witness=wave(1,{(0,2)},unknown=[(1,0),(0,3),(1,3)])
+        strata=network._feature_partitions(no_witness,previous)
+        self.assertEqual(key_for("direct_shared_neighbor_frequency",0,1),
+            "absent|present|unknown|unknown")
+        known_none=wave(1,{(0,2)},unknown=[(1,0)])
+        strata=network._feature_partitions(known_none,previous)
+        self.assertEqual(key_for("direct_shared_neighbor_frequency",0,1),
+            "absent|present|unknown|absent")
+        for name,partition in strata.items():
+            for i,groups in enumerate(partition):
+                masks=list(groups.values())
+                self.assertEqual(sum(x.bit_count() for x in masks),known_none.masks[i][0].bit_count())
+                self.assertEqual(sum(masks),known_none.masks[i][0])
+        # The very same origin-known risk set includes unknown features.
+        # Even if a later target is fully observed, a missing required
+        # feature cannot produce a probability or a complete comparison.
+        name="direct_shared_neighbor_frequency"
+        risk=network._partition_risk(strata[name],network.STRATA[name])
+        probabilities={key:None if "unknown" in key.split("|") else .5 for key in risk}
+        table=network._stratified_counts(strata[name],previous,network.STRATA[name])
+        score=network._score_model(probabilities,table,risk)
+        self.assertEqual(score["n_planned"],11)
+        self.assertGreater(score["n_unknown_required_feature"],0)
+        self.assertEqual(score["n_scored"],score["n_planned"]-score["n_unknown_required_feature"])
+        self.assertIsNone(score["brier_complete"])
+        print("NETWORK_STRUCTURAL_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
