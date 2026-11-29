@@ -291,7 +291,7 @@ def _preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of):
             actors=protocol["actors"]
             complete_waves.append({"time_index":wave["time_index"],
                 "source_revision":_digest([available[s]["hash"] for s in STREAMS]),
-                "network_complete":True,"edges":[list(edge) for edge in blocks.positive_edges(actors,rows)],
+                "network_complete":True,"edges":[list(edge) for edge in blocks.mask_edges(actors,blocks.row_masks(rows))],
                 "behavior":dict(zip(actors,values))})
     if withdrawal:
         blockers.add("WITHDRAWAL_REQUIRES_RESEARCH_GOVERNANCE_REVIEW")
