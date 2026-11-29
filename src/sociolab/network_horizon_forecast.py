@@ -207,6 +207,28 @@ def _partition_risk(partition,keys):
     return risk
 
 
+def _direct_transition_counts(selected,start,stop,h):
+    origin=selected[start][0]
+    universe=len(origin.masks)*(len(origin.masks)-1)
+    counts={a:{b:0 for b in ALL_STATES} for a in ALL_STATES}
+    for i in range(start,stop-h):
+        table=_counts(selected[i][0],selected[i+h][0],universe)
+        for a in ALL_STATES:
+            for b in ALL_STATES:
+                counts[a][b]+=table[a][b]
+    return counts
+
+
+def _frequency_probabilities(rows,keys):
+    result={}
+    for key in keys:
+        row=rows[key]
+        total=row["absent"]+row["present"]
+        result[key]=(row["present"]/total
+            if total and "unknown" not in key.split("|") else None)
+    return result
+
+
 def _fit_horizons(fold,selected):
     """Direct frequency estimates on frozen nested feature strata."""
     n=fold["history_wave_count"]
@@ -219,14 +241,10 @@ def _fit_horizons(fold,selected):
     result=[]
     for target in fold["targets"]:
         h=target["horizon"]
-        counts={a:{b:0 for b in ALL_STATES} for a in ALL_STATES}
+        counts=_direct_transition_counts(selected,0,n,h)
         stratified={name:{key:{state:0 for state in ALL_STATES} for key in STRATA[name]}
             for name in MODELS[2:]}
         for i in range(n-h):
-            table=_counts(selected[i][0],selected[i+h][0],universe)
-            for a in counts:
-                for b in counts[a]:
-                    counts[a][b]+=table[a][b]
             for name,rows in stratified.items():
                 table=_stratified_counts(partitions[i][name],selected[i+h][0],STRATA[name])
                 for key,row in rows.items():
@@ -234,12 +252,7 @@ def _fit_horizons(fold,selected):
                         row[state]+=table[key][state]
         probabilities={"persistence":{"absent":0.0,"present":1.0}}
         for name,rows in (("direct_transition_frequency",counts),*stratified.items()):
-            probabilities[name]={}
-            for key in STRATA[name]:
-                row=rows[key]
-                total=row["absent"]+row["present"]
-                probabilities[name][key]=(row["present"]/total
-                    if total and "unknown" not in key.split("|") else None)
+            probabilities[name]=_frequency_probabilities(rows,STRATA[name])
         result.append({"horizon":h,"target":deepcopy(target),"training_endpoint_pairs":n-h,
             "training_transition_counts":counts,
             "origin_unknown_dyads":universe-sum(risk.values()),

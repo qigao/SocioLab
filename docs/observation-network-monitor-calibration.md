@@ -129,14 +129,8 @@ does not require all held-out gates to pass. Reuse the real calibration
 artifact in an impossible-grid orchestration test to establish that no
 holdout execution occurs when the policy is unavailable. The main test
 executes the real receipt studies, not mocks of their scores. No new
-workflow, no installer/consumer projects. Exact-head native CI pending;
-local GitHub clone DNS remains unavailable.
+workflow, no installer/consumer projects. [Native CI #59](https://github.com/qigao/SocioLab/actions/runs/46295771672) SUCCESS at exact head `e4b318cfa2d1963ead45385df7f9cb6630940f00`. Actual report status HELDOUT_GATES_MET; selected thresholds .12 Brier, .10 coverage and .20 transition rate. Worst heldout detection lower bounds 1 for each family; false-alert upper bounds 0, 0 and 1/3 respectively. See [retained native evidence](experiments/2026-11-28-llm/native-run-59-network-monitor-calibration.json). Three trajectories per condition; no real-population or statistical qualification.
 
 ## Next R6f.5a
 
-Define an explicit prospective adaptive refit policy, with a frozen
-nonadaptive comparison, sufficient history/support and a future-only
-evaluation schedule. A threshold crossing may propose a refit, but must
-not automatically rewrite an issued prediction or be treated as a causal
-explanation. Evaluate refit cost, forecast quality, abstention, coverage and
-delay on new trajectories not reused to select the monitor policy.
+[R6f.5a](observation-network-adaptation-study.md) compares fixed, expanding, rolling and drift-triggered training epochs on new committed trajectories using this selected policy. No production model replacement.

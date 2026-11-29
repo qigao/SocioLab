@@ -15,6 +15,7 @@ from sociolab import observation_store as receipts
 from sociolab import network_horizon_forecast as network
 from sociolab import network_monitor_study as study
 from sociolab import network_monitor_calibration as calibration
+from sociolab import network_adaptation_study as adaptation
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -682,3 +683,127 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "policy":policy,"status":result["status"],
             "calibration_candidates":result["calibration_candidates"],
             "holdout_validation":result["holdout_validation"]},sort_keys=True),flush=True)
+
+
+    def test_prospective_network_adaptation_on_new_committed_trajectories(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-59-network-monitor-calibration.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["head_sha"],"e4b318cfa2d1963ead45385df7f9cb6630940f00")
+        self.assertEqual(evidence["source_run_id"],46295771672)
+        self.assertEqual(evidence["status"],"HELDOUT_GATES_MET")
+        policy=evidence["selected_policy"]
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(16)]
+        plan=network.freeze_network_forecast_plan(op.freeze_observation_protocol(spec),
+            initial_history_waves=4,horizons=[1,2])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **policy["thresholds"])
+        design=study.freeze_network_monitor_study(plan,monitor,
+            seeds={"stationary":[601,602,603],"regime_change":[611,612,613],
+                "observation_loss":[621,622,623]},change_wave_index=9,
+            baseline_flip_rate=.06,changed_flip_rate=.40,missing_rows=3)
+        settings={"selected_policy":policy,"excluded_seeds":evidence["declared_prior_seeds"],
+            "rolling_history_waves":4,"minimum_known_pairs_per_state":8,"minimum_refit_gap_waves":2}
+        frozen=adaptation.freeze_network_adaptation_study(design,**settings)
+        with self.assertRaisesRegex(ValueError,"disjoint"):
+            adaptation.freeze_network_adaptation_study(design,**{
+                **settings,"excluded_seeds":sorted(settings["excluded_seeds"]+[601])})
+        with self.assertRaisesRegex(ValueError,"support every horizon"):
+            adaptation.freeze_network_adaptation_study(design,**{**settings,"rolling_history_waves":2})
+        forged=deepcopy(frozen)
+        forged["minimum_refit_gap_waves"]=1
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            adaptation.run_network_adaptation_study(forged)
+        result=adaptation.run_network_adaptation_study(frozen)
+        self.assertEqual(len(result["replicates"]),9)
+        self.assertEqual(result["plan_hash"],frozen["plan_hash"])
+        for row in result["replicates"]:
+            self.assertEqual(row["committed_request_count"],32)
+            self.assertEqual(len(row["forecasts"]),11)
+            self.assertEqual(len(row["scores"]),22)
+            condition=row["condition"]
+            for h in (1,2):
+                refits=[r["origin_wave_index"] for r in row["refits"] if r["horizon"]==h]
+                self.assertEqual(refits,[9,11,13] if condition=="regime_change" else [])
+                group=next(g for g in row["horizons"] if g["horizon"]==h)
+                work=group["logical_training_work"]
+                self.assertEqual(work["fixed"]["logical_fit_count"],1)
+                self.assertEqual(work["expanding"]["logical_fit_count"],11)
+                self.assertEqual(work["rolling"]["logical_fit_count"],11)
+                self.assertEqual(work["drift_triggered"]["logical_fit_count"],1+len(refits))
+                self.assertEqual(group["all_origins"]["origin_count"],11)
+                self.assertEqual(group["late_origins"]["origin_count"],5)
+                if condition=="observation_loss":
+                    self.assertTrue(all(m["brier_full_universe"] is None
+                        for m in group["late_origins"]["models"].values()))
+                else:
+                    self.assertTrue(all(m["brier_full_universe"] is not None
+                        for m in group["late_origins"]["models"].values()))
+                if condition!="regime_change" and condition!="observation_loss":
+                    self.assertEqual(group["all_origins"]["paired_brier_differences"][
+                        "drift_triggered_minus_fixed"],0)
+                last=None
+                for forecast in row["forecasts"]:
+                    index=forecast["origin_wave_index"]
+                    estimate=next(x for x in forecast["horizons"] if x["horizon"]==h)
+                    arms=estimate["arms"]
+                    self.assertEqual(forecast["issuance_head"]["sequence"],2*(index+1))
+                    self.assertEqual(forecast["forecast_hash"],_digest(
+                        {k:v for k,v in forecast.items() if k!="forecast_hash"}))
+                    self.assertEqual(arms["fixed"]["end_wave_index"],3)
+                    self.assertEqual(arms["expanding"]["start_wave_index"],0)
+                    self.assertEqual(arms["expanding"]["end_wave_index"],index)
+                    self.assertEqual(arms["rolling"]["start_wave_index"],index-3)
+                    self.assertEqual(arms["rolling"]["end_wave_index"],index)
+                    for epoch in arms.values():
+                        self.assertLessEqual(epoch["end_wave_index"],index)
+                        self.assertEqual(epoch["training_cursors"][-1]["sequence"],
+                            2*(epoch["end_wave_index"]+1))
+                        self.assertEqual(epoch["epoch_hash"],_digest(
+                            {k:v for k,v in epoch.items() if k!="epoch_hash"}))
+                        for state in network.STATES:
+                            counts=epoch["training_transition_counts"][state]
+                            known=counts["absent"]+counts["present"]
+                            self.assertEqual(epoch["probability_present"][state],
+                                counts["present"]/known if known>=8 else None)
+                    active=arms["drift_triggered"]["epoch_hash"]
+                    if last is not None:
+                        self.assertEqual(active!=last,index in refits)
+                    last=active
+                    if index in refits:
+                        self.assertEqual(estimate["decision"]["status"],"REFIT")
+                        self.assertEqual(arms["drift_triggered"],arms["rolling"])
+                    if condition=="observation_loss" and index>=9:
+                        self.assertEqual(estimate["decision"]["status"],"KEEP_UNAVAILABLE_SENTINEL")
+                    score=next(x for x in row["scores"] if x["forecast_hash"]==forecast["forecast_hash"]
+                        and x["horizon"]==h)
+                    self.assertEqual(score["target_cursor"]["sequence"],2*(index+h+1))
+                    self.assertEqual(score["score_hash"],_digest({k:v for k,v in score.items() if k!="score_hash"}))
+                    for arm,model in score["models"].items():
+                        self.assertEqual(model["n_planned"],sum(estimate["origin_risk"].values()))
+                        for state,stratum in model["strata"].items():
+                            probability=arms[arm]["probability_present"][state]
+                            counts=score["transition_counts"][state]
+                            known=counts["absent"]+counts["present"]
+                            self.assertEqual(stratum["n_target_known"],known)
+                            self.assertEqual(stratum["n_missing_target"],counts["unknown"])
+                            expected_scored=known if probability is not None else 0
+                            self.assertEqual(stratum["n_scored"],expected_scored)
+                            expected_loss=None if not expected_scored else (
+                                counts["absent"]*probability**2+counts["present"]*(1-probability)**2)
+                            self.assertEqual(stratum["brier_sum_observed"],expected_loss)
+            if condition=="regime_change":
+                self.assertTrue(all(x["decision"]["sentinel"]["status"]=="THRESHOLD_CROSSED"
+                    for x in row["refits"]))
+        self.assertFalse(result["production_model_update"])
+        self.assertFalse(result["empirical_accuracy_established"])
+        self.assertEqual(result["result_hash"],_digest({k:v for k,v in result.items() if k!="result_hash"}))
+        print("NETWORK_ADAPTATION_STUDY_JSON="+json.dumps({
+            "plan_hash":frozen["plan_hash"],"report_hash":result["result_hash"],
+            "conditions":result["conditions"],
+            "replicates":[{k:v for k,v in r.items() if k not in ("forecasts","scores")}
+                for r in result["replicates"]]},sort_keys=True),flush=True)

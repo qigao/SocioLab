@@ -1,0 +1,65 @@
+{
+  "source_run_id": 46295771672,
+  "source_job_id": 141449276851,
+  "head_sha": "e4b318cfa2d1963ead45385df7f9cb6630940f00",
+  "status": "HELDOUT_GATES_MET",
+  "calibration_plan_hash": "sha256:8e2faa931a0f6425c8802b9ed450944497fa627f4a2d49ba005b68872c477cfb",
+  "report_hash": "sha256:d33eb58cde0f6d1f4b38a918f73f72c04226d6c1848bad807a8de129493ffff6",
+  "selected_policy": {
+    "calibration_plan_hash": "sha256:8e2faa931a0f6425c8802b9ed450944497fa627f4a2d49ba005b68872c477cfb",
+    "calibration_report_hash": "sha256:35e227734de0e10de2450b010aba9f42f958e3fab11434eecffb51ebd4abaf6a",
+    "holdout_monitor_plan_hash": "sha256:14989a090f12da32570e2ba3616c30c738db76f6317a837cd1b703b85c46b330",
+    "holdout_study_plan_hash": "sha256:7a77e0d118e6e333e692cd0099c2d0d58cf4821c63bf577fb0dbcac406730d77",
+    "policy_hash": "sha256:9edd169b802d78ee8395a73715c8ee9cfb313564a5c0f65d884d2698b00cbbbb",
+    "schema": "sociolab.network-monitor-selected-policy.v1",
+    "thresholds": {
+      "brier_increase": 0.12,
+      "coverage_drop": 0.1,
+      "transition_rate_change": 0.2
+    }
+  },
+  "heldout_summary": {
+    "brier_increase": {
+      "threshold": 0.12,
+      "worst_false_alarm_upper_bound": 0,
+      "worst_detection_lower_bound": 1,
+      "worst_mean_miss_penalized_delay": 0.3333333333333333,
+      "meets_registered_gates": true
+    },
+    "coverage_drop": {
+      "threshold": 0.1,
+      "worst_false_alarm_upper_bound": 0,
+      "worst_detection_lower_bound": 1,
+      "worst_mean_miss_penalized_delay": 2,
+      "meets_registered_gates": true
+    },
+    "transition_rate_change": {
+      "threshold": 0.2,
+      "worst_false_alarm_upper_bound": 0.3333333333333333,
+      "worst_detection_lower_bound": 1,
+      "worst_mean_miss_penalized_delay": 1.3333333333333333,
+      "meets_registered_gates": true
+    }
+  },
+  "declared_prior_seeds": [
+    401,
+    402,
+    403,
+    411,
+    412,
+    413,
+    421,
+    422,
+    423,
+    501,
+    502,
+    503,
+    511,
+    512,
+    513,
+    521,
+    522,
+    523
+  ],
+  "seed_source": "tests/test_network_horizon_forecast.py at exact source HEAD; seeds transcribed from registered calibration and holdout test design"
+}
