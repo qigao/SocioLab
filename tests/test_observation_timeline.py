@@ -178,6 +178,11 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(first["structure"]["status"],"NOT_RUN")
         self.assertEqual(second["structure"]["status"],"NOT_RUN")
         for pair in (first,second):
+            community=pair["joint_community_behavior"]
+            self.assertEqual(community["status"],"NOT_RUN")
+            self.assertEqual(community["community_unavailable_only"],4)
+            self.assertIsNone(community["lineage_counts"])
+            self.assertIsNone(community["alignment_counts"])
             joint=pair["joint_degree_behavior"]
             self.assertEqual(joint["status"],"NO_KNOWN_OVERLAP")
             for direction in ("incoming","outgoing"):
@@ -221,6 +226,53 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(b["merge_destination_community_count"],0)
         self.assertEqual(a["matched_member_fraction"],.5)
         self.assertNotIn("members",a)
+        merge,split=(x["joint_community_behavior"] for x in r["adjacent_changes"][:2])
+        for report,event,increases,decreases in ((merge,"merge_only",3,1),(split,"split_only",1,3)):
+            self.assertEqual(report["status"],"COMPARABLE")
+            self.assertEqual(report["comparable_actors"],4)
+            self.assertEqual(report["lineage_counts"]["increased"][event],increases)
+            self.assertEqual(report["lineage_counts"]["decreased"][event],decreases)
+            self.assertEqual(report["alignment_counts"]["increased"]["tied_largest_overlap"],increases)
+            self.assertEqual(report["alignment_counts"]["decreased"]["tied_largest_overlap"],decreases)
+        # Complete partitions remain usable when the behavior source is missing.
+        p[3]["measurements"]=[None]*4
+        r=ot.observation_timeline(f,p,as_of=at(29))
+        for pair in r["adjacent_changes"][:2]:
+            self.assertEqual(pair["structure"]["status"],"OK")
+            self.assertEqual(pair["joint_community_behavior"]["status"],"NO_KNOWN_OVERLAP")
+            self.assertEqual(pair["joint_community_behavior"]["behavior_missing_only"],4)
+
+    def test_community_alignment_is_label_invariant_and_does_not_force_migration(self):
+        actors=[f"p-{i:016x}" for i in range(1,7)]
+        before=[actors[:3],actors[3:]]
+        after=[actors[:2],actors[2:]]
+        structure,membership=ot._community_changes(actors,before,after,None,None)
+        self.assertEqual(structure["split_source_community_count"],1)
+        self.assertEqual(structure["merge_destination_community_count"],1)
+        self.assertEqual(membership,(
+            ("split_only","reciprocal_anchor"),("split_only","reciprocal_anchor"),
+            ("split_and_merge","between_distinct_anchors"),
+            ("merge_only","reciprocal_anchor"),("merge_only","reciprocal_anchor"),
+            ("merge_only","reciprocal_anchor")))
+        self.assertEqual((structure,membership),ot._community_changes(actors,
+            [list(reversed(g)) for g in reversed(before)],list(reversed(after)),None,None))
+        joint=ot._joint_community_behavior(membership,[1,2,3,4,5,None],[2,2,2,5,4,3])
+        self.assertEqual(joint["comparable_actors"],5)
+        self.assertEqual(joint["behavior_missing_only"],1)
+        self.assertEqual(joint["lineage_counts"]["decreased"]["split_and_merge"],1)
+        self.assertEqual(joint["alignment_counts"]["decreased"]["between_distinct_anchors"],1)
+        self.assertEqual(joint["alignment_counts"]["increased"]["reciprocal_anchor"],2)
+        self.assertEqual(joint["alignment_counts"]["same"]["reciprocal_anchor"],1)
+        for field in ("lineage_counts","alignment_counts"):
+            self.assertEqual(sum(sum(row.values()) for row in joint[field].values()),5)
+        _,unchanged=ot._community_changes(actors,before,list(reversed(before)),None,None)
+        self.assertEqual(unchanged,(("same_member_set","same_member_set"),)*6)
+        # An unequal split without an independent reciprocal destination is
+        # not a migration candidate; its small branch remains unresolved.
+        _,split=ot._community_changes(actors,before,[actors[:2],actors[2:3],actors[3:]],None,None)
+        self.assertEqual(split[2],("split_only","unresolved_correspondence"))
+        for actor in actors:
+            self.assertNotIn(actor,json.dumps(joint))
 
     def test_ordinal_change_direction_only_on_observed_pairs(self):
         f,p=fixture()
