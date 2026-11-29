@@ -161,7 +161,15 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertIsNone(duplicate["change_event"])
         page=self.call("reader","changes",{"after":initial,"limit":16})
         self.assertEqual(page["events"],[r["change_event"] for r in rows])
-        health=self.call("operator","health",{})
+        health_params=self.root/"health-params.json"
+        health_params.write_text("{}")
+        operator_config=self.root/"operator.json"
+        operator_config.write_text(json.dumps(self.clients["operator"]))
+        health_rpc=subprocess.run([sys.executable,"-m","sociolab","observation","rpc",
+            self.address,"health",str(health_params),"--tls-config",str(operator_config)],
+            capture_output=True,text=True,timeout=15)
+        self.assertEqual(health_rpc.returncode,0,health_rpc.stderr)
+        health=json.loads(health_rpc.stdout)
         self.assertEqual(health["schema"],service.HEALTH)
         self.assertEqual(health["transport"],"MTLS")
         self.assertEqual(health["feed"]["latest_sequence"],cursor["sequence"])
