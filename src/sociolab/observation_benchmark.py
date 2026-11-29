@@ -259,15 +259,16 @@ def benchmark_case(case):
                 raise RuntimeError("benchmark receipt tail incomplete")
             return [json.loads(line) for line in out.getvalue().splitlines()]
         tail_rows,tail_stats=_measure(append_tail)
-        recovered,recovery_stats=_measure(lambda:_stream(path,[tail[-1]],key))
+        recovered,recovery_stats=_measure(lambda:_stream(path,tail,key))
         recovery=recovered[0]["recovery"]
         if recovery["receipt_checkpoints_replayed"]!=len(tail):
             raise RuntimeError("benchmark tail recovery did not use saved checkpoint")
         oracle,oracle_stats=_measure(lambda:bridge.replay_observation_journal_bridge(path))
         _check(rows+clean+recovered,oracle)
-        if (recovered[0]["receipt"]["checkpoint_hash"]!=tail_rows[-1]["checkpoint_hash"] or
-                oracle["head_checkpoint_hash"]!=tail_rows[-1]["checkpoint_hash"] or
-                recovered[0]["receipt"]["status"]!="DUPLICATE"):
+        if (any(row["receipt"]["status"]!="DUPLICATE" or
+                    row["receipt"]["checkpoint_hash"]!=saved["checkpoint_hash"]
+                    for row,saved in zip(recovered,tail_rows)) or
+                oracle["head_checkpoint_hash"]!=tail_rows[-1]["checkpoint_hash"]):
             raise RuntimeError("benchmark recovery did not preserve authoritative receipt")
         page,page_stats=_measure(lambda:changes.read_observation_changes(path,limit=changes.MAX_CAPACITY))
         events=page["events"]
@@ -317,8 +318,12 @@ def benchmark(cases,repeat=1):
         raise ValueError("repeat must be between one and three")
     rows=[]
     for case in cases:
+        expected=None
         for i in range(repeat):
             row=benchmark_case(case)
+            if expected is not None and row["correctness"]!=expected:
+                raise RuntimeError("repeated benchmark produced different correctness evidence")
+            expected=row["correctness"]
             row["repetition"]=i+1
             rows.append(row)
     report={"schema":SCHEMA,"runtime":{"python":platform.python_version(),
