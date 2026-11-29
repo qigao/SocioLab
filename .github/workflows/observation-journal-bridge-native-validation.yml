@@ -445,9 +445,9 @@ jobs:
           from math import gcd, isclose, isfinite
           from sociolab.network_tracking import MAX_ANALYSIS_NODES, MAX_ANALYSIS_EDGES
           from sociolab.observation_timeline import MAX_COMMUNITY_NODES, MAX_COMMUNITY_EDGES, MAX_CENTRALITY_WORK
-          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-17-observation-large-structure-metrics.json").read_text())
-          assert baseline["head_sha"]=="45777abf5f6827a79d3bbcefc7ea1c5e24c66e12"
-          assert baseline["run_id"]==46242820768 and baseline["core_tests"]==505
+          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-18-observation-analysis-separation-metrics.json").read_text())
+          assert baseline["head_sha"]=="7bd889364be9a21967acc93bdb458d118e72dcf1"
+          assert baseline["run_id"]==46244659298 and baseline["core_tests"]==508
           previous={r["case"]:r for r in baseline["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
@@ -577,19 +577,13 @@ jobs:
               assert storage["relation_measurement_bytes"]>0
               if c["predeadline_revisions"]==0:
                   assert storage["positive_indices"]==storage["relation_packets"]*edges
-              # Only the endpoint/analysis report separation changes identities
-              # and cache work. All measured structural summaries remain equal.
+              # The transport refactor does not change any committed format,
+              # analysis result, original projection work, or storage size.
               old=previous[row["case"]]
               assert c==old["configuration"]
-              changed={"head_checkpoint_hash","network_state_hash","behavior_journal_hash"}
-              assert {k:v[k] for k in old["correctness"] if k not in changed}=={
-                  k:x for k,x in old["correctness"].items() if k not in changed}
-              for phase in ("live","clean_restart","tail_restart"):
-                  assert {k:x for k,x in work[phase].items() if not k.startswith("timeline_cache_")}=={
-                      k:x for k,x in old["work"][phase].items() if not k.startswith("timeline_cache_")}
-              assert work["recovery"]==old["work"]["recovery"]
-              assert {k:x for k,x in storage.items() if k not in {"receipt_bytes","checkpoint_bytes"}}=={
-                  k:x for k,x in old["storage"].items() if k not in {"receipt_bytes","checkpoint_bytes"}}
+              assert v==old["correctness"]
+              assert work==old["work"]
+              assert storage==old["storage"]
               print("OBSERVATION_ANALYSIS_SEPARATION_JSON="+json.dumps({
                   "case":row["case"],"actors":n,"known_dyads_per_wave":known,
                   "community_status":"OK" if reason is None else "NOT_RUN",
