@@ -107,7 +107,7 @@ Check every receipt and report identity, all 28 commits and nine forecasts
 per trajectory, complete six rolling comparisons per horizon, invalid
 registration/tampering and explicit gates.
 
-Predeclared test expectations (not yet actual exact-head CI results):
+[Native CI #58](https://github.com/qigao/SocioLab/actions/runs/46294318325) SUCCESS at exact head `5e5c623e58070024058525b1590f9dd9e26e9445`. Actual report hash `sha256:141234cb8df8bca26c87b284f7eca7c3105729d33da0bf5203672e81b38b9976`. Verified expectations:
 persistence has zero false alerts in four stationary trajectories and
 four detections in the changed condition, at the first changed target
 wave for each horizon. Both complete origin and target coverage remain
@@ -116,14 +116,10 @@ and origin coverage, with target delay zero and origin delay one/two
 waves; full Brier and formation signals are unavailable. No issuance
 loss in this generator. These are strong engineering controls with
 small sample size, not estimates of real false-alarm rates or a qualified
-production detector. Full local checkout remains blocked by GitHub DNS;
-native CI is the gate.
+production detector. Full local checkout was blocked by GitHub DNS; actual native CI is the acceptance evidence.
 
 ## Next R6f.4c
 
-Predeclare separate calibration and held-out seeds and less extreme
-regime changes, candidate thresholds and a selection rule using only
-calibration trajectories; then evaluate the frozen selected policy on
-held-out trajectories with unavailable and missed detections retained.
+[R6f.4c](observation-network-monitor-calibration.md) registers separate calibration and holdout seeds, candidate thresholds and a selection rule; evaluates the frozen selected policy on a weaker shift without reselection.
 No adaptive model update until a separately qualified future-outcome
 protocol establishes its value.

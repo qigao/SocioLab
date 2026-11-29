@@ -14,6 +14,7 @@ from sociolab import observation_protocol as op
 from sociolab import observation_store as receipts
 from sociolab import network_horizon_forecast as network
 from sociolab import network_monitor_study as study
+from sociolab import network_monitor_calibration as calibration
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -569,3 +570,115 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
             "replicates":[{k:v for k,v in row.items() if k!="horizons"} for row in report["replicates"]],
             "conditions":report["conditions"]},sort_keys=True),flush=True)
+
+
+    def test_registered_monitor_threshold_calibration_and_untouched_holdout(self):
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(14)]
+        plan=network.freeze_network_forecast_plan(op.freeze_observation_protocol(spec),
+            initial_history_waves=4,horizons=[1,2])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            brier_increase=.2,coverage_drop=.1,transition_rate_change=.2)
+        # Use a less extreme shift than R6f.4b, and a distinct, smaller
+        # shift in the untouched holdout. All settings precede execution.
+        cal_seeds={"stationary":[401,402,403],"regime_change":[411,412,413],
+            "observation_loss":[421,422,423]}
+        test_seeds={"stationary":[501,502,503],"regime_change":[511,512,513],
+            "observation_loss":[521,522,523]}
+        settings={"change_wave_index":9,"baseline_flip_rate":.06,"missing_rows":3}
+        train=study.freeze_network_monitor_study(plan,monitor,seeds=cal_seeds,
+            changed_flip_rate=.45,**settings)
+        held=study.freeze_network_monitor_study(plan,monitor,seeds=test_seeds,
+            changed_flip_rate=.24,**settings)
+        candidates={"brier_increase":[.05,.12,.2,.35,.9],
+            "coverage_drop":[.05,.1,.2,.3],
+            "transition_rate_change":[.05,.1,.2,.35,.9]}
+        gates={"maximum_false_alarm":1/3,"minimum_detection":2/3}
+        frozen=calibration.freeze_network_monitor_calibration(train,held,candidates=candidates,**gates)
+        with self.assertRaisesRegex(ValueError,"disjoint"):
+            calibration.freeze_network_monitor_calibration(train,train,candidates=candidates,**gates)
+        with self.assertRaisesRegex(ValueError,"sorted distinct"):
+            calibration.freeze_network_monitor_calibration(train,held,
+                candidates={**candidates,"coverage_drop":[.1,.1]},**gates)
+        forged=deepcopy(frozen)
+        forged["minimum_detection"]=1
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            calibration.run_network_monitor_calibration(forged)
+        with patch.object(study,"run_network_monitor_study",wraps=study.run_network_monitor_study) as runs:
+            result=calibration.run_network_monitor_calibration(frozen)
+        self.assertEqual(runs.call_count,2)
+        self.assertEqual(runs.call_args_list[0].args[0],train)
+        policy=result["selected_policy"]
+        self.assertIsNotNone(policy)
+        actual_holdout=runs.call_args_list[1].args[0]
+        self.assertEqual(actual_holdout["seeds"],test_seeds)
+        self.assertEqual(actual_holdout["changed_flip_rate"],.24)
+        self.assertEqual(actual_holdout["monitor_plan"]["thresholds"],policy["thresholds"])
+        self.assertEqual(policy["holdout_study_plan_hash"],actual_holdout["plan_hash"])
+        self.assertEqual(policy["holdout_monitor_plan_hash"],actual_holdout["monitor_plan"]["plan_hash"])
+        self.assertEqual(policy["policy_hash"],_digest({k:v for k,v in policy.items() if k!="policy_hash"}))
+        self.assertEqual(policy["thresholds"]["coverage_drop"],.1)
+        self.assertEqual(result["calibration_report"]["replicate_count"],9)
+        self.assertEqual(result["holdout_report"]["replicate_count"],9)
+        cal_rows=result["calibration_report"]["replicates"]
+        held_rows=result["holdout_report"]["replicates"]
+        self.assertFalse({r["protocol_hash"] for r in cal_rows}&{r["protocol_hash"] for r in held_rows})
+        self.assertTrue(all(r["committed_request_count"]==28 and r["forecast_count"]==9
+            for r in cal_rows+held_rows))
+        for family in calibration.FAMILIES:
+            family_result=result["calibration_candidates"][family]
+            rows=family_result["candidates"]
+            self.assertEqual([r["threshold"] for r in rows],candidates[family])
+            eligible=[r for r in rows if r["eligible"]]
+            chosen=min(eligible,key=lambda r:(-r["worst_detection_lower_bound"],
+                r["worst_false_alarm_upper_bound"],r["worst_mean_miss_penalized_delay"],-r["threshold"]))
+            self.assertEqual(family_result["selected_threshold"],chosen["threshold"])
+            self.assertEqual(policy["thresholds"][family],chosen["threshold"])
+            self.assertLessEqual(chosen["worst_false_alarm_upper_bound"],gates["maximum_false_alarm"])
+            self.assertGreaterEqual(chosen["worst_detection_lower_bound"],gates["minimum_detection"])
+            self.assertFalse(rows[-1]["eligible"])
+            validation=result["holdout_validation"][family]
+            self.assertEqual(validation["threshold"],chosen["threshold"])
+            # Independent verification: selected candidate reclassification
+            # must agree with actual held-out monitor status aggregation.
+            _,positive,_=calibration.FAMILIES[family]
+            for detail in validation["details"]:
+                horizon=next(h for h in result["holdout_report"]["conditions"][positive]["horizons"]
+                    if h["horizon"]==detail["horizon"])
+                direct=horizon["signals"][detail["signal"]]
+                self.assertEqual(detail["detection"],direct["postchange_alarms"])
+                self.assertEqual(detail["delay_among_detected_only"],direct["delay_among_detected_only"])
+        coverage=result["holdout_validation"]["coverage_drop"]
+        self.assertEqual(coverage["worst_false_alarm_upper_bound"],0)
+        self.assertEqual(coverage["worst_detection_lower_bound"],1)
+        for h in result["holdout_report"]["conditions"]["observation_loss"]["horizons"]:
+            self.assertEqual(h["signals"]["model.persistence.brier_increase"]["postchange_alarms"][
+                "n_not_estimable"],3)
+        self.assertEqual(result["status"],"HELDOUT_GATES_MET" if all(
+            row["meets_registered_gates"] for row in result["holdout_validation"].values())
+            else "HELDOUT_GATES_NOT_MET")
+        self.assertFalse(result["holdout_used_for_selection"])
+        self.assertFalse(result["thresholds_reselected_after_holdout"])
+        self.assertFalse(result["automatic_model_update"])
+        self.assertEqual(result["result_hash"],_digest({k:v for k,v in result.items() if k!="result_hash"}))
+        # Reuse the real calibration artifact for an impossible registered
+        # threshold grid to exercise the holdout-access gate without another
+        # expensive receipt run. It must not execute any held-out study.
+        impossible=calibration.freeze_network_monitor_calibration(train,held,
+            candidates={**candidates,"brier_increase":[.9,1.0]},**gates)
+        with patch.object(study,"run_network_monitor_study",
+                return_value=result["calibration_report"]) as runs:
+            refused=calibration.run_network_monitor_calibration(impossible)
+        runs.assert_called_once_with(train)
+        self.assertEqual(refused["status"],"NO_ELIGIBLE_POLICY")
+        self.assertIsNone(refused["selected_policy"])
+        self.assertIsNone(refused["holdout_report"])
+        self.assertIsNone(refused["holdout_validation"])
+        print("NETWORK_MONITOR_CALIBRATION_JSON="+json.dumps({
+            "plan_hash":frozen["plan_hash"],"report_hash":result["result_hash"],
+            "policy":policy,"status":result["status"],
+            "calibration_candidates":result["calibration_candidates"],
+            "holdout_validation":result["holdout_validation"]},sort_keys=True),flush=True)
