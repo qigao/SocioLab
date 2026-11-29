@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -592,9 +593,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                     after=None if args.after is None else read_study_json(args.after),limit=args.limit)
             elif args.action == "serve":
                 from .observation_service import serve_observation_store
-                serve_observation_store(args.store,args.address,checkpoint_key=args.checkpoint_key,
-                    checkpoint_every=args.checkpoint_every,
-                    tls_config=None if args.tls_config is None else read_study_json(args.tls_config))
+                stopping=False
+                def request_stop(signum,frame):
+                    nonlocal stopping
+                    # No locks, I/O, or exception in the signal handler.
+                    stopping=True
+                previous={sig:signal.signal(sig,request_stop)
+                    for sig in (signal.SIGTERM,signal.SIGINT)}
+                try:
+                    serve_observation_store(args.store,args.address,checkpoint_key=args.checkpoint_key,
+                        checkpoint_every=args.checkpoint_every,
+                        tls_config=None if args.tls_config is None else read_study_json(args.tls_config),
+                        stop_requested=lambda:stopping)
+                finally:
+                    for sig,handler in previous.items():
+                        signal.signal(sig,handler)
                 return 0
             elif args.action == "rpc":
                 from .observation_service import call_observation_service
