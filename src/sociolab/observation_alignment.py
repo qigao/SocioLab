@@ -93,13 +93,13 @@ def _selected_sequences(cursors,maximum,minimum):
     return wanted
 
 
-def _capture_point(state,protocol,point,slot,expected):
+def _capture_point(state,protocol,point,available_by,expected):
     head=state["head"]
     cursor=_cursor(head,state["frozen"]["protocol_hash"])
     if cursor!=expected:
         raise ValueError("selected cursor does not identify an exact replayed commit")
     as_of=head["timeline"]["as_of"]
-    if op._time(as_of)>op._time(slot["as_of"]):
+    if op._time(as_of)>op._time(available_by):
         raise ValueError("selected observation receipt exceeds common availability")
     wid=point["wave_id"]
     coverage=next(w for w in head["timeline"]["preflight"]["waves"] if w["wave_id"]==wid)
@@ -192,7 +192,7 @@ def _replay_alignment(path,dataset,plan,issued,binding,cursors,*,issuance_cursor
             protocol,points,positions=_bind(dataset,plan,state["frozen"],binding)
         if seq in wanted:
             i=wanted[seq]
-            selected[i]=_capture_point(state,protocol,points[i],plan["schedule"][i],cursors[i])
+            selected[i]=_capture_point(state,protocol,points[i],plan["schedule"][i]["as_of"],cursors[i])
         if issuance_cursor is not None and seq==issuance_cursor["sequence"]:
             if issuance_cursor!=_cursor(head,state["frozen"]["protocol_hash"]):
                 raise ValueError("issuance head does not identify an exact replayed commit")
@@ -365,7 +365,7 @@ class CrossStoreAlignmentConsumer:
                 protocol,points,positions=_bind(dataset,plan,current["frozen"],binding)
             i=wanted.get(at)
             if i is not None and i not in selected:
-                selected[i]=_capture_point(current,protocol,points[i],plan["schedule"][i],cursors[i])
+                selected[i]=_capture_point(current,protocol,points[i],plan["schedule"][i]["as_of"],cursors[i])
         if state is not None:
             capture(state)
         for at,i in wanted.items():

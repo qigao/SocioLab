@@ -1,0 +1,64 @@
+{
+  "source": "Actual native incremental work counts and online score parity, synthetic only",
+  "run": 46285611383,
+  "job": 141417430486,
+  "head": "155c6a44416209d0a796f2aeafeddda97b362061",
+  "conclusion": "success",
+  "logged_test_methods": 538,
+  "logged_workloads": {
+    "OBSERVATION_BENCHMARK_CASE": 12,
+    "OBSERVATION_SERVICE_BENCHMARK": 4,
+    "OBSERVATION_MTLS_BENCHMARK": 4
+  },
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:3e21de83f2bacf6014a4ce2846daafef8924ad5be3c12bdd42fa9c0c845b6aaa",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:f10d314d96808c9b5eb06d7436167dc63cb36f2b67bdee62146fc4621579807d",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:7e52b84abcf1ca603262b58ccfc72d82022ad3be9bcedc11186ac599e2001e47"
+  },
+  "incremental": [
+    {
+      "origin": "w4",
+      "r5_point_computations": 4,
+      "receipt_reads": 13,
+      "semantic_frames": 4,
+      "source_snapshots": 16,
+      "unchanged_repeat_added_work": 0,
+      "wave_matrix_computations": 4
+    },
+    {
+      "origin": "w5",
+      "r5_point_computations": 1,
+      "receipt_reads": 4,
+      "semantic_frames": 1,
+      "source_snapshots": 4,
+      "unchanged_repeat_added_work": 0,
+      "wave_matrix_computations": 1
+    },
+    {
+      "origin": "w6",
+      "r5_point_computations": 1,
+      "receipt_reads": 3,
+      "semantic_frames": 1,
+      "source_snapshots": 4,
+      "unchanged_repeat_added_work": 0,
+      "wave_matrix_computations": 1
+    }
+  ],
+  "scores": [
+    {
+      "actor_forecast_count": 12,
+      "evaluation_hash": "sha256:a53b04fb568a6eada9ec4e3b8c953bb4fd497a787aa89dc26e30db83cbc11c65",
+      "offline_equal": true,
+      "scored_folds": 3,
+      "warm_feature_recomputations": 0,
+      "warm_receipt_reads": 1
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 15319937560,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:bcddd4ba5d15dc7698ebd7c8374a0265f197c2596706d91aea1105bcabc7262f"
+    }
+  ]
+}

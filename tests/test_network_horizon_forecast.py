@@ -1,0 +1,130 @@
+"""Actual stopped R5 receipt forecasts of direct synthetic relation horizons."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from sociolab import observation_protocol as op
+from sociolab import observation_store as receipts
+from sociolab import network_horizon_forecast as network
+from sociolab.observation_changes import CURSOR
+from sociolab.semantic_llm import _digest
+from test_observation_protocol import protocol, at, relation_rows
+from test_observation_store import request, stream
+
+
+@unittest.skipUnless(os.name=="posix","shared receipt store requires POSIX flock")
+class NetworkHorizonForecastTests(unittest.TestCase):
+    def test_direct_horizon_controls_coverage_exact_receipts_and_withdrawal(self):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"network"
+        spec=protocol()
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(7)]
+        frozen=op.freeze_observation_protocol(spec)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=3,horizons=[1,2])
+        self.assertEqual([f["origin_wave_id"] for f in plan["folds"]],["w2","w3","w4"])
+        for history,horizons in ((2,[1,2]),(3,[2,1]),(3,[1,1]),(3,[4]),(5,[1,2])):
+            with self.subTest(history=history,horizons=horizons),self.assertRaises(ValueError):
+                network.freeze_network_forecast_plan(frozen,initial_history_waves=history,horizons=horizons)
+        receipts.initialize_observation_store(path,frozen)
+        a={(0,1),(1,2),(2,3),(3,0)}
+        b={(0,2),(1,3),(2,0),(3,1)}
+        pins=[]
+        forecasts=[]
+        def cursor(row):
+            return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
+        def packet(i,kind,values):
+            p=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+            p.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+            return p
+        for i in range(7):
+            unknown=[(0,1)] if i==6 else []
+            relation=packet(i,"relation",relation_rows(a if i%2==0 else b,unknown=unknown))
+            behavior=packet(i,"behavior",[1,2,4,5])
+            _,rows=stream(path,request(f"rel-{i}","submit",at(7*(i+1),.5),relation),
+                request(f"beh-{i}","submit",at(7*(i+1),1),behavior))
+            if i==2:
+                with self.assertRaisesRegex(ValueError,"precedes mapped wave closure"):
+                    network.issue_network_forecast(path,plan,origin_wave_id="w2",
+                        history_cursors=pins+[cursor(rows[-1])])
+            _,[closed]=stream(path,request(f"close-{i}","advance",at(7*(i+1),2)))
+            pins.append(cursor(closed))
+            if 2<=i<=4:
+                forecast=network.issue_network_forecast(path,plan,origin_wave_id=f"w{i}",
+                    history_cursors=pins[:])
+                self.assertEqual(forecast["issuance_head"],pins[-1])
+                direct=forecast["horizon_forecasts"]
+                self.assertEqual(direct[0]["probability_present"]["direct_transition_frequency"],
+                    {"absent":.5,"present":0.0})
+                self.assertEqual(direct[1]["probability_present"]["direct_transition_frequency"],
+                    {"absent":0.0,"present":1.0})
+                self.assertEqual(direct[0]["origin_risk_counts"],{"absent":8,"present":4})
+                forecasts.append(forecast)
+            if i==3:
+                with self.assertRaisesRegex(ValueError,"actual origin head"):
+                    network.issue_network_forecast(path,plan,origin_wave_id="w2",history_cursors=pins[:3])
+        manifest=[{"forecast":forecast,"target_cursors":pins[i+1:i+3]}
+            for i,forecast in zip(range(2,5),forecasts)]
+        report=network.evaluate_network_forecasts(path,plan,manifest)
+        self.assertEqual(report["fold_count"],3)
+        first=report["scores"][0]["horizons"]
+        self.assertEqual((first[0]["observed_formations"],first[0]["observed_dissolutions"]),(4,4))
+        self.assertEqual((first[1]["observed_formations"],first[1]["observed_dissolutions"]),(0,0))
+        self.assertAlmostEqual(first[0]["models"]["persistence"]["brier_complete"],2/3)
+        self.assertAlmostEqual(first[0]["models"]["direct_transition_frequency"]["brier_complete"],1/6)
+        self.assertEqual(first[1]["models"]["direct_transition_frequency"]["brier_complete"],0)
+        last=report["scores"][-1]["horizons"][1]
+        self.assertEqual(last["transition_counts"]["present"]["unknown"],1)
+        self.assertEqual(last["observed_dissolutions"],0)
+        for model in last["models"].values():
+            self.assertEqual((model["n_planned"],model["n_scored"]),(12,11))
+            self.assertIsNone(model["brier_complete"])
+            self.assertEqual(model["strata"]["present"]["n_missing_target"],1)
+        self.assertAlmostEqual(report["horizons"][0]["direct_minus_persistence_brier"],-.5)
+        self.assertIsNone(report["horizons"][1]["direct_minus_persistence_brier"])
+        self.assertFalse(report["probability_calibration_established"])
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        forged=deepcopy(forecasts[0])
+        forged["horizon_forecasts"][0]["probability_present"]["direct_transition_frequency"]["absent"]=.9
+        forged["forecast_hash"]=_digest({k:v for k,v in forged.items() if k!="forecast_hash"})
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            network.score_network_forecast(path,plan,forged,target_cursors=pins[3:5])
+        with self.assertRaisesRegex(ValueError,"target cursors must follow"):
+            network.score_network_forecast(path,plan,forecasts[0],target_cursors=pins[2:4])
+        with self.assertRaisesRegex(ValueError,"all planned"):
+            network.evaluate_network_forecasts(path,plan,manifest[:-1])
+        # Later correction cannot silently replace the deadline-pinned
+        # future endpoint, even when a newer store head is available.
+        predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
+            if slot["wave_id"]=="w6" and slot["stream"]=="relation")
+        revised={**relation,"source_revision":"relation-6-late","measurements":relation_rows(a)}
+        _,[late]=stream(path,request("late","revise",at(50),revised,
+            predecessor=predecessor,review="synthetic-review:late-control"))
+        self.assertEqual(network.evaluate_network_forecasts(path,plan,manifest),report)
+        with self.assertRaisesRegex(ValueError,"exceeds common availability"):
+            network.score_network_forecast(path,plan,forecasts[-1],target_cursors=[pins[5],cursor(late)])
+        # Empty or unsupported strata are not filled with a zero probability.
+        from sociolab.partial_changes import _EndpointWave
+        empty=_EndpointWave(0,"empty",tuple((k,0) for k,_ in
+            op.blocks.row_masks(relation_rows(set()))))
+        current=_EndpointWave(2,"current",op.blocks.row_masks(relation_rows(a)))
+        missing_support=network._fit_horizons(plan["folds"][0],{
+            0:(empty,None),1:(empty,None),2:(current,None)})[1]
+        self.assertIsNone(missing_support["probability_present"]["direct_transition_frequency"]["present"])
+        score=network._score_model(missing_support["probability_present"]["direct_transition_frequency"],
+            network._counts(current,current,12),missing_support["origin_risk_counts"])
+        self.assertEqual(score["strata"]["present"]["n_missing_prediction"],4)
+        self.assertIsNone(score["brier_complete"])
+        print("NETWORK_HORIZON_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
+        withdrawn={**behavior,"source_revision":"behavior-6-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
+            if slot["wave_id"]=="w6" and slot["stream"]=="behavior")
+        stream(path,request("withdraw","revise",at(51),withdrawn,
+            predecessor=predecessor,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            network.evaluate_network_forecasts(path,plan,manifest)
