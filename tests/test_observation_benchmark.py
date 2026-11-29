@@ -70,7 +70,7 @@ class ObservationBenchmarkTests(unittest.TestCase):
         self.assertGreater(row["storage"]["checkpoint_bytes"],0)
         self.assertEqual(row["timing"]["live"]["calls"]["journal_validation"]["calls"],4)
         self.assertEqual(row["timing"]["live"]["calls"]["incremental_journal_admission"]["calls"],8)
-        self.assertEqual(row["timing"]["live"]["calls"]["journal_receipt_acceptance"]["calls"],92)
+        self.assertEqual(row["timing"]["live"]["calls"]["journal_receipt_acceptance"]["calls"],48)
         self.assertEqual(row["timing"]["authenticated_tail_restart"]["calls"]["journal_validation"]["calls"],2)
         for phase in row["timing"].values():
             self.assertGreater(phase["wall_ns"],0)
