@@ -21,7 +21,7 @@ from test_observation_protocol import fixture, ACTORS
 from test_observation_store import request, when
 
 
-@unittest.skipUnless(os.name=="posix","private service requires POSIX storage")
+@unittest.skipUnless(sys.platform=="linux","supervised local service requires Linux")
 class ObservationServiceTests(unittest.TestCase):
     def setUp(self):
         self.temp=TemporaryDirectory()
@@ -125,6 +125,13 @@ class ObservationServiceTests(unittest.TestCase):
             with raw.makefile("rb") as incoming:
                 malformed=json.loads(incoming.readline())
         self.assertEqual(malformed["error"]["code"],"INVALID_REQUEST")
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as raw:
+            raw.settimeout(5)
+            raw.connect(str(self.address))
+            raw.sendall(b"["*3000+b"0"+b"]"*3000+b"\n")
+            with raw.makefile("rb") as incoming:
+                nested=json.loads(incoming.readline())
+        self.assertEqual(nested["error"]["code"],"INVALID_REQUEST")
         page=self.call("changes",{"after":baseline,"limit":service.MAX_CAPACITY})
         self.assertEqual(page["events"],[row["change_event"] for row in rows])
         analysis=self.call("analysis",{"cursor":latest,"wait_ms":5000})
@@ -193,6 +200,65 @@ class ObservationServiceTests(unittest.TestCase):
                 owner.join(15)
                 self.assertFalse(owner.is_alive())
         self.assertTrue(errors.empty())
+
+    def test_drip_fed_incomplete_request_cannot_hold_client_slot_forever(self):
+        admitted,finished=Event(),Event()
+        errors=Queue()
+        actual=service._UnixServer.process_request_thread
+        def observed(server,connection,peer):
+            admitted.set()
+            try:
+                return actual(server,connection,peer)
+            finally:
+                finished.set()
+        def run():
+            try:
+                service.serve_observation_store(self.path,self.address)
+            except BaseException as error:
+                errors.put(error)
+        with patch.object(service,"MAX_CLIENTS",1), \
+                patch.object(service,"CONNECTION_LIFETIME_SECONDS",1.0), \
+                patch.object(service._UnixServer,"process_request_thread",observed):
+            owner=Thread(target=run)
+            owner.start()
+            try:
+                deadline=monotonic()+15
+                while monotonic()<deadline and owner.is_alive():
+                    try:
+                        raw=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+                        raw.connect(str(self.address))
+                        break
+                    except (FileNotFoundError,ConnectionRefusedError):
+                        raw.close()
+                        sleep(.01)
+                else:
+                    self.fail("service did not become ready")
+                with raw:
+                    raw.settimeout(.2)
+                    self.assertTrue(admitted.wait(3))
+                    # Keep sending bytes with gaps far below the idle
+                    # timeout; never complete an input frame.
+                    deadline=monotonic()+5
+                    while not finished.is_set() and monotonic()<deadline:
+                        try:
+                            raw.sendall(b" ")
+                            if raw.recv(1)==b"":
+                                break
+                        except TimeoutError:
+                            continue
+                        except (BrokenPipeError,ConnectionResetError):
+                            break
+                    self.assertTrue(finished.wait(3))
+                    finished.clear()
+                    self.assertEqual(self.call("head",{})["receipt"]["sequence"],0)
+                    self.assertTrue(finished.wait(3))
+            finally:
+                if owner.is_alive():
+                    self.call("shutdown",{})
+                owner.join(15)
+                self.assertFalse(owner.is_alive())
+        self.assertTrue(errors.empty())
+        self.assertEqual(store.inspect_observation_store(self.path)["sequence"],0)
 
     def test_owner_preparation_failure_stops_service_without_committing_request(self):
         errors=Queue()
