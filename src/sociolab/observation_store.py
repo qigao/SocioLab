@@ -253,7 +253,7 @@ def _commit(root,state,request,*,cache=None,prepare=None):
     return next_state,_receipt(next_state,next_state["head"],"APPLIED")
 
 
-def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None,_recovery=None):
+def consume_observation_stream(path,source,output,*,_projection=None,_timeline_cache=None,_recovery=None,_feed=None,_emit_changes=False):
     """Commit one local receipt/control per JSONL line, acknowledge after publish.
 
     EOF stops normally. An invalid line stops without committing that line;
@@ -262,26 +262,40 @@ def consume_observation_stream(path,source,output,*,_projection=None,_timeline_c
     def invalid(_):
         raise ValueError("nonfinite request JSON number")
     processed=0
-    with _locked_store(path) as root:
-        visitor=None if _projection is None else _projection.visit
-        if _recovery is None:
-            state,_=_load(root,visitor=visitor,cache=_timeline_cache)
-        else:
-            state=_recovery.load(root)
-        while True:
-            line=source.readline(MAX_LINE_CHARACTERS+1)
-            if not line:
-                if _recovery is not None:
-                    _recovery.finish(root,state)
-                return processed
-            processed+=1
-            if len(line)>MAX_LINE_CHARACTERS:
-                raise ValueError("observation request exceeds line budget")
-            try:
-                request=json.loads(line,object_pairs_hook=unique_object,parse_constant=invalid)
-                state,receipt=_commit(root,state,request,cache=_timeline_cache,prepare=visitor)
-            except ValueError as error:
-                raise ValueError(f"observation input line {processed}: {error}") from error
-            if _recovery is not None and receipt["status"]=="APPLIED":
-                _recovery.committed(root,state)
-            _write_receipt(output,receipt if _projection is None else _projection.receipt(receipt))
+    try:
+        with _locked_store(path) as root:
+            visitor=None if _projection is None else _projection.visit
+            if _recovery is None:
+                state,_=_load(root,visitor=visitor,cache=_timeline_cache)
+            else:
+                state=_recovery.load(root)
+            if _feed is not None:
+                _feed._start(root,_projection)
+            while True:
+                line=source.readline(MAX_LINE_CHARACTERS+1)
+                if not line:
+                    if _recovery is not None:
+                        _recovery.finish(root,state)
+                    return processed
+                processed+=1
+                if len(line)>MAX_LINE_CHARACTERS:
+                    raise ValueError("observation request exceeds line budget")
+                try:
+                    request=json.loads(line,object_pairs_hook=unique_object,parse_constant=invalid)
+                    state,receipt=_commit(root,state,request,cache=_timeline_cache,prepare=visitor)
+                except ValueError as error:
+                    raise ValueError(f"observation input line {processed}: {error}") from error
+                event=None
+                if receipt["status"]=="APPLIED":
+                    if _feed is not None:
+                        event=_feed._publish(state["head"],_projection.rows[-1])
+                    if _recovery is not None:
+                        _recovery.committed(root,state)
+                result=receipt if _projection is None else _projection.receipt(receipt)
+                if _emit_changes:
+                    result["change_event"]=event
+                    result["result_hash"]=_digest({k:v for k,v in result.items() if k!="result_hash"})
+                _write_receipt(output,result)
+    finally:
+        if _feed is not None:
+            _feed._close()
