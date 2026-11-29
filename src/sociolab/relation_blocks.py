@@ -3,26 +3,21 @@
 Known target runs are half-open actor-index ranges; positive targets are
 sparse sorted indices inside those runs. Every other dyad is unknown.
 """
-from itertools import groupby
-
 KIND="relation.block.observed"
 MAX_ACTORS=200
 
 
-def pack_rows(matrix):
-    """Encode an already validated dense source packet at its admission boundary."""
-    rows=[]
-    for row in matrix:
-        known=[]
-        for present,items in groupby(enumerate(row),key=lambda item:item[1] is not None):
-            if present:
-                start,_=next(items)
-                end=start+1
-                for j,_ in items:
-                    end=j+1
-                known.append([start,end])
-        rows.append({"known":known,"positive":[j for j,x in enumerate(row) if x==1]})
-    return rows
+def known_runs(mask):
+    """Return the canonical disjoint half-open runs of a target bitset."""
+    runs=[]
+    while mask:
+        start=(mask & -mask).bit_length()-1
+        shifted=mask>>start
+        width=(shifted ^ (shifted+1)).bit_length()-1
+        end=start+width
+        runs.append([start,end])
+        mask^=(1<<end)-(1<<start)
+    return runs
 
 
 def known_mask(row):
@@ -58,7 +53,17 @@ def validate_rows(rows,n):
             previous=j
 
 
-def counts(payload):
-    rows=payload["rows"]
+def counts(rows):
     return (sum(end-start for row in rows for start,end in row["known"]),
             sum(len(row["positive"]) for row in rows))
+
+
+def row_masks(rows):
+    return tuple((known_mask(row),sum(1<<j for j in row["positive"])) for row in rows)
+
+
+def positive_edges(actors,rows):
+    """Enumerate only positive measured dyads in canonical actor order."""
+    for i,row in enumerate(rows):
+        for j in row["positive"]:
+            yield actors[i],actors[j]
