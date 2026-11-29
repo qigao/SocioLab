@@ -3,26 +3,7 @@ name: Observation journal bridge native validation
 on:
   pull_request:
     branches:
-      - feat/observation-receipt-store
-      - feat/observation-journal-bridge
-      - feat/observation-incremental-stream
-      - feat/observation-point-index
-      - feat/observation-persistent-checkpoint
-      - feat/observation-change-subscription
-      - feat/observation-scaling-benchmark
-      - feat/observation-owned-state-reuse
-      - feat/observation-incremental-journal-validation
-      - feat/observation-shared-prefix
-      - feat/observation-sparse-relation-blocks
-      - feat/observation-sparse-ingress
-      - feat/observation-large-sparse-validation
-      - feat/observation-large-structure-analysis
-      - feat/observation-analysis-scheduler
-      - feat/observation-local-service
-      - feat/observation-process-analysis
-      - feat/observation-mtls-service
-      - feat/observation-supervised-runtime
-      - feat/observation-audit-credentials
+      - 'feat/observation-*'
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 

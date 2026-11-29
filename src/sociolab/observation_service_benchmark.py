@@ -101,10 +101,9 @@ class _RPCMeasurements:
 
 
 def _audit_summary(path,meter,initial,rows,retry):
-    records=[json.loads(line) for line in path.read_text().splitlines()]
-    intents,outcomes=audit._verify_closed_records(records)
+    records,intents,outcomes=audit.read_operation_audit(path)
     if (records[0]["head"]!={k:initial[k] for k in ("sequence","checkpoint_hash","protocol_hash")} or
-            records[-1]["status"]!="CLOSED" or records[-1]["incomplete_intents"] or
+            records[-1]["kind"]!="STOP" or records[-1]["status"]!="CLOSED" or records[-1]["incomplete_intents"] or
             path.stat().st_mode&0o777!=0o600):
         raise RuntimeError("benchmark TLS audit lacks the exact completed private listener lifetime")
     principals={method:sha256(ssl.PEM_cert_to_DER_cert(Path(config["certificate"]).read_text())).hexdigest()

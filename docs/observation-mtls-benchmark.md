@@ -39,7 +39,7 @@ Each case must match the corresponding core benchmark's authoritative receipt ha
 
 Verify the completed private audit chain, exact start cursor, each authenticated method principal, paired intent/outcome, equality with actual client RPC outcomes, and precise submit receipt status and cursor (including duplicate). Require a normal STOP with no incomplete intents. Record audit byte count, record count and final record hash, not private keys or measurement payloads. This is internal hash-chain verification, not external signature verification. Audit and receipt sizes are reported separately; cache envelope size includes local path metadata and is not a transport identity gate.
 
-Retain both actual JSON reports and separate per-case native log records. 525 planned tests, twelve core + four IPC + four mTLS workloads. Exact-head CI pending. No TLS performance numbers claimed before successful measurement.
+Retain both actual JSON reports and separate per-case native log records. 525 planned tests, twelve core + four IPC + four mTLS workloads. [Native CI #27](https://github.com/qigao/SocioLab/actions/runs/46257101326) passed at exact head `f40e72b85cfcce0e7927e3e5e10abe8850a028c0`; see the [retained actual matched reports](experiments/2026-11-28-llm/native-run-27-observation-mtls-validation.json) and [operator deployment stage](observation-operator-audit.md).
 
 ## Next
 

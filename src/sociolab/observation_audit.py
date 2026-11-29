@@ -16,6 +16,8 @@ from .tracking_store import _fsync_directory
 
 SCHEMA="sociolab.observation-operation-audit.v1"
 MAX_AUDIT_REQUESTS=32768
+MAX_AUDIT_BYTES=128*1024*1024
+MAX_AUDIT_RECORD_BYTES=256*1024
 
 
 class _Audit:
@@ -108,35 +110,87 @@ class _Audit:
             self.stream.close()
 
 
-def _verify_closed_records(records):
-    """Verify the chain and intent/outcome pairing of a completed listener.
+def read_operation_audit(path):
+    """Read one stopped private audit, verifying its complete recorded prefix.
 
-    Shared native acceptance check for the actual retained audit records,
-    not a signature verifier or reconstruction of an interrupted log.
+    A missing STOP is evidence of an incomplete lifetime, not proof of rollback.
+    Partial records, inconsistent chains and changing files are rejected.
     """
-    if (not 2<=len(records)<=2*MAX_AUDIT_REQUESTS+2 or
-            records[0]["kind"]!="START" or records[-1]["kind"]!="STOP"):
-        raise ValueError("audit does not have a bounded completed lifetime")
+    records=[]
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as stream:
+        info=os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
+                stat.S_IMODE(info.st_mode)&0o077):
+            raise ValueError("operation audit must be a private owned regular file")
+        if not 0<info.st_size<=MAX_AUDIT_BYTES:
+            raise ValueError("operation audit byte budget exceeded or empty")
+        size=0
+        while True:
+            raw=stream.readline(MAX_AUDIT_RECORD_BYTES+1)
+            if not raw:
+                break
+            size+=len(raw)
+            if (size>info.st_size or len(raw)>MAX_AUDIT_RECORD_BYTES or
+                    len(records)>=2*MAX_AUDIT_REQUESTS+2 or not raw.endswith(b"\n")):
+                raise ValueError("audit record budget or incomplete frame")
+            try:
+                record=json.loads(raw)
+                canonical=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")+b"\n"
+            except (ValueError,RecursionError) as error:
+                raise ValueError("invalid audit JSON record") from error
+            if type(record) is not dict or canonical!=raw:
+                raise ValueError("audit record is not canonical")
+            records.append(record)
+        after=os.fstat(stream.fileno())
+        if (size!=info.st_size or after.st_size!=info.st_size or
+                after.st_mtime_ns!=info.st_mtime_ns or after.st_ctime_ns!=info.st_ctime_ns):
+            raise ValueError("operation audit changed while reading")
+    if not records or records[0].get("kind")!="START":
+        raise ValueError("audit does not begin with START")
+    common={"schema","sequence","previous_hash","kind","operational_time","record_hash"}
+    fields={"START":{"policy_hash","head"},"INTENT":{"principal","method"},
+        "OUTCOME":{"intent","status","error_code","receipt_status","cursor"},
+        "STOP":{"status","incomplete_intents"}}
     previous=None
     intents={}
     outcomes={}
     for i,record in enumerate(records):
+        kind=record.get("kind")
+        if (type(kind) is not str or kind not in fields or
+                set(record)!=common|fields[kind]):
+            raise ValueError("unexpected audit record fields")
         if (record["schema"]!=SCHEMA or type(record["sequence"]) is not int or
                 record["sequence"]!=i or record["previous_hash"]!=previous or
                 record["record_hash"]!=_digest({k:v for k,v in record.items() if k!="record_hash"})):
             raise ValueError("audit record sequence or hash chain differs")
         previous=record["record_hash"]
-        if 0<i<len(records)-1:
-            if record["kind"]=="INTENT":
-                intents[i]=record
-            elif record["kind"]=="OUTCOME":
-                ticket=record["intent"]
-                if type(ticket) is not int or ticket not in intents or ticket in outcomes:
-                    raise ValueError("audit outcome has no unique preceding intent")
-                outcomes[ticket]=record
-            else:
-                raise ValueError("unexpected audit record in listener lifetime")
-    if (len(intents)>MAX_AUDIT_REQUESTS or
-            records[-1]["incomplete_intents"]!=sorted(intents.keys()-outcomes.keys())):
-        raise ValueError("audit intent budget or incomplete intent summary differs")
-    return intents,outcomes
+        if kind=="START":
+            if i!=0:
+                raise ValueError("unexpected audit START")
+        elif kind=="INTENT":
+            if len(intents)>=MAX_AUDIT_REQUESTS:
+                raise ValueError("audit intent budget exceeded")
+            intents[i]=record
+        elif kind=="OUTCOME":
+            ticket=record["intent"]
+            if type(ticket) is not int or ticket not in intents or ticket in outcomes:
+                raise ValueError("audit outcome has no unique preceding intent")
+            outcomes[ticket]=record
+        elif (i!=len(records)-1 or record["status"] not in ("CLOSED","FAILED") or
+                record["incomplete_intents"]!=sorted(intents.keys()-outcomes.keys())):
+            raise ValueError("audit STOP or incomplete intent summary differs")
+    return records,intents,outcomes
+
+
+def inspect_operation_audit(path):
+    """Return aggregate operator evidence, never raw principal or source data."""
+    records,intents,outcomes=read_operation_audit(path)
+    final=records[-1]
+    return {"schema":"sociolab.observation-operation-audit-inspection.v1",
+        "status":final["status"] if final["kind"]=="STOP" else "NO_STOP",
+        "records":len(records),"intents":len(intents),"outcomes":len(outcomes),
+        "incomplete_intents":len(intents)-len(outcomes),
+        "remaining_intent_budget":MAX_AUDIT_REQUESTS-len(intents),
+        "final_record_hash":final["record_hash"],
+        "chain_verified":True,"externally_authenticated":False}

@@ -438,6 +438,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_rpc.add_argument("--tls-config", help="explicit client certificate, key, CA/CRL trust bundle and server hostname JSON")
     observation_rpc.add_argument("method", choices=("submit","head","changes","next","analysis","shutdown"))
     observation_rpc.add_argument("params", help="JSON file containing the exact method parameters")
+    observation_audit = observation_actions.add_parser("audit-inspect", help="verify a stopped private operation audit and report aggregate status")
+    observation_audit.add_argument("audit")
     observation_analyze = observation_actions.add_parser("analyze", help="analyze a verified committed snapshot outside the writer lock")
     observation_analyze.add_argument("store")
     observation_bridge = observation_actions.add_parser("bridge", help="replay a synthetic store through existing journal and network tracking engines")
@@ -598,6 +600,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .observation_service import call_observation_service
                 report = call_observation_service(args.address,args.method,read_study_json(args.params),
                     tls_config=None if args.tls_config is None else read_study_json(args.tls_config))
+            elif args.action == "audit-inspect":
+                from .observation_audit import inspect_operation_audit
+                report = inspect_operation_audit(args.audit)
             elif args.action == "analyze":
                 from .observation_analysis import analyze_observation_store
                 report = analyze_observation_store(args.store)
