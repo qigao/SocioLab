@@ -435,10 +435,10 @@ class SemanticPanelTests(unittest.TestCase):
         def submit(*requests):
             return [cursor(call("submit",{"request":q})["receipt"]) for q in requests][-1]
 
-        with patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads, \\
-                patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames, \\
-                patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers, \\
-                patch.object(alignment,"_cross_period",wraps=alignment._cross_period) as periods:
+        with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
+                patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames,
+                patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers,
+                patch.object(alignment,"_cross_period",wraps=alignment._cross_period) as periods):
             self.assertEqual(refresh(self.empty,[])["status"],"PENDING")
             self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(1,0,0,0))
             self.assertEqual(submit(*wave_requests(0,{(0,1),(1,2)},[1,3,2])),c0)
