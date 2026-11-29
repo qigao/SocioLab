@@ -25,6 +25,8 @@ ACTORS = ("A", "B", "C", "D")
 # Six origin feature waves; the seventh wave is a final outcome only.
 SUPPORT = (("A","C"), ("B","D"), ("A","B"), ("C","D"), ("A","D"), ("B","C"))
 ATTEND = (("A","B"), ("B","C","D"), ("A","C","D"), ("B","D"), ACTORS, ())
+COOPERATE = (("B",),("A","D"),("C",),("A","B","D"),("C","D"),("A","C"))
+SOURCE_FEATURE={"layer":"cooperation","state_directions":{"cooperation":True,"trust":False}}
 COEFFICIENTS = {"own_only": (0,0), "language_only": (2,0),
                 "network_only": (0,1), "joint": (2,1)}
 SOURCE = {"system":"fictional-control-outcome","attribute":"constructed_level",
@@ -58,6 +60,8 @@ def initial_feature_journal():
         {"actor":a,"population":"control-team","status":"present"},0),0,28) for a in ACTORS]
     batch.append(interval(raw("coverage","coverage.observed",
         {"population":"control-team","layer":"participation","actors":list(ACTORS),"status":"complete"},0),0,28))
+    batch.append(interval(raw("cooperation-coverage","coverage.observed",
+        {"population":"control-team","layer":"cooperation","actors":list(ACTORS),"status":"complete"},0),0,28))
     return ingest_records(empty("control-features"),batch,received_at=utc(0))
 
 
@@ -65,6 +69,10 @@ def feature_wave(dataset, store, plan, panel, i):
     slot = SCHEDULE[i]
     at, received = slot["start"]+1, slot["as_of"]
     batch, messages = [], []
+    for actor in COOPERATE[i]:
+        target=ACTORS[(ACTORS.index(actor)+1)%len(ACTORS)]
+        batch.append(raw(f"cooperation-{i}-{actor}","relation.observed",
+            {"layer":"cooperation","source":actor,"target":target,"directed":True,"strength":1},slot["start"]))
     if ATTEND[i]:
         aid = f"meeting-{i}"
         batch += [raw("entity-"+aid,"entity.observed",{"entity_id":aid,"entity_type":"activity"},at),
@@ -134,17 +142,20 @@ class ForecastControlTests(unittest.TestCase):
                 self.assertEqual(row["attendance"]["scope"],"COMPLETE_DECLARED_VIEW")
         self.assertEqual(self.history[-1][2]["waves"][:5],self.history[-2][2]["waves"])
 
-    def run_control(self,name):
+    def run_control(self,name,*,source_effect=None):
         language,network = COEFFICIENTS[name]
         outcomes = ingest_records(empty("control-outcomes-"+name),
             [raw("outcome-person-"+a,"entity.observed",{"entity_id":a,"entity_type":"person"},0)
              for a in ACTORS],received_at=utc(0))
         plan = freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
-            self.panel_plan,outcomes,outcome_source=SOURCE,action="support",initial_history_waves=4)
+            self.panel_plan,outcomes,outcome_source=SOURCE,action="support",initial_history_waves=4,
+            source_feature=None if source_effect is None else SOURCE_FEATURE)
         values,manifest,forecasts = [1,2,4,5],[],[]
         for i in range(7):
             if i:
                 values = expected_next(values,i-1,language,network)
+                if source_effect is not None:
+                    values=[v+source_effect*int(a in COOPERATE[i-1]) for a,v in zip(ACTORS,values)]
             self.assertTrue(all(SOURCE["minimum"]<=v<=SOURCE["maximum"] for v in values))
             outcomes = ingest_records(outcomes,outcome_batch(i,values),received_at=SCHEDULE[i]["as_of"])
             if manifest and manifest[-1]["target_cutoff"] is None:
@@ -157,8 +168,10 @@ class ForecastControlTests(unittest.TestCase):
                 self.assertEqual(forecast["models"]["language_network_ols"]["rank"],4)
                 # Compare against the known generating law, not a second
                 # fitted implementation of OLS or a post-selected threshold.
-                for got,want in zip(forecast["models"]["language_network_ols"]["coefficients"],
-                                    (1,1,language,network)):
+                full="language_network_ols" if source_effect is None else "language_network_source_ols"
+                expected=(1,1,language,network) if source_effect is None else (1,1,language,network,source_effect)
+                self.assertEqual(forecast["models"][full]["rank"],len(expected))
+                for got,want in zip(forecast["models"][full]["coefficients"],expected):
                     self.assertAlmostEqual(got,want,places=9)
                 manifest.append({"panel":panel,"forecast":forecast,"target_cutoff":None})
                 forecasts.append(forecast)
@@ -168,10 +181,12 @@ class ForecastControlTests(unittest.TestCase):
         self.assertEqual(result["actor_forecast_count"],12)
         for m in result["models"].values():
             self.assertEqual(m["n_evaluated"],12)
-        self.assertAlmostEqual(result["models"]["language_network_ols"]["metrics"]["raw"]["mae"],0,places=9)
+        full="language_network_ols" if source_effect is None else "language_network_source_ols"
+        self.assertAlmostEqual(result["models"][full]["metrics"]["raw"]["mae"],0,places=9)
         self.assertFalse(result["empirical_accuracy_established"])
         summary = {"schema":"sociolab.semantic-forecast-known-law-control.v1",
-            "scenario":name,"known_coefficients":[1,1,language,network],
+            "scenario":name if source_effect is None else f"{name}-cooperation-{source_effect}",
+            "known_coefficients":[1,1,language,network]+([] if source_effect is None else [source_effect]),
             "measurement_status":"SYNTHETIC_KNOWN_LAW_NOT_INDEPENDENT_EMPIRICAL_EVIDENCE",
             "forecast_hashes":[f["forecast_hash"] for f in forecasts],
             "coefficients":[{m:r["coefficients"] for m,r in f["models"].items()} for f in forecasts],
@@ -197,3 +212,16 @@ class ForecastControlTests(unittest.TestCase):
     def test_positive_control_joint_signal(self):
         m = self.run_control("joint")
         self.assertGreater(m["language_ols"]["metrics"]["raw"]["mae"],0.1)
+
+
+    def test_aligned_cooperation_positive_and_negative_controls(self):
+        for effect in (0,2):
+            with self.subTest(source_effect=effect):
+                models=self.run_control("joint",source_effect=effect)
+                augmented=models["language_network_source_ols"]["metrics"]["raw"]["mae"]
+                baseline=models["language_network_ols"]["metrics"]["raw"]["mae"]
+                self.assertAlmostEqual(augmented,0,places=9)
+                if effect:
+                    self.assertGreater(baseline,.1)
+                else:
+                    self.assertAlmostEqual(baseline,0,places=9)
