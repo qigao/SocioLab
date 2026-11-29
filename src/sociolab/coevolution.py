@@ -56,13 +56,11 @@ def _parameter_layout(panel: LongitudinalPanel) -> list[dict[str, object]]:
     return layout
 
 
-def _prepare_model(panel: LongitudinalPanel, spec: CoevolutionSpec, **settings):
+def _joint_data(panel: LongitudinalPanel, spec: CoevolutionSpec):
     behavior = validate_coevolution_input(panel, spec)
     waves = saom_wave_matrices(panel)
 
     from cusna.saom.data import SaomData
-    from cusna.saom.mom import MomEstimator
-    from cusna.saom.stats import BehEffectSpec, EffectSpec
 
     data = SaomData(waves, behavior=behavior)
     if data.symmetric:
@@ -75,6 +73,14 @@ def _prepare_model(panel: LongitudinalPanel, spec: CoevolutionSpec, **settings):
             or beh.range != spec.maximum - spec.minimum
             or np.any(beh.miss) or not np.array_equal(beh.imputed, behavior)):
         raise ValueError("upstream coevolution changed the declared behavior observations or bounds")
+    return data
+
+
+def _model_from_joint_data(panel: LongitudinalPanel, spec: CoevolutionSpec, data, **settings):
+    from cusna.saom.mom import MomEstimator
+    from cusna.saom.stats import BehEffectSpec, EffectSpec
+
+    beh = data.beh
     effects = [EffectSpec(name, dyn=name in _DYNAMIC_EFFECTS) for name in _NETWORK_EFFECTS]
     behavior_effects = [BehEffectSpec(name) for name in _BEHAVIOR_EFFECTS]
     estimator = MomEstimator(
@@ -141,6 +147,10 @@ def _prepare_model(panel: LongitudinalPanel, spec: CoevolutionSpec, **settings):
         "meaning": "declared joint model and genuine upstream targets; no coefficients have been estimated",
     }
     return estimator, report
+
+
+def _prepare_model(panel: LongitudinalPanel, spec: CoevolutionSpec, **settings):
+    return _model_from_joint_data(panel, spec, _joint_data(panel, spec), **settings)
 
 
 def coevolution_model_report(panel: LongitudinalPanel, spec: CoevolutionSpec) -> dict[str, object]:
