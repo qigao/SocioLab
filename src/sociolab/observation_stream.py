@@ -179,7 +179,8 @@ class _IncrementalProjection(bridge._Projection):
         return result
 
 
-def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None,checkpoint_every=8):
+def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None,checkpoint_every=8,
+        change_feed=None,emit_changes=False):
     """Replay once, then emit one aggregate receipt per committed JSONL line.
 
     One process owns the original store lock until EOF. Prepare derived state
@@ -188,6 +189,9 @@ def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None
     Optional authenticated private checkpoints accelerate process recovery;
     the numbered receipt files remain authoritative.
     """
+    if emit_changes and change_feed is None:
+        from .observation_changes import ObservationChangeFeed
+        change_feed=ObservationChangeFeed()
     cache=timeline._TimelineCache()
     projection=_IncrementalProjection(cache)
     recovery=None
@@ -197,4 +201,5 @@ def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None
     elif checkpoint_every!=8:
         raise ValueError("checkpoint interval requires a checkpoint key")
     return store.consume_observation_stream(path,source,output,
-        _projection=projection,_timeline_cache=cache,_recovery=recovery)
+        _projection=projection,_timeline_cache=cache,_recovery=recovery,
+        _feed=change_feed,_emit_changes=emit_changes)

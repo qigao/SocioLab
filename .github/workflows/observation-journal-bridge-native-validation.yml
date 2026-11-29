@@ -7,6 +7,7 @@ on:
       - feat/observation-journal-bridge
       - feat/observation-incremental-stream
       - feat/observation-point-index
+      - feat/observation-persistent-checkpoint
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -378,6 +379,39 @@ jobs:
               assert row["recovery"]["receipt_checkpoints_replayed"]==5
           assert rows[-1]["receipt"]["checkpoint_hash"]==oracle["head_checkpoint_hash"]
           print("OBSERVATION_RECOVERY_NATIVE_JSON="+json.dumps(rows[-1],sort_keys=True,allow_nan=False))
+          PY
+      - name: Validate live change delivery and exact cursor catch-up
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p test_observation_changes.py -v 2>&1 | tee validation-results/observation-changes.log
+          python -m sociolab observation store-init "$RUNNER_TEMP/observation-changes" validation-results/fictional-frozen.json > validation-results/changes-initial.json
+          python -m sociolab observation stream "$RUNNER_TEMP/observation-changes" --emit-changes < "$RUNNER_TEMP/observation-requests.jsonl" > validation-results/changes-live.jsonl
+          python -m sociolab observation changes "$RUNNER_TEMP/observation-changes" --limit 5 > validation-results/changes-page-1.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("validation-results")
+          first=json.loads((root/"changes-page-1.json").read_text())
+          assert first["has_more"]
+          (root/"changes-cursor.json").write_text(json.dumps(first["next_cursor"]))
+          PY
+          python -m sociolab observation changes "$RUNNER_TEMP/observation-changes" --after validation-results/changes-cursor.json --limit 5 > validation-results/changes-page-2.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("validation-results")
+          rows=[json.loads(line) for line in (root/"changes-live.jsonl").read_text().splitlines()]
+          first=json.loads((root/"changes-page-1.json").read_text())
+          second=json.loads((root/"changes-page-2.json").read_text())
+          events=first["events"]+second["events"]
+          assert len(rows)==9 and len(events)==10 and not second["has_more"]
+          assert events[0]["kind"]=="INITIALIZED"
+          assert events[1:]==[row["change_event"] for row in rows]
+          assert [e["cursor"]["sequence"] for e in events]==list(range(10))
+          assert all(e["previous_cursor"]==events[i-1]["cursor"] for i,e in enumerate(events) if i)
+          assert second["next_cursor"]==second["head_cursor"]
+          print("OBSERVATION_CHANGES_NATIVE_JSON="+json.dumps({"head_cursor":second["head_cursor"],"event_count":len(events),"final_event":events[-1]},sort_keys=True,allow_nan=False))
           PY
       - name: Retain native validation logs
         if: always()

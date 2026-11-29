@@ -433,6 +433,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_stream.add_argument("store")
     observation_stream.add_argument("--checkpoint-key", help="private external file containing 32 random bytes; enable authenticated recovery")
     observation_stream.add_argument("--checkpoint-every", type=int, default=8, help="checkpoint after this many committed requests, and on clean EOF")
+    observation_stream.add_argument("--emit-changes", action="store_true", help="include one aggregate change event for each new commit")
+    observation_changes = observation_actions.add_parser("changes", help="read a verified page of committed change events while writer is idle")
+    observation_changes.add_argument("store")
+    observation_changes.add_argument("--after", help="JSON file containing the exact last consumed cursor")
+    observation_changes.add_argument("--limit", type=int, default=16)
 
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
@@ -563,8 +568,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.action == "stream":
                 from .observation_stream import consume_observation_tracking_stream
                 consume_observation_tracking_stream(args.store, sys.stdin, sys.stdout,
-                    checkpoint_key=args.checkpoint_key, checkpoint_every=args.checkpoint_every)
+                    checkpoint_key=args.checkpoint_key, checkpoint_every=args.checkpoint_every,
+                    emit_changes=args.emit_changes)
                 return 0
+            elif args.action == "changes":
+                from .observation_changes import read_observation_changes
+                report = read_observation_changes(args.store,
+                    after=None if args.after is None else read_study_json(args.after),limit=args.limit)
             elif args.action == "bridge":
                 from .observation_journal_bridge import replay_observation_journal_bridge
                 report = replay_observation_journal_bridge(args.store)
