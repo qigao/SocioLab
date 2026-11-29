@@ -98,8 +98,6 @@ def _compute_main(channel,owner_pid):
 class _ComputeProcess:
     """One spawned child and one private channel; no executor or auto-respawn."""
     def __enter__(self):
-        if sys.platform!="linux":
-            raise ValueError("supervised live analysis requires Linux parent-death signaling")
         context=get_context("spawn")
         self.channel,child=context.Pipe(duplex=True)
         self.process=context.Process(target=_compute_main,args=(child,os.getpid()),
