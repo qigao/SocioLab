@@ -21,6 +21,7 @@ on:
       - feat/observation-local-service
       - feat/observation-process-analysis
       - feat/observation-mtls-service
+      - feat/observation-supervised-runtime
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 

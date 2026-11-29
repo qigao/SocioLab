@@ -3,6 +3,7 @@
 All certificates are generated for this run in a temporary private directory.
 No production key, remote service, or mocked TLS handshake is involved.
 """
+from copy import deepcopy
 from hashlib import sha256
 import json
 import os
@@ -19,6 +20,8 @@ import unittest
 from unittest.mock import patch
 
 from sociolab import observation_service as service
+from sociolab import observation_audit as audit
+from sociolab.semantic_llm import _digest
 from sociolab import observation_store as store
 from sociolab import observation_changes as changes
 from sociolab.observation_analysis import analyze_observation_store
@@ -55,6 +58,28 @@ def _certificate(root,name,authority,serial,*,server=False):
     return cert,key
 
 
+def _trust_bundle(root,name,authority,*,revoked=()):
+    directory=root/name
+    directory.mkdir()
+    ca,key=authority
+    index=directory/"index.txt"
+    index.write_text("")
+    (directory/"serial").write_text("1000\n")
+    (directory/"crlnumber").write_text("1000\n")
+    config=directory/"ca.cnf"
+    config.write_text("[ca]\ndefault_ca=issuer\n[issuer]\n"
+        f"database={index}\nprivate_key={key}\ncertificate={ca}\n"
+        f"new_certs_dir={directory}\nserial={directory/'serial'}\n"
+        f"crlnumber={directory/'crlnumber'}\ndefault_md=sha256\ndefault_crl_days=2\n")
+    for certificate in revoked:
+        _openssl("ca","-config",config,"-revoke",certificate,"-batch")
+    crl=directory/"issuer.crl"
+    _openssl("ca","-config",config,"-gencrl","-out",crl,"-batch")
+    bundle=directory/"trust.pem"
+    bundle.write_bytes(ca.read_bytes()+crl.read_bytes())
+    return bundle
+
+
 def _fingerprint(cert):
     return sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
 
@@ -69,6 +94,8 @@ class ObservationTLSTests(unittest.TestCase):
         ca=_authority(root,"trusted-ca")
         other=_authority(root,"untrusted-ca")
         server_cert,server_key=_certificate(root,"server",ca,2,server=True)
+        trust=_trust_bundle(root,"trusted",ca)
+        other_trust=_trust_bundle(root,"untrusted",other)
         clients={}
         permissions={}
         for serial,(name,methods) in enumerate((
@@ -76,16 +103,22 @@ class ObservationTLSTests(unittest.TestCase):
             ("publisher",["submit"]),
             ("administrator",["shutdown"]),
             ("unlisted",[]),
-            ("untrusted",[])),3):
+            ("untrusted",[]),
+            ("replacement",[])),3):
             cert,key=_certificate(root,name,other if name=="untrusted" else ca,serial)
             clients[name]={"schema":service.TLS_CLIENT,"certificate":str(cert),
-                "private_key":str(key),"ca":str(ca[0]),"server_hostname":"localhost"}
+                "private_key":str(key),"trust_bundle":str(trust),"server_hostname":"localhost"}
             if methods:
                 permissions[_fingerprint(cert)]=methods
-        cls.server_config={"schema":service.TLS_SERVER,"certificate":str(server_cert),
-            "private_key":str(server_key),"ca":str(ca[0]),"permissions":permissions}
+        cls.base_server_config={"schema":service.TLS_SERVER,"certificate":str(server_cert),
+            "private_key":str(server_key),"trust_bundle":str(trust),"permissions":permissions}
         cls.clients=clients
-        cls.other_ca=str(other[0])
+        cls.other_trust=str(other_trust)
+        cls.ca_certificate=str(ca[0])
+        cls.revoked_publisher_trust=str(_trust_bundle(root,"revoked-publisher",ca,
+            revoked=(clients["publisher"]["certificate"],)))
+        cls.revoked_server_trust=str(_trust_bundle(root,"revoked-server",ca,
+            revoked=(server_cert,)))
 
     def setUp(self):
         self.temp=TemporaryDirectory(prefix="sl-tls-")
@@ -99,6 +132,8 @@ class ObservationTLSTests(unittest.TestCase):
             self.port=probe.getsockname()[1]
         self.address=f"127.0.0.1:{self.port}"
         self.config=self.root/"server.json"
+        self.audit_path=self.root/"operations.jsonl"
+        self.server_config={**deepcopy(self.base_server_config),"audit_file":str(self.audit_path)}
         self.config.write_text(json.dumps(self.server_config))
 
     def call(self,role,method,params):
@@ -189,8 +224,138 @@ class ObservationTLSTests(unittest.TestCase):
         self.stop(child)
         self.assertEqual(changes.read_observation_changes(self.path,after=initial),page)
         self.assertEqual(analyze_observation_store(self.path),result)
+        records=self.audit_records(self.audit_path)
+        self.assertEqual(records[-1]["status"],"CLOSED")
+        self.assertEqual(records[-1]["incomplete_intents"],[])
+        self.assertEqual(sum(r.get("error_code")=="FORBIDDEN" for r in records),5)
+        self.assertEqual([r["receipt_status"] for r in records if r.get("receipt_status") in ("APPLIED","DUPLICATE")],["APPLIED"]*3+["DUPLICATE"])
         for actor in ACTORS:
-            self.assertNotIn(actor,json.dumps([rows,page,result]))
+            self.assertNotIn(actor,json.dumps([rows,page,result,records]))
+        self.assertNotIn("measurements",json.dumps(records))
+
+    def audit_records(self,path):
+        records=[json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual(path.stat().st_mode&0o777,0o600)
+        previous=None
+        intents=set()
+        outcomes=set()
+        for i,record in enumerate(records):
+            self.assertEqual(record["schema"],audit.SCHEMA)
+            self.assertEqual(record["sequence"],i)
+            self.assertEqual(record["previous_hash"],previous)
+            self.assertEqual(record["record_hash"],_digest({k:v for k,v in record.items()
+                if k!="record_hash"}))
+            previous=record["record_hash"]
+            if record["kind"]=="INTENT":
+                intents.add(i)
+            elif record["kind"]=="OUTCOME":
+                self.assertIn(record["intent"],intents)
+                self.assertNotIn(record["intent"],outcomes)
+                outcomes.add(record["intent"])
+        self.assertEqual(records[0]["kind"],"START")
+        self.assertEqual(records[-1]["kind"],"STOP")
+        self.assertEqual(records[-1]["incomplete_intents"],sorted(intents-outcomes))
+        return records
+
+    def test_certificate_revocation_rotation_and_new_audit_run(self):
+        first=self.start()
+        request0=self.wave()[0]
+        committed=self.call("publisher","submit",{"request":request0})
+        self.denied("replacement","submit",{"request":self.wave()[1]})
+        self.stop(first)
+        old=self.audit_records(self.audit_path)
+        old_bytes=self.audit_path.read_bytes()
+        with self.assertRaises(FileExistsError):
+            service.serve_observation_store(self.path,self.address,tls_config=self.server_config)
+        self.assertEqual(self.audit_path.read_bytes(),old_bytes)
+        self.assertEqual(old[-1]["status"],"CLOSED")
+        self.assertEqual(old[-1]["incomplete_intents"],[])
+        self.assertIn("FORBIDDEN",[r.get("error_code") for r in old])
+        self.assertIn(committed["receipt"]["checkpoint_hash"],json.dumps(old))
+        # Explicit controlled restart, updated issuer CRL and a new grant.
+        # Keep the revoked certificate's grant to prove that CRL verification
+        # rejects it independently of the method ACL.
+        self.audit_path=self.root/"rotated.jsonl"
+        permissions=self.server_config["permissions"]
+        permissions[_fingerprint(Path(self.clients["replacement"]["certificate"]))]=["submit"]
+        self.server_config.update(trust_bundle=self.revoked_publisher_trust,
+            audit_file=str(self.audit_path))
+        self.config.write_text(json.dumps(self.server_config))
+        second=self.start()
+        with self.assertRaises(OSError):
+            self.call("publisher","submit",{"request":self.wave()[1]})
+        applied=self.call("replacement","submit",{"request":self.wave()[1]})
+        self.assertEqual(applied["receipt"]["sequence"],2)
+        duplicate=self.call("replacement","submit",{"request":request0})
+        self.assertEqual(duplicate["receipt"]["status"],"DUPLICATE")
+        self.stop(second)
+        new=self.audit_records(self.audit_path)
+        self.assertNotEqual(old[0]["policy_hash"],new[0]["policy_hash"])
+        self.assertEqual(new[0]["head"]["checkpoint_hash"],committed["receipt"]["checkpoint_hash"])
+        self.assertEqual((self.root/"operations.jsonl").read_bytes(),old_bytes)
+        self.assertEqual(new[-1]["status"],"CLOSED")
+        self.assertEqual(new[-1]["incomplete_intents"],[])
+        self.assertEqual(store.inspect_observation_store(self.path)["sequence"],2)
+        for actor in ACTORS:
+            self.assertNotIn(actor,json.dumps(old+new))
+        self.assertNotIn("measurements",json.dumps(old+new))
+
+    def test_audit_write_failure_stops_owner_on_both_commit_boundaries(self):
+        request0=self.wave()[0]
+        for phase,expected_sequence in (("INTENT",0),("OUTCOME",1)):
+            with self.subTest(phase=phase):
+                self.audit_path=self.root/(phase.lower()+".jsonl")
+                self.server_config["audit_file"]=str(self.audit_path)
+                errors=Queue()
+                original=audit._Audit._append
+                def fail_write(log,kind,**fields):
+                    # Close the actual audit file at the selected boundary;
+                    # the original append must fail. Store I/O is untouched.
+                    if kind==phase and (fields.get("method")=="submit" or
+                            fields.get("receipt_status")=="APPLIED"):
+                        log.stream.close()
+                    return original(log,kind,**fields)
+                def run():
+                    try:
+                        service.serve_observation_store(self.path,self.address,
+                            tls_config=self.server_config)
+                    except BaseException as error:
+                        errors.put(error)
+                with patch.object(audit._Audit,"_append",fail_write):
+                    owner=Thread(target=run)
+                    owner.start()
+                    try:
+                        self.ready(owner.is_alive)
+                        with self.assertRaises(service.ObservationServiceError) as raised:
+                            self.call("publisher","submit",{"request":request0})
+                        self.assertEqual(raised.exception.code,"OWNER_FAILED")
+                    finally:
+                        owner.join(20)
+                        self.assertFalse(owner.is_alive())
+                error=errors.get(timeout=1)
+                self.assertIsInstance(error,RuntimeError)
+                self.assertIsInstance(error.__cause__,ValueError)
+                saved=store.inspect_observation_store(self.path)
+                self.assertEqual(saved["sequence"],expected_sequence)
+                records=[json.loads(line) for line in self.audit_path.read_text().splitlines()]
+                self.assertNotEqual(records[-1]["kind"],"STOP")
+                intents=[r for r in records if r["kind"]=="INTENT" and r["method"]=="submit"]
+                self.assertEqual(len(intents),expected_sequence)
+                if intents:
+                    self.assertFalse(any(r.get("intent")==intents[0]["sequence"] for r in records))
+        # The post-commit failure never rolls back or creates another commit.
+        self.audit_path=self.root/"recovery.jsonl"
+        self.server_config["audit_file"]=str(self.audit_path)
+        self.config.write_text(json.dumps(self.server_config))
+        child=self.start()
+        duplicate=self.call("publisher","submit",{"request":request0})
+        self.assertEqual(duplicate["receipt"]["status"],"DUPLICATE")
+        self.assertEqual(duplicate["receipt"]["sequence"],1)
+        self.stop(child)
+        records=self.audit_records(self.audit_path)
+        self.assertEqual(records[-1]["status"],"CLOSED")
+        self.assertEqual(records[-1]["incomplete_intents"],[])
+        self.assertEqual(store.inspect_observation_store(self.path)["sequence"],1)
 
     def test_missing_untrusted_wrong_hostname_and_plaintext_are_rejected(self):
         fingerprint=next(iter(self.server_config["permissions"]))
@@ -203,22 +368,31 @@ class ObservationTLSTests(unittest.TestCase):
         exposed_key.chmod(0o644)
         with self.assertRaisesRegex(ValueError,"private owned regular file"):
             service._server_tls({**self.server_config,"private_key":str(exposed_key)})
-        child=self.start()
+        with self.assertRaisesRegex(ValueError,"revocation lists"):
+            service._server_tls({**self.server_config,"trust_bundle":self.ca_certificate})
         valid=self.clients["reader"]
+        with self.assertRaisesRegex(ValueError,"revocation lists"):
+            service._client_tls({**valid,"trust_bundle":self.ca_certificate})
+        with self.assertRaisesRegex(ValueError,"configuration schema"):
+            service._server_tls({**self.server_config,"schema":"sociolab.observation-tls-server.v1"})
+        with self.assertRaisesRegex(ValueError,"configuration schema"):
+            service._client_tls({**valid,"schema":"sociolab.observation-tls-client.v1"})
+        child=self.start()
         context=service._client_tls(valid)
         self.assertTrue(context.check_hostname)
         self.assertEqual(context.verify_mode,ssl.CERT_REQUIRED)
         with socket.create_connection(("127.0.0.1",self.port),timeout=5) as raw:
             with context.wrap_socket(raw,server_hostname="localhost") as encrypted:
                 self.assertEqual(encrypted.version(),"TLSv1.3")
-        for config in ({**valid,"server_hostname":"wrong.invalid"},{**valid,"ca":self.other_ca}):
+        for config in ({**valid,"server_hostname":"wrong.invalid"},{**valid,"trust_bundle":self.other_trust},
+                       {**valid,"trust_bundle":self.revoked_server_trust}):
             with self.assertRaises(ssl.SSLCertVerificationError):
                 service.call_observation_service(self.address,"head",{},tls_config=config)
         with self.assertRaises(OSError):
             self.call("untrusted","head",{})
         bare=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         bare.minimum_version=ssl.TLSVersion.TLSv1_3
-        bare.load_verify_locations(cafile=valid["ca"])
+        bare.load_verify_locations(cafile=valid["trust_bundle"])
         frame=service._frame({"schema":service.REQUEST,"method":"head","params":{}})
         with self.assertRaises(OSError):
             with socket.create_connection(("127.0.0.1",self.port),timeout=5) as raw:
