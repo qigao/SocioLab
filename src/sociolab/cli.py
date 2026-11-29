@@ -410,6 +410,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_preflight.add_argument("frozen")
     observation_preflight.add_argument("packets", help="JSON array of separate wave/stream packets")
     observation_preflight.add_argument("--as-of", required=True, help="explicit UTC analysis instant")
+    observation_timeline = observation_actions.add_parser("timeline", help="describe closed synthetic wave endpoints without imputing observations")
+    observation_timeline.add_argument("frozen")
+    observation_timeline.add_argument("packets")
+    observation_timeline.add_argument("--as-of", required=True)
+    observation_advance = observation_actions.add_parser("advance", help="replay previous private checkpoint before advancing")
+    observation_advance.add_argument("frozen")
+    observation_advance.add_argument("packets", help="complete retained packet set, including prior receipts")
+    observation_advance.add_argument("previous", help="previous timeline JSON, or prior advance's next timeline")
+    observation_advance.add_argument("--as-of", required=True)
 
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
@@ -532,9 +541,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.action == "template":
                 report = observation_packet_template(read_study_json(args.frozen),
                     stream=args.stream, wave_id=args.wave_id)
-            else:
+            elif args.action == "preflight":
                 report = preflight_observations(read_study_json(args.frozen),
                     read_study_json(args.packets), as_of=args.as_of)
+            else:
+                from .observation_timeline import observation_timeline, advance_observation_timeline
+                frozen = read_study_json(args.frozen)
+                packets = read_study_json(args.packets)
+                if args.action == "timeline":
+                    report = observation_timeline(frozen, packets, as_of=args.as_of)
+                else:
+                    report = advance_observation_timeline(frozen, packets,
+                        read_study_json(args.previous), as_of=args.as_of)
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "partial":
