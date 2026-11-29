@@ -139,8 +139,8 @@ def _fit_horizons(fold,selected):
         for a in STATES:
             total=counts[a]["absent"]+counts[a]["present"]
             probabilities[a]=counts[a]["present"]/total if total else None
-        result.append({"horizon":h,"target":target,"training_endpoint_pairs":n-h,
-            "training_transition_counts":counts,"origin_risk_counts":risk,
+        result.append({"horizon":h,"target":deepcopy(target),"training_endpoint_pairs":n-h,
+            "training_transition_counts":counts,"origin_risk_counts":dict(risk),
             "origin_unknown_dyads":universe-sum(risk.values()),
             "probability_present":{
                 "persistence":{"absent":0.0,"present":1.0},
