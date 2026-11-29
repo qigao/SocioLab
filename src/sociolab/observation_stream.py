@@ -44,6 +44,7 @@ class _IncrementalProjection(bridge._Projection):
         self.index_lookups=0
         self.network_index=None
         self.behavior_index=None
+        self._network=None
         self.recovery=None
 
     def visit(self,state):
@@ -55,6 +56,18 @@ class _IncrementalProjection(bridge._Projection):
         super().visit(state)
         if initial:
             self.materializations+=len(self.network_state["views"])
+
+    def _initialize_network(self,dataset,registration):
+        result=super()._initialize_network(dataset,registration)
+        self._network=dataset
+        return result
+
+    def _load_network(self):
+        # This EventDataset is immutable and was admitted by the original
+        # importer; no serialized caller state is accepted on this path.
+        if self._network is None:
+            raise RuntimeError("owned network journal is not initialized")
+        return self._network
 
     def _batches(self,n,b,network,behavior,checkpoint):
         return (bridge._batch_from_heads(self.network_index.heads,network,checkpoint),
@@ -82,7 +95,7 @@ class _IncrementalProjection(bridge._Projection):
             index=self.network_index if kind=="relation.observed" else self.behavior_index
             self.index_lookups+=1
             return index.records_at(at,kind)
-        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup)
+        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup,_owned=True)
 
     def _apply_network(self,dataset,batch,at):
         # No arbitrary serialized index or state is accepted. The original
@@ -91,13 +104,13 @@ class _IncrementalProjection(bridge._Projection):
         if self.network_index.count!=before["knowledge_cutoff"]:
             raise RuntimeError("point index and tracker cutoff differ")
         if not batch:
-            return {"state":before,"transition":tracking._transition(before,before)}
+            return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
         updated=ingest_records(dataset,batch,received_at=at)
         records=updated.records
         tail=records[self.network_index.count:]
         dirty=self.network_index.append(tail)
         if not tail:
-            return {"state":before,"transition":tracking._transition(before,before)}
+            return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
         registered=before["registration"]
         # Bind the original full-prefix hashes/history once for all views.
         prefix=snapshots._snapshot_prefix(updated,records,len(records))
@@ -116,7 +129,8 @@ class _IncrementalProjection(bridge._Projection):
                 views.append(_rebind(old,len(records),prefix))
                 self.rebindings+=1
         after=tracking._state(updated,deepcopy(registered),views,before["sequence"]+1,before["content_hash"])
-        return {"state":after,"transition":tracking._transition(before,after)}
+        self._network=updated
+        return {"state":after,"transition":tracking._transition(before,after,_owned=True)}
 
     def restore(self,state,network_state,behavior,rows):
         """Restore only a checkpoint authenticated by the private recovery owner."""
@@ -140,7 +154,15 @@ class _IncrementalProjection(bridge._Projection):
                 tail["behavior_knowledge_cutoff"]!=len(behavior.records) or
                 len(network.records)+len(behavior.records)>bridge.MAX_DERIVED_RECORDS):
             raise ValueError("cached projection does not bind its receipt and journals")
+        # Restoration is the external serialized boundary, even though
+        # the caller already authenticated the cache. Admit each snapshot
+        # and its fingerprints once before using owned values.
+        for view in network_state["views"]:
+            snapshot=snapshots.NetworkSnapshot.from_mapping(view["snapshot"])
+            if tracking._fingerprints(snapshot)!=view["fingerprints"]:
+                raise ValueError("cached snapshot fingerprints differ")
         self.network_state=network_state
+        self._network=network
         self.behavior=behavior
         self.rows=rows
         self.last=state
