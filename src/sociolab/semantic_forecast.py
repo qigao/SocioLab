@@ -19,7 +19,8 @@ from .semantic_panel import (_verify_plan as verify_panel_plan, verify_semantic_
     _aligned_source_layer_series)
 from .semantic_multilayer_structure import _cohort
 from . import observation_protocol as observation_protocol
-from .observation_alignment import _bind, _clock_alignment, _forecast_point_series
+from .observation_alignment import (CrossStoreAlignmentConsumer, _bind, _clock_alignment,
+    _forecast_point_series)
 from . import forecast_trees as trees
 
 UTC = {"kind": "utc"}
@@ -261,9 +262,18 @@ def _matrix(rows, names):
 
 
 def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,*,
-        r5_path=None,r5_cursors=None,r5_issuance=None):
+        r5_path=None,r5_cursors=None,r5_issuance=None,r5_consumer=None):
     _verify_plan(dataset, store, panel_plan, outcomes, plan)
-    saved = verify_semantic_panel(dataset, store, panel_plan, panel)
+    r5=plan["r5_feature"]
+    cache=None
+    if r5_consumer is not None:
+        if (not isinstance(r5_consumer,CrossStoreAlignmentConsumer) or r5 is None or
+                r5_path is not None or r5_issuance is not None):
+            raise ValueError("live issuance requires one bound R5 consumer, not an offline path")
+        if r5_consumer._plan!=panel_plan or r5_consumer._binding!=r5["binding"]:
+            raise ValueError("live R5 consumer differs from frozen forecast binding")
+        cache=r5_consumer._analysis_cache
+    saved = verify_semantic_panel(dataset, store, panel_plan, panel,_cache=cache)
     folds = [f for f in plan["folds"] if f["fold_id"] == fold_id]
     if len(folds) != 1:
         raise ValueError("fold must be in frozen forecast schedule")
@@ -277,22 +287,27 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,
         fold["origin_as_of"], waves[-1]["journal_cutoff"])
     spec = _behavior_spec(plan["actors"], plan["outcome_source"], cutoff, fold["target_at"])
     _future_stream_gate(outcomes, spec)
-    source_feature=plan["source_feature"]
-    aligned=None
-    if source_feature is not None:
-        aligned,source_series=_aligned_source_layer_series(dataset,panel_plan,saved,
-            state_directions=source_feature["state_directions"])
-    r5=plan["r5_feature"]
     r5_evidence=None
     if r5 is not None:
-        if r5_path is None or r5_cursors is None:
-            raise ValueError("explicit R5 store path and selected cursors required")
-        r5_evidence,r5_series=_forecast_point_series(r5_path,dataset,panel_plan,saved,
-            r5["binding"],r5_cursors,r5["measure"],issuance_cursor=r5_issuance)
+        if r5_cursors is None or (r5_path is None and r5_consumer is None):
+            raise ValueError("explicit R5 store path or bound consumer and selected cursors required")
+        if r5_consumer is None:
+            r5_evidence,r5_series=_forecast_point_series(r5_path,dataset,panel_plan,saved,
+                r5["binding"],r5_cursors,r5["measure"],issuance_cursor=r5_issuance)
+        else:
+            if (len(dataset.records)!=waves[-1]["journal_cutoff"] or
+                    len(store.records)!=waves[-1]["observation_cutoff"]):
+                raise ValueError("issue from the exact feature journal and sidecar origin prefixes")
+            r5_evidence,r5_series=r5_consumer._forecast_series(dataset,saved,r5_cursors,r5["measure"])
         if parse_time(r5_evidence["issuance_as_of"],UTC)>parse_time(fold["origin_as_of"],UTC):
             raise ValueError("R5 issuance head is unavailable at forecast origin")
     elif r5_path is not None or r5_cursors is not None or r5_issuance is not None:
         raise ValueError("R5 inputs require a registered R5 feature")
+    source_feature=plan["source_feature"]
+    aligned=None
+    if source_feature is not None:
+        aligned,source_series=_aligned_source_layer_series(dataset,panel_plan,saved,
+            state_directions=source_feature["state_directions"],cache=cache)
     series, evidence, labels = [], [], []
     for i,wave in enumerate(waves):
         values, refs = _behavior_at(outcomes, spec, wave["window"]["end"], ctx)
@@ -406,10 +421,11 @@ def _fit_candidate(train,last,y,source,spec):
 
 
 def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *, fold_id,
-        r5_path=None,r5_cursors=None):
-    """Fit on the supplied historical prefix only; no target argument exists."""
+        r5_path=None,r5_cursors=None,r5_consumer=None):
+    """Fit a frozen historical origin via stopped replay or a bound live consumer."""
     binding, train, last, y, _ = _history(dataset, store, panel_plan, panel, outcomes, plan,
-        fold_id, len(outcomes.records),r5_path=r5_path,r5_cursors=r5_cursors)
+        fold_id, len(outcomes.records),r5_path=r5_path,r5_cursors=r5_cursors,
+        r5_consumer=r5_consumer)
     origin = panel["waves"][-1]
     if len(dataset.records) != origin["journal_cutoff"] or len(store.records) != origin["observation_cutoff"]:
         raise ValueError("issue from the exact feature journal and sidecar origin prefixes")
