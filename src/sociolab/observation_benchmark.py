@@ -33,7 +33,7 @@ from . import snapshots, network_tracking, events
 from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.observation-scaling-benchmark.v2"
+SCHEMA="sociolab.observation-scaling-benchmark.v3"
 # Fully observed and sparse partial-coverage workloads are distinct.
 CASES={
     "baseline":(4,4,"sparse",0,0),
