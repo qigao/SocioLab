@@ -199,7 +199,7 @@ def read_operation_audit(path):
                 record["incomplete_intents"]!=sorted(intents.keys()-outcomes.keys())):
             raise ValueError("audit STOP or incomplete intent summary differs")
     final=records[-1]
-    summary={"schema":"sociolab.observation-operation-audit-inspection.v1",
+    summary={"schema":"sociolab.observation-operation-audit-inspection.v2",
         "status":final["status"] if final["kind"]=="STOP" else "NO_STOP",
         "records":len(records),"intents":len(intents),"outcomes":len(outcomes),
         "incomplete_intents":len(intents)-len(outcomes),
@@ -233,6 +233,8 @@ def archive_operation_audit(path,destination,*,max_archive_bytes):
     if type(max_archive_bytes) is not int or max_archive_bytes<=0:
         raise ValueError("explicit positive archive byte budget required")
     records,_,_,summary=read_operation_audit(path)
+    if summary["bytes"]>max_archive_bytes:
+        raise ValueError("audit archive retention budget exceeded")
     target=Path(destination).absolute()
     if target.suffix!=".jsonl" or target.name.startswith("."):
         raise ValueError("archive destination must be a visible .jsonl filename")
@@ -261,8 +263,6 @@ def archive_operation_audit(path,destination,*,max_archive_bytes):
                 used+=item.st_size
                 if count>=MAX_ARCHIVE_FILES or used+summary["bytes"]>max_archive_bytes:
                     raise ValueError("audit archive retention budget exceeded")
-        if used+summary["bytes"]>max_archive_bytes:
-            raise ValueError("audit archive retention budget exceeded")
         pending=".pending-"+uuid4().hex+".jsonl"
         fd=os.open(pending,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600,dir_fd=directory)
         try:
