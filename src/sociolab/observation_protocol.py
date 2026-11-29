@@ -145,9 +145,27 @@ def _replay(frozen):
     return _protocol(frozen["protocol"])
 
 
+def observation_packet_template(frozen,*,stream,wave_id):
+    """Return a private blank instrument; null receipt/revision prevent admission."""
+    protocol,_=_replay(frozen)
+    if type(stream) is not str or stream not in STREAMS:
+        raise ValueError("unknown observation stream")
+    wave=next((w for w in protocol["waves"] if w["wave_id"]==wave_id),None)
+    if wave is None:
+        raise ValueError("packet wave was not planned")
+    n=len(protocol["actors"])
+    definition=protocol[stream]
+    return {"schema":PACKET,"protocol_hash":frozen["protocol_hash"],
+        "stream":stream,"wave_id":wave_id,"source_system":definition["source_system"],
+        "instrument_revision":definition["instrument_revision"],"observed_at":wave["observed_at"],
+        "received_at":None,"source_revision":None,"actor_order":protocol["actors"],
+        "actor_status":["UNKNOWN"]*n,
+        "measurements":[[None]*n for _ in range(n)] if stream=="relation" else [None]*n}
+
+
 def _packet(value,protocol,spec,protocol_hash,as_of):
     _fields(value,"schema protocol_hash stream wave_id source_system instrument_revision "
-        "observed_at received_at source_revision actor_status measurements","observation packet")
+        "observed_at received_at source_revision actor_order actor_status measurements","observation packet")
     if value["schema"]!=PACKET or value["protocol_hash"]!=protocol_hash:
         raise ValueError("packet protocol binding mismatch")
     stream=value["stream"]
@@ -164,6 +182,8 @@ def _packet(value,protocol,spec,protocol_hash,as_of):
         raise ValueError("packet observation/receipt time is outside available declared source time")
     _text(value["source_revision"],"packet source revision")
     n=len(protocol["actors"])
+    if value["actor_order"]!=protocol["actors"]:
+        raise ValueError("packet actor order must match the frozen roster")
     states=value["actor_status"]
     if type(states) is not list or len(states)!=n or any(type(s) is not str or s not in STATES for s in states):
         raise ValueError("explicit actor status for every fixed roster position required")
