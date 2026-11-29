@@ -20,10 +20,11 @@ from .semantic_panel import (_verify_plan as verify_panel_plan, verify_semantic_
 from .semantic_multilayer_structure import _cohort
 from . import observation_protocol as observation_protocol
 from .observation_alignment import _bind, _clock_alignment, _forecast_point_series
+from . import forecast_trees as trees
 
 UTC = {"kind": "utc"}
-PLAN = "sociolab.semantic-forecast-plan.v4"
-FORECAST = "sociolab.semantic-forecast-artifact.v4"
+PLAN = "sociolab.semantic-forecast-plan.v5"
+FORECAST = "sociolab.semantic-forecast-artifact.v5"
 MODELS = {
     "persistence": ("own_lag",),
     "own_lag_ols": ("intercept", "own_lag"),
@@ -45,19 +46,22 @@ REGULARIZED = {
 }
 
 
+CANDIDATES={**{name:{**spec,"preprocessing":"TRAINING_ONLY_STANDARD_SCALER_UNPENALIZED_INTERCEPT"}
+    for name,spec in REGULARIZED.items()},**trees.TREE_MODELS}
+
+
 def _candidate_models(models,algorithms):
     """Freeze a same-column algorithm comparison; no search on held-out data."""
-    if type(algorithms) is not list or any(type(a) is not str or a not in REGULARIZED
+    if type(algorithms) is not list or any(type(a) is not str or a not in CANDIDATES
             for a in algorithms) or len(set(algorithms))!=len(algorithms):
-        raise ValueError("explicit distinct registered regularized algorithms required")
+        raise ValueError("explicit distinct registered candidate algorithms required")
     base=next(reversed(models))
     candidates={}
-    for key in REGULARIZED:
+    for key in CANDIDATES:
         if key not in algorithms:
             continue
         name=base.removesuffix("_ols")+"_"+key
-        candidates[name]={"baseline":base,**deepcopy(REGULARIZED[key]),
-            "preprocessing":"TRAINING_ONLY_STANDARD_SCALER_UNPENALIZED_INTERCEPT"}
+        candidates[name]={"baseline":base,**deepcopy(CANDIDATES[key])}
     return candidates
 
 
@@ -164,7 +168,7 @@ def _behavior_spec(actors, source, cutoff, target_at):
 
 
 def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
-          initial_history_waves, registration_outcome_cutoff, source_feature,r5_feature,regularized_algorithms):
+          initial_history_waves, registration_outcome_cutoff, source_feature,r5_feature,candidate_algorithms):
     verify_panel_plan(dataset, store, panel_plan)
     source = _source(outcome_source)
     source_feature = _source_feature(source_feature)
@@ -200,7 +204,7 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
             "origin_wave_id": origin["wave_id"], "origin_as_of": origin["as_of"],
             "target_at": target["end"], "score_as_of": target["as_of"]})
     models=_model_features(source_feature,r5_feature)
-    candidates=_candidate_models(models,regularized_algorithms)
+    candidates=_candidate_models(models,candidate_algorithms)
     models.update({name:models[spec["baseline"]][:] for name,spec in candidates.items()})
     result = {"schema": PLAN, "profile": "SYNTHETIC_RESEARCH_ONLY",
         "panel_plan_hash": panel_plan["plan_hash"], "actors": actors,
@@ -209,7 +213,7 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
         "registration_outcome_prefix_hash": ctx["prefix_content_hash"],
         "action": action, "initial_history_waves": initial_history_waves, "folds": folds,
         "source_feature":source_feature,"r5_feature":r5_feature,
-        "regularized_algorithms":[a for a in REGULARIZED if a in regularized_algorithms],
+        "candidate_algorithms":[a for a in CANDIDATES if a in candidate_algorithms],
         "candidate_models":candidates,"model_features":models,
         "outcome_independence": "SEPARATE_DECLARED_SOURCE_NOT_EXTERNALLY_VERIFIED",
         "primary_metric": "clipped_pooled_mae_all_planned_folds",
@@ -219,7 +223,7 @@ def _plan(dataset, store, panel_plan, outcomes, *, outcome_source, action,
 
 
 def freeze_semantic_forecast_plan(dataset, store, panel_plan, outcomes, *, outcome_source,
-                                  action, initial_history_waves, source_feature=None,r5_feature=None,regularized_algorithms=None):
+                                  action, initial_history_waves, source_feature=None,r5_feature=None,candidate_algorithms=None):
     """Freeze model features and all future folds against the initial prefixes."""
     reg = panel_plan["registration"]
     if len(dataset.records) != reg["journal_cutoff"] or len(store.records) != reg["observation_cutoff"]:
@@ -227,7 +231,7 @@ def freeze_semantic_forecast_plan(dataset, store, panel_plan, outcomes, *, outco
     return _plan(dataset, store, panel_plan, outcomes, outcome_source=outcome_source,
         action=action, initial_history_waves=initial_history_waves,
         registration_outcome_cutoff=len(outcomes.records),source_feature=source_feature,r5_feature=r5_feature,
-        regularized_algorithms=[] if regularized_algorithms is None else regularized_algorithms)
+        candidate_algorithms=[] if candidate_algorithms is None else candidate_algorithms)
 
 
 def _verify_plan(dataset, store, panel_plan, outcomes, plan):
@@ -238,7 +242,7 @@ def _verify_plan(dataset, store, panel_plan, outcomes, plan):
         outcome_source=plan["outcome_source"], action=plan["action"],
         initial_history_waves=plan["initial_history_waves"],
         registration_outcome_cutoff=plan["registration_outcome_cutoff"],source_feature=plan["source_feature"],
-        r5_feature=plan["r5_feature"],regularized_algorithms=plan["regularized_algorithms"])
+        r5_feature=plan["r5_feature"],candidate_algorithms=plan["candidate_algorithms"])
     if rebuilt != plan:
         raise ValueError("forecast plan does not replay exactly")
 
@@ -351,7 +355,7 @@ def _fit(train, last, y, source, name):
         "clipped_predictions": clipped, "clipping_count": count}
 
 
-def _regularized_reason(train,last):
+def _candidate_reason(train,last):
     if _missing(train) or _missing(last):
         return "missing_required_feature"
     if len(train)<=len(train[0]):
@@ -361,7 +365,7 @@ def _regularized_reason(train,last):
 
 def _fit_regularized(train,last,y,source,spec):
     """Use upstream estimators; save only a raw-coordinate affine predictor."""
-    reason=_regularized_reason(train,last)
+    reason=_candidate_reason(train,last)
     coefficients=None
     raw=clipped=count=None
     if reason is None:
@@ -391,6 +395,16 @@ def _fit_regularized(train,last,y,source,spec):
         "raw_predictions":raw,"clipped_predictions":clipped,"clipping_count":count}
 
 
+def _tree_candidate(spec):
+    return spec["preprocessing"]=="RAW_NONINTERCEPT_FLOAT32_TREE_INPUT"
+
+
+def _fit_candidate(train,last,y,source,spec):
+    if _tree_candidate(spec):
+        return trees._fit(train,last,y,source,spec,_candidate_reason(train,last))
+    return _fit_regularized(train,last,y,source,spec)
+
+
 def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *, fold_id,
         r5_path=None,r5_cursors=None):
     """Fit on the supplied historical prefix only; no target argument exists."""
@@ -401,7 +415,7 @@ def issue_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, *
         raise ValueError("issue from the exact feature journal and sidecar origin prefixes")
     result = {"schema": FORECAST, "profile": "SYNTHETIC_RESEARCH_ONLY",
         "plan_hash": plan["plan_hash"], "actors": plan["actors"], "input": binding,
-        "models": {name: (_fit_regularized(train[name],last[name],y,plan["outcome_source"],
+        "models": {name: (_fit_candidate(train[name],last[name],y,plan["outcome_source"],
             plan["candidate_models"][name]) if name in plan["candidate_models"] else
             _fit(train,last,y,plan["outcome_source"],name)) for name in plan["model_features"]},
         "runtime": _forecast_runtime(plan), "external_issuance_attested": False,
@@ -416,18 +430,34 @@ def _validate_models(models, train, last, y, source, model_features,candidates):
         raise ValueError("exact frozen forecast model set required")
     low, high = source["minimum"], source["maximum"]
     for name, model in models.items():
-        _fields(model, "status reason algorithm coefficients rank singular_values condition_number raw_predictions clipped_predictions clipping_count", "model")
+        fields="status reason algorithm coefficients rank singular_values condition_number raw_predictions clipped_predictions clipping_count"
+        if name in candidates and _tree_candidate(candidates[name]):
+            fields+=" tree_ensemble"
+        _fields(model,fields,"model")
         if name == "persistence":
             if (model["algorithm"] != "last_observed_behavior" or model["reason"] is not None or
                     any(model[f] is not None for f in ("coefficients","rank","singular_values","condition_number"))):
                 raise ValueError("invalid persistence diagnostics")
             reason = None
             expected = _predictions(np.asarray(last[name],dtype=np.float64)[:,0],low,high)
+        elif name in candidates and _tree_candidate(candidates[name]):
+            spec=candidates[name]
+            if model["algorithm"]!=spec["algorithm"] or any(model[f] is not None for f in
+                    ("coefficients","rank","singular_values","condition_number")):
+                raise ValueError("invalid saved nonlinear algorithm or diagnostics")
+            reason=_candidate_reason(train[name],last[name])
+            artifact=model["tree_ensemble"]
+            if reason is not None:
+                if artifact is not None:
+                    raise ValueError("unavailable nonlinear model cannot have fitted trees")
+                expected=(None,None,None)
+            else:
+                expected=trees._predict(artifact,last[name],spec,source,y)
         elif name in candidates:
             if model["algorithm"]!=candidates[name]["algorithm"] or any(
                     model[f] is not None for f in ("rank","singular_values","condition_number")):
                 raise ValueError("invalid saved regularized algorithm or diagnostics")
-            reason=_regularized_reason(train[name],last[name])
+            reason=_candidate_reason(train[name],last[name])
             coef=model["coefficients"]
             if reason is not None:
                 if coef is not None:
@@ -460,7 +490,7 @@ def _validate_models(models, train, last, y, source, model_features,candidates):
         if model["status"] != ("OK" if reason is None else "NOT_ESTIMABLE") or model["reason"] != reason:
             raise ValueError("saved forecast status is inconsistent")
         if (model["raw_predictions"], model["clipped_predictions"], model["clipping_count"]) != expected:
-            raise ValueError("saved predictions do not match frozen feature inputs and coefficients")
+            raise ValueError("saved predictions do not match frozen feature inputs and fitted numeric predictor")
 
 
 def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, forecast, *, target_cutoff,
@@ -517,7 +547,7 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
             "n_evaluated":len(target) if ok else 0,
             "raw":_errors(model["raw_predictions"],target) if ok else None,
             "clipped":_errors(model["clipped_predictions"],target) if ok else None}
-    result = {"schema":"sociolab.semantic-forecast-score.v4","profile":"SYNTHETIC_RESEARCH_ONLY",
+    result = {"schema":"sociolab.semantic-forecast-score.v5","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"fold_id":fold["fold_id"],"forecast_hash":forecast["forecast_hash"],
         "target_cutoff":target_cutoff,"target_prefix_hash":ctx["prefix_content_hash"],
         "target_evidence_hash":_digest(evidence),"actor_count":len(target),"models":scores,
@@ -587,7 +617,7 @@ def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, fold
     for name,base in pairs:
         a,b = models[name]["metrics"],models[base]["metrics"]
         comparisons[name+"_minus_"+base] = None if a is None or b is None else a["clipped"]["mae"]-b["clipped"]["mae"]
-    result = {"schema":"sociolab.semantic-forecast-evaluation.v4","profile":"SYNTHETIC_RESEARCH_ONLY",
+    result = {"schema":"sociolab.semantic-forecast-evaluation.v5","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"fold_count":len(scores),"actor_forecast_count":total,
         "scores":scores,"models":models,"clipped_pooled_mae_differences":comparisons,
         "qualification_status":"NOT_ESTABLISHED","external_issuance_attested":False,
