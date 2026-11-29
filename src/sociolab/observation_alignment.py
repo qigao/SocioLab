@@ -115,7 +115,8 @@ def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursor
             state["active"].get((wid,"relation")))
         behavior=timeline._behavior_values(state["active"].get((wid,"behavior")),len(protocol["actors"]))
         metadata={"semantic_wave_id":issued[i]["wave_id"],"semantic_wave_hash":issued[i]["wave_hash"],
-            "semantic_as_of":issued[i]["as_of"],"journal_cutoff":issued[i]["journal_cutoff"],
+            "semantic_as_of":issued[i]["as_of"],"semantic_window":deepcopy(issued[i]["window"]),
+            "journal_cutoff":issued[i]["journal_cutoff"],
             "observation_cutoff":issued[i]["observation_cutoff"],"observation_wave_id":wid,
             "observed_at":point["observed_at"],"observation_as_of":as_of,"cursor":cursor,
             "stream_coverage":deepcopy(coverage["stream_coverage"]),
@@ -133,6 +134,7 @@ def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursor
         "actor_count":len(positions),"pending_wave_ids":saved["pending_wave_ids"],
         "status":"WITHHELD" if withdrawn else "OK" if issued else "PENDING",
         "reason":"withdrawal_requires_governance_review" if withdrawn else None,
+        "state_directions":dict(binding["state_directions"]),
         "source_layer_result_hash":None,"waves":[],"adjacent_changes":[],
         "identity_and_clock_authority":"CALLER_DECLARED_NOT_EXTERNALLY_VERIFIED",
         "external_availability_attested":False,
@@ -144,7 +146,8 @@ def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursor
             state_directions=binding["state_directions"])
         result["source_layer_result_hash"]=source["result_hash"]
         for i in range(len(issued)):
-            result["waves"].append(selected[i][2])
+            result["waves"].append({**selected[i][2],
+                "semantic_measurements":source["waves"][i]["measurements"]})
         for i in range(1,len(issued)):
             old_relation,old_behavior,old_meta=selected[i-1]
             relation,behavior,meta=selected[i]
