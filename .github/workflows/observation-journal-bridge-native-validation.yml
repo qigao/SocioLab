@@ -11,6 +11,7 @@ on:
       - feat/observation-change-subscription
       - feat/observation-scaling-benchmark
       - feat/observation-owned-state-reuse
+      - feat/observation-incremental-journal-validation
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -436,6 +437,9 @@ jobs:
           owned=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-9-observation-owned-reuse.json").read_text())["report"]
           assert owned["result_hash"]==_digest({k:v for k,v in owned.items() if k!="result_hash"})
           owned_previous={row["case"]:row for row in owned["rows"]}
+          admitted=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-10-observation-admission-metrics.json").read_text())
+          assert admitted["head_sha"]=="ab7286a21d87e28b1fb1255a704dd3387c6de368" and admitted["core_tests"]==481
+          admitted_previous={row["case"]:row for row in admitted["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
               v=row["correctness"]
@@ -463,6 +467,14 @@ jobs:
               assert row["configuration"]==owned_previous[row["case"]]["configuration"]
               assert row["correctness"]==owned_previous[row["case"]]["correctness"]
               assert row["work"]==owned_previous[row["case"]]["work"]
+              last=admitted_previous[row["case"]]
+              assert row["configuration"]==last["configuration"]
+              assert row["correctness"]==last["correctness"]
+              assert row["work"]==last["work"]
+              assert calls["snapshot_construction"]["calls"]==row["work"]["live"]["snapshot_materializations"]
+              assert row["storage"]["receipt_bytes"]==last["storage"]["receipt_bytes"]
+              assert row["storage"]["checkpoint_bytes"]<last["storage"]["checkpoint_bytes"]
+              print("OBSERVATION_SHARED_PREFIX_JSON="+json.dumps({"case":row["case"],"old_checkpoint_bytes":last["storage"]["checkpoint_bytes"],"new_checkpoint_bytes":row["storage"]["checkpoint_bytes"],"snapshot_constructions":calls["snapshot_construction"]["calls"],"provenance_rebindings":row["work"]["live"]["snapshot_provenance_rebindings"],"previous_live_ns":last["live_wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
               print("OBSERVATION_INCREMENTAL_ADMISSION_JSON="+json.dumps({"case":row["case"],"previous_journal_validations":owned_previous[row["case"]]["timing"]["live"]["calls"]["journal_validation"]["calls"],"current_journal_validations":calls["journal_validation"]["calls"],"incremental_appends":calls["incremental_journal_admission"]["calls"],"accepted_receipts":calls["journal_receipt_acceptance"]["calls"],"previous_live_ns":owned_previous[row["case"]]["timing"]["live"]["wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
               print("OBSERVATION_OWNED_REUSE_JSON="+json.dumps({"case":row["case"],"previous_journal_validations":old["timing"]["live"]["calls"]["journal_validation"]["calls"],"current_journal_validations":calls["journal_validation"]["calls"],"current_live_serialized_snapshot_admissions":calls["serialized_snapshot_admission"]["calls"],"previous_live_ns":old["timing"]["live"]["wall_ns"],"current_live_ns":row["timing"]["live"]["wall_ns"],"exact_correctness_and_work_match":True},sort_keys=True))
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
