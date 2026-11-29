@@ -151,6 +151,7 @@ TARGETS=(
     ("packet_validation",op,"_packet"),
     ("packet_projection_verification",bridge,"_verify_projection"),
     ("snapshot_materialization",snapshots,"_materialize_from_temporal"),
+    ("serialized_snapshot_admission",snapshots.NetworkSnapshot,"from_mapping"),
     ("snapshot_prefix",snapshots,"_snapshot_prefix"),
     ("tracking_transition",network_tracking,"_transition"),
     ("durable_receipt_publish",store,"_publish"),
