@@ -15,6 +15,9 @@ from .changes import compare_snapshots
 from .events import EventDataset, ingest_records
 from .snapshots import NetworkSnapshot, content_hash, materialize_snapshot, validate_view_spec
 
+MAX_ANALYSIS_NODES = 200
+MAX_ANALYSIS_EDGES = 2000
+
 _PROFILE = "receipt-fixed-view-tracking-v1"
 _STATE_FIELDS = {
     "schema", "kind", "profile", "sequence", "previous_state_hash", "registration", "registration_hash",
@@ -32,8 +35,8 @@ _SCOPE = {
     "live_subscription": False,
     "all_registered_views_rematerialized_after_append": True,
     "qualified_comparison_requires_both_snapshots_complete": True,
-    "whole_analysis_node_budget": 200,
-    "whole_analysis_edge_budget": 2000,
+    "whole_analysis_node_budget": MAX_ANALYSIS_NODES,
+    "whole_analysis_edge_budget": MAX_ANALYSIS_EDGES,
     "group_selection_budgets_are_separate": True,
     "unknown_observations_treated_as_absent": False,
     "snapshot_hash_change_means_network_change": False,
@@ -228,19 +231,22 @@ def validate_network_tracking_state(state: dict) -> dict:
     return deepcopy(state)
 
 
-def _analysis_budget_exceeded(before: NetworkSnapshot, after: NetworkSnapshot, analysis: dict) -> bool:
-    for snapshot in (before, after):
-        data = snapshot.to_dict()
-        if len(data["persons"]) + len(data["activities"]) > 200 or len(data["edges"]) > 2000:
-            return True
+def analysis_budget_reason(nodes: int, edges: int) -> str | None:
+    """Common exact structural analysis budget, independent of ingestion."""
+    if nodes > MAX_ANALYSIS_NODES:
+        return "node_budget_exceeded"
+    if edges > MAX_ANALYSIS_EDGES:
+        return "edge_budget_exceeded"
+    return None
+
+
+def _projected_analysis_budget_exceeded(before: NetworkSnapshot, after: NetworkSnapshot, analysis: dict) -> bool:
     if before.bipartite and analysis["projection"] != "none":
         # An incidence graph under the cap can project to a dense person graph.
-        # Reuse the original bounded projection instead of counting pairs with
-        # a second implementation or running unbounded structural analyses.
         for snapshot in (before, after):
             projected = affiliation_report(snapshot.to_graph(), snapshot.persons,
                                            projection=analysis["projection"], max_pairs=analysis["max_pairs"])
-            if len(projected["projected_edges"]) > 2000:
+            if len(projected["projected_edges"]) > MAX_ANALYSIS_EDGES:
                 return True
     return False
 
@@ -260,10 +266,13 @@ def _view_transition(old: dict, new: dict, analysis: dict) -> dict:
         comparison = {"status": "NOT_RUN", "reason": "no_observable_change"}
     elif not before_complete or not after_complete:
         comparison = {"status": "NOT_RUN", "reason": "incomplete_before_or_after_coverage"}
+    elif any(analysis_budget_reason(len(view["snapshot"]["persons"])+len(view["snapshot"]["activities"]),
+                                   len(view["snapshot"]["edges"])) is not None for view in (old,new)):
+        comparison = {"status": "NOT_RUN", "reason": "analysis_budget_exceeded"}
     else:
         before = NetworkSnapshot.from_mapping(old["snapshot"])
         after = NetworkSnapshot.from_mapping(new["snapshot"])
-        if _analysis_budget_exceeded(before, after, analysis):
+        if _projected_analysis_budget_exceeded(before, after, analysis):
             comparison = {"status": "NOT_RUN", "reason": "analysis_budget_exceeded"}
         else:
             comparison = {"status": "OK", "report": compare_snapshots(before, after, **analysis)}
