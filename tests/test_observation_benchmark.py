@@ -30,20 +30,26 @@ class ObservationBenchmarkTests(unittest.TestCase):
                 self.assertEqual(state["head"]["timeline"]["preflight"]["complete_wave_count"],waves-1)
 
     def test_archived_native_benchmark_preserves_exact_numeric_types_and_digest(self):
-        path=Path(__file__).resolve().parents[1]/"docs/experiments/2026-11-28-llm/native-run-6-observation-benchmark.json"
-        saved=json.loads(path.read_text(encoding="utf-8"))
-        report=saved["report"]
-        self.assertEqual(saved["head_sha"],"533593e674203d283c0e2b8953bd42d504e6ee07")
-        self.assertEqual(saved["run_id"],46230039435)
-        self.assertEqual(saved["core_tests"],473)
-        self.assertEqual(report["result_hash"],
-            "sha256:34a684b2add2c84d9a903d145b8584d3a5c17b997f4bc6904d9cc9f4f4313ab4")
-        self.assertEqual(_digest({k:v for k,v in report.items() if k!="result_hash"}),
-            report["result_hash"])
-        self.assertEqual([r["case"] for r in report["rows"]],list(bench.CASES))
-        medians=[call["median_ns"] for row in report["rows"]
-            for phase in row["timing"].values() for call in phase["calls"].values()]
-        self.assertTrue(any(type(v) is float and v.is_integer() for v in medians))
+        root=Path(__file__).resolve().parents[1]/"docs/experiments/2026-11-28-llm"
+        archives=[
+            ("native-run-6-observation-benchmark.json","533593e674203d283c0e2b8953bd42d504e6ee07",
+             46230039435,473,"sha256:34a684b2add2c84d9a903d145b8584d3a5c17b997f4bc6904d9cc9f4f4313ab4"),
+            ("native-run-9-observation-owned-reuse.json","06034510d79bbc0b8c0bf3bbd47b77d066ac9033",
+             46231265734,478,"sha256:5922e93740f25b73dc0513d473b19a36cfa2ae32a5f7589ad1929569bbc1cc1f"),
+        ]
+        for filename,head,run,count,digest in archives:
+            with self.subTest(filename=filename):
+                saved=json.loads((root/filename).read_text(encoding="utf-8"))
+                report=saved["report"]
+                self.assertEqual(saved["head_sha"],head)
+                self.assertEqual(saved["run_id"],run)
+                self.assertEqual(saved["core_tests"],count)
+                self.assertEqual(report["result_hash"],digest)
+                self.assertEqual(_digest({k:v for k,v in report.items() if k!="result_hash"}),digest)
+                self.assertEqual([r["case"] for r in report["rows"]],list(bench.CASES))
+                medians=[call["median_ns"] for row in report["rows"]
+                    for phase in row["timing"].values() for call in phase["calls"].values()]
+                self.assertTrue(any(type(v) is float and v.is_integer() for v in medians))
 
     def test_actual_baseline_stream_restart_and_full_replay(self):
         report=bench.benchmark(["baseline"])
@@ -62,7 +68,10 @@ class ObservationBenchmarkTests(unittest.TestCase):
         self.assertEqual(row["timing"]["clean_restart"]["calls"]["receipt_transition"]["calls"],0)
         self.assertEqual(row["storage"]["receipt_files"],16)
         self.assertGreater(row["storage"]["checkpoint_bytes"],0)
-        self.assertGreater(row["timing"]["live"]["calls"]["journal_validation"]["calls"],0)
+        self.assertEqual(row["timing"]["live"]["calls"]["journal_validation"]["calls"],4)
+        self.assertEqual(row["timing"]["live"]["calls"]["incremental_journal_admission"]["calls"],8)
+        self.assertEqual(row["timing"]["live"]["calls"]["journal_receipt_acceptance"]["calls"],92)
+        self.assertEqual(row["timing"]["authenticated_tail_restart"]["calls"]["journal_validation"]["calls"],2)
         for phase in row["timing"].values():
             self.assertGreater(phase["wall_ns"],0)
             for metric in phase["calls"].values():
