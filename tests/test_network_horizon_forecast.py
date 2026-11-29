@@ -83,7 +83,8 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         for model in last["models"].values():
             self.assertEqual((model["n_planned"],model["n_scored"]),(12,11))
             self.assertIsNone(model["brier_complete"])
-            self.assertEqual(model["strata"]["present"]["n_missing_target"],1)
+            self.assertEqual(sum(row["n_missing_target"] for key,row in model["strata"].items()
+                if key.split("|")[0]=="present"),1)
         comparison="direct_transition_frequency_minus_persistence"
         self.assertAlmostEqual(report["horizons"][0]["paired_brier_differences"][comparison],-.5)
         self.assertIsNone(report["horizons"][1]["paired_brier_differences"][comparison])
