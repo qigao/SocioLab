@@ -26,7 +26,7 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
             "file_id":"12345","files":{},
             "fields":dict(zip(source.ROLES,self.header)),
             "arm":{"study":"fictional-study-one","condition":"fictional-dynamic"},
-            "numeric":{role:{"minimum":"-1","maximum":"1","missing_tokens":["","NA"]}
+            "numeric":{role:{"unit":"fictional-correlation","minimum":"-1","maximum":"1","missing_tokens":["","NA"]}
                 for role in source.MEASURES}}
         self.rows=[]
         for i in range(1,21):
@@ -141,6 +141,11 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"does not match source header"):
             self.audit()
         self.review["fields"]["truth"]="correct_value"
+        self.review["numeric"]["final_estimate"]["unit"]="different-unit"
+        self.write_review()
+        with self.assertRaisesRegex(ValueError,"same declared unit"):
+            self.audit()
+        self.review["numeric"]["final_estimate"]["unit"]="fictional-correlation"
         self.groups["groups"][0]["actors"]=["fictional-a","fictional-a"]
         self.write_package()
         with self.assertRaisesRegex(ValueError,"duplicate entry actor key"):
