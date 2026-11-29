@@ -244,9 +244,20 @@ def _analysis_budget_exceeded(before: NetworkSnapshot, after: NetworkSnapshot, a
     return False
 
 
-def _view_transition(old: dict, new: dict, analysis: dict) -> dict:
-    before = NetworkSnapshot.from_mapping(old["snapshot"])
-    after = NetworkSnapshot.from_mapping(new["snapshot"])
+def _view_transition(old: dict, new: dict, analysis: dict, *, _owned=False) -> dict:
+    # The public/general path validates serialized snapshots as before.
+    # The private stream owns snapshots already created/validated at admission.
+    # No caller-supplied state can select the owned path through the public API.
+    if _owned:
+        before_hash, after_hash = old["snapshot"]["content_hash"], new["snapshot"]["content_hash"]
+        before_complete = old["snapshot"]["coverage"]["complete"]
+        after_complete = new["snapshot"]["coverage"]["complete"]
+        before = after = None
+    else:
+        before = NetworkSnapshot.from_mapping(old["snapshot"])
+        after = NetworkSnapshot.from_mapping(new["snapshot"])
+        before_hash, after_hash = before.content_hash, after.content_hash
+        before_complete, after_complete = before.coverage_complete, after.coverage_complete
     flags = {name: old["fingerprints"][component] != new["fingerprints"][component] for name, component in (
         ("observed_graph_changed", "graph"), ("population_changed", "population"),
         ("coverage_changed", "coverage"), ("evidence_changed", "evidence"),
@@ -254,21 +265,27 @@ def _view_transition(old: dict, new: dict, analysis: dict) -> dict:
     observable_change = any(flags[name] for name in ("observed_graph_changed", "population_changed", "coverage_changed"))
     if not observable_change:
         comparison = {"status": "NOT_RUN", "reason": "no_observable_change"}
-    elif not before.coverage_complete or not after.coverage_complete:
+    elif not before_complete or not after_complete:
         comparison = {"status": "NOT_RUN", "reason": "incomplete_before_or_after_coverage"}
-    elif _analysis_budget_exceeded(before, after, analysis):
-        comparison = {"status": "NOT_RUN", "reason": "analysis_budget_exceeded"}
     else:
-        comparison = {"status": "OK", "report": compare_snapshots(before, after, **analysis)}
+        # A qualified comparison still uses the original validated objects
+        # and actual analysis algorithm, even in the owned stream.
+        if _owned:
+            before = NetworkSnapshot.from_mapping(old["snapshot"])
+            after = NetworkSnapshot.from_mapping(new["snapshot"])
+        if _analysis_budget_exceeded(before, after, analysis):
+            comparison = {"status": "NOT_RUN", "reason": "analysis_budget_exceeded"}
+        else:
+            comparison = {"status": "OK", "report": compare_snapshots(before, after, **analysis)}
     return {
-        "view_id": old["view_id"], "before_snapshot_hash": before.content_hash, "after_snapshot_hash": after.content_hash,
+        "view_id": old["view_id"], "before_snapshot_hash": before_hash, "after_snapshot_hash": after_hash,
         "before_fingerprints": deepcopy(old["fingerprints"]), "after_fingerprints": deepcopy(new["fingerprints"]),
-        **flags, "before_complete": before.coverage_complete, "after_complete": after.coverage_complete,
+        **flags, "before_complete": before_complete, "after_complete": after_complete,
         "comparison": comparison,
     }
 
 
-def _transition(before: dict, after: dict) -> dict:
+def _transition(before: dict, after: dict, *, _owned=False) -> dict:
     records = after["dataset"]["records"][before["knowledge_cutoff"]:]
     source = {
         "appended_record_count": len(records),
@@ -286,7 +303,7 @@ def _transition(before: dict, after: dict) -> dict:
         "after_state_hash": after["content_hash"], "before_sequence": before["sequence"], "after_sequence": after["sequence"],
         "before_knowledge_cutoff": before["knowledge_cutoff"], "after_knowledge_cutoff": after["knowledge_cutoff"],
         "registration_hash": before["registration_hash"], "source": source,
-        "views": [_view_transition(old, new, registered["analysis"]) for old, new, registered in
+        "views": [_view_transition(old, new, registered["analysis"], _owned=_owned) for old, new, registered in
                   zip(before["views"], after["views"], before["registration"]["views"])],
         "scope": deepcopy(_TRANSITION_SCOPE),
     }
