@@ -4,6 +4,7 @@ All certificates are generated for this run in a temporary private directory.
 No production key, remote service, or mocked TLS handshake is involved.
 """
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -213,6 +214,8 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertEqual(summary["status"],"CLOSED")
         self.assertEqual(summary["incomplete_intents"],0)
         self.assertEqual(summary["final_record_hash"],records[-1]["record_hash"])
+        self.assertEqual(summary["bytes"],self.audit_path.stat().st_size)
+        self.assertEqual(summary["file_sha256"],sha256(self.audit_path.read_bytes()).hexdigest())
         self.assertEqual(summary["remaining_intent_budget"],audit.MAX_AUDIT_REQUESTS-summary["intents"])
         self.assertFalse(summary["externally_authenticated"])
         corrupted.write_bytes(self.audit_path.read_bytes()[:-1])
@@ -233,7 +236,7 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertNotIn("measurements",json.dumps(records))
 
     def audit_records(self,path):
-        records,_,_=audit.read_operation_audit(path)
+        records,_,_,_=audit.read_operation_audit(path)
         self.assertEqual(path.stat().st_mode&0o777,0o600)
         self.assertEqual(records[-1]["kind"],"STOP")
         return records
@@ -288,6 +291,43 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertEqual(new[-1]["status"],"CLOSED")
         self.assertEqual(new[-1]["incomplete_intents"],[])
         self.assertFalse(any(r.get("method")=="shutdown" for r in old))
+        archive_dir=self.root/"archive"
+        archive_dir.mkdir(mode=0o700)
+        old_path=self.root/"operations.jsonl"
+        archived_old=archive_dir/"first.jsonl"
+        archived_new=archive_dir/"second.jsonl"
+        new_bytes=self.audit_path.read_bytes()
+        budget=len(old_bytes)+len(new_bytes)
+        exported=subprocess.run([sys.executable,"-m","sociolab","observation","audit-archive",
+            str(old_path),str(archived_old),"--max-archive-bytes",str(budget)],
+            capture_output=True,text=True,timeout=15)
+        self.assertEqual(exported.returncode,0,exported.stderr)
+        report=json.loads(exported.stdout)
+        self.assertEqual(report["archive_bytes"],len(old_bytes))
+        self.assertEqual(report["archive_files"],1)
+        self.assertEqual(report["audit"],audit.inspect_operation_audit(old_path))
+        self.assertEqual(archived_old.read_bytes(),old_bytes)
+        self.assertEqual(archived_old.stat().st_mode&0o777,0o600)
+        self.assertNotEqual(archived_old.stat().st_ino,old_path.stat().st_ino)
+        anchor=report["audit"]["file_sha256"]
+        verified=subprocess.run([sys.executable,"-m","sociolab","observation","audit-inspect",
+            str(archived_old),"--expected-sha256",anchor],capture_output=True,text=True,timeout=15)
+        self.assertEqual(verified.returncode,0,verified.stderr)
+        self.assertEqual(json.loads(verified.stdout),report["audit"])
+        with self.assertRaisesRegex(ValueError,"retention budget"):
+            audit.archive_operation_audit(self.audit_path,archived_new,max_archive_bytes=budget-1)
+        self.assertFalse(archived_new.exists())
+        second_report=audit.archive_operation_audit(self.audit_path,archived_new,max_archive_bytes=budget)
+        self.assertEqual(second_report["archive_files"],2)
+        self.assertEqual(second_report["archive_bytes"],budget)
+        self.assertEqual(archived_new.read_bytes(),new_bytes)
+        with self.assertRaises(FileExistsError):
+            audit.archive_operation_audit(old_path,archived_old,max_archive_bytes=3*budget)
+        with self.assertRaisesRegex(ValueError,"SHA-256 differs"):
+            audit.inspect_operation_audit(archived_new,expected_sha256=anchor)
+        self.assertEqual(set(archive_dir.iterdir()),{archived_old,archived_new})
+        self.assertEqual(old_path.read_bytes(),old_bytes)
+        self.assertEqual(self.audit_path.read_bytes(),new_bytes)
         self.assertEqual(store.inspect_observation_store(self.path)["sequence"],2)
         for actor in ACTORS:
             self.assertNotIn(actor,json.dumps(old+new))
@@ -330,10 +370,21 @@ class ObservationTLSTests(unittest.TestCase):
                 self.assertIsInstance(error.__cause__,ValueError)
                 saved=store.inspect_observation_store(self.path)
                 self.assertEqual(saved["sequence"],expected_sequence)
-                records,_,_=audit.read_operation_audit(self.audit_path)
+                records,_,_,_=audit.read_operation_audit(self.audit_path)
                 summary=audit.inspect_operation_audit(self.audit_path)
                 self.assertEqual(summary["status"],"NO_STOP")
                 self.assertEqual(summary["incomplete_intents"],expected_sequence)
+                evidence_dir=self.root/(phase.lower()+"-archive")
+                evidence_dir.mkdir(mode=0o700)
+                preserved=evidence_dir/"incomplete.jsonl"
+                source_bytes=self.audit_path.read_bytes()
+                archived=audit.archive_operation_audit(self.audit_path,preserved,
+                    max_archive_bytes=len(source_bytes))
+                self.assertEqual(archived["audit"],summary)
+                self.assertEqual(preserved.read_bytes(),source_bytes)
+                self.assertEqual(self.audit_path.read_bytes(),source_bytes)
+                self.assertEqual(audit.inspect_operation_audit(preserved,
+                    expected_sha256=summary["file_sha256"]),summary)
                 self.assertNotEqual(records[-1]["kind"],"STOP")
                 intents=[r for r in records if r["kind"]=="INTENT" and r["method"]=="submit"]
                 self.assertEqual(len(intents),expected_sequence)
