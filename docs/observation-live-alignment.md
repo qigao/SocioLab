@@ -37,3 +37,5 @@ Extend the existing three-person cross-store fixture with a real foreground IPC 
 ## Next
 
 [R6e.1](observation-aligned-forecast.md) begins a predeclared aligned-source prediction comparison using the existing independent outcome forecasting infrastructure. Do not infer real human motives or causal influence from these synthetic descriptive tables. Cross-store runtime qualification beyond this local profile (including autonomous orchestration and a live mTLS alignment drill) is separate.
+
+[R6f.1](observation-live-forecast.md) extends the existing exact forecast issue API with the already bound live consumer, preserving identical forecast artifacts and the original stopped-store scoring path. No new writer, raw RPC or estimator.

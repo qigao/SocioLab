@@ -1,0 +1,25 @@
+{
+  "source": "Successful actual native job, metadata test uses simulated responses, no real archive admission",
+  "run": 46281162441,
+  "job": 141403418765,
+  "head": "6f520d404a980dc967b4222756f9d9f8894e6d31",
+  "conclusion": "success",
+  "logged_test_methods": 538,
+  "logged_workloads": {
+    "OBSERVATION_BENCHMARK_CASE": 12,
+    "OBSERVATION_SERVICE_BENCHMARK": 4,
+    "OBSERVATION_MTLS_BENCHMARK": 4
+  },
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:59d55846211f35e8629649a79a616cf020293ed555e90aa12be60448a26ff6de",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:be872b1582a64f2212df43a4a198acee54d0398c4d7de2dee1bd580b0b1fc0cf",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:434f51e45342187c2aebd4f97f85443da71b6b1d22fb0c39369780f07097d583"
+  },
+  "artifacts": [
+    {
+      "id": 15318134162,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:545f8d988535b8901cea7065cdfca90e7acb8358c462420d185846a011454f97"
+    }
+  ]
+}

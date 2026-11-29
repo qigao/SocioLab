@@ -221,6 +221,11 @@ def _forecast_point_series(path,dataset,plan,saved,binding,cursors,measure,*,iss
     """Private exact point values in semantic roster order; no new public raw API."""
     selected,positions,_,withdrawn,issuance=_replay_alignment(path,dataset,plan,
         saved["waves"],binding,cursors,issuance_cursor=issuance_cursor)
+    return _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,issuance)
+
+
+def _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,issuance):
+    """Single feature arithmetic for stopped and sampled live histories."""
     if withdrawn:
         raise ValueError("R5 withdrawal requires governance review before forecast or scoring")
     series=[]
@@ -280,8 +285,23 @@ class CrossStoreAlignmentConsumer:
 
     def refresh(self,dataset,store,panel,*,cursors):
         """Catch up through one sampled service head and join issued waves."""
+        saved=verify_semantic_panel(dataset,store,self._plan,panel,_cache=self._analysis_cache)
+        positions,current=self._advance(dataset,saved,cursors)
+        return deepcopy(_alignment_report(dataset,self._plan,saved,self._binding,positions,
+            self._selected,current,self._state["withdrawal"],cache=self._analysis_cache))
+
+    def _forecast_series(self,dataset,saved,cursors,measure):
+        # saved was verified against this consumer's bound plan by the
+        # caller's forecast history reconstruction. No public raw-row API.
+        _selected_sequences(cursors,len(saved["waves"]),len(saved["waves"]))
+        positions,current=self._advance(dataset,saved,cursors)
+        issuance=(current,self._state["head"]["timeline"]["as_of"])
+        return _point_series(self._selected,positions,saved,self._binding,cursors,measure,
+            self._state["withdrawal"],issuance)
+
+    def _advance(self,dataset,saved,cursors):
+        """Verify one committed head and retain the selected point prefix."""
         plan,binding=self._plan,self._binding
-        saved=verify_semantic_panel(dataset,store,plan,panel,_cache=self._analysis_cache)
         issued=saved["waves"]
         wanted=_selected_sequences(cursors,len(plan["schedule"]),len(issued))
         if cursors[:len(self._cursors)]!=self._cursors:
@@ -339,10 +359,8 @@ class CrossStoreAlignmentConsumer:
         if state["withdrawal"]:
             self._analysis_cache.entries.clear()
             selected={i:(None,None,point[2]) for i,point in selected.items()}
-        result=_alignment_report(dataset,plan,saved,binding,positions,selected,head_cursor,
-            state["withdrawal"],cache=self._analysis_cache)
         self._state=state
         self._selected=selected
         self._cursors=deepcopy(cursors)
         self._panel=saved
-        return deepcopy(result)
+        return positions,head_cursor
