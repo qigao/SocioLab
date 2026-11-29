@@ -16,9 +16,9 @@ from .tracking_store import (_locked_store, _publish, _fsync_directory, _write_r
     _FINAL, _PENDING, MAX_LINE_CHARACTERS)
 from ._json import unique_object
 
-CHECKPOINT="sociolab.observation-store-checkpoint.v2"
+CHECKPOINT="sociolab.observation-store-checkpoint.v3"
 REQUEST="sociolab.observation-store-request.v2"
-RECEIPT="sociolab.observation-store-receipt.v1"
+RECEIPT="sociolab.observation-store-receipt.v2"
 MAX_REQUESTS=1024
 STREAM_CACHE=".observation-stream-cache.json"
 OPERATIONS=("submit","revise","retract","advance")
