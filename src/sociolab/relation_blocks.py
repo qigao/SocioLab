@@ -62,8 +62,10 @@ def row_masks(rows):
     return tuple((known_mask(row),sum(1<<j for j in row["positive"])) for row in rows)
 
 
-def positive_edges(actors,rows):
+def mask_edges(actors,masks):
     """Enumerate only positive measured dyads in canonical actor order."""
-    for i,row in enumerate(rows):
-        for j in row["positive"]:
-            yield actors[i],actors[j]
+    for i,(_,positive) in enumerate(masks):
+        while positive:
+            low=positive & -positive
+            yield actors[i],actors[low.bit_length()-1]
+            positive^=low
