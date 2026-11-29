@@ -283,7 +283,7 @@ class ForecastControlTests(unittest.TestCase):
             plans[effect]=freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
                 self.panel_plan,initial[effect],outcome_source=SOURCE,action="support",
                 initial_history_waves=4,source_feature=SOURCE_FEATURE,r5_feature=feature,
-                regularized_algorithms=["ridge","lasso","elastic_net"])
+                candidate_algorithms=["ridge","lasso","elastic_net","gradient_boosting","random_forest"])
         with self.assertRaisesRegex(ValueError,"separate from both R5"):
             freeze_semantic_forecast_plan(self.initial_dataset,self.initial_store,
                 self.panel_plan,initial[0],outcome_source={**SOURCE,"system":spec["relation"]["source_system"]},
