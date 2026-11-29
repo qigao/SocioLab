@@ -6,6 +6,7 @@ social world, infer relationships, or order simultaneous actions causally.
 
 from __future__ import annotations
 
+from collections import ChainMap
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -321,6 +322,46 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
             raise ValueError("annotation person subject becomes a self-target after identity resolution")
 
 
+def _accept_receipt(record, clock, expected_seq, previous_receipt, records_by_id,
+                    latest, entities, identities):
+    """Common admission rules for one accepted receipt, using its prior prefix."""
+    _validate_record(record, clock)
+    if record["ingest_seq"] != expected_seq:
+        raise ValueError("receipt sequences must be contiguous and ordered from 1")
+    receipt = _utc_time(record["recorded_at"])
+    if previous_receipt is not None and receipt < previous_receipt:
+        raise ValueError("receipt timestamps must be nondecreasing")
+    previous_receipt = receipt
+    record_id = record["record_id"]
+    if record_id in records_by_id:
+        raise ValueError("record IDs must be unique in the accepted journal")
+    key = _fact_key(record)
+    predecessor_id = record["supersedes"]
+    if predecessor_id is None:
+        if key in latest:
+            raise ValueError("each source fact must have one revision root")
+    else:
+        if predecessor_id not in records_by_id:
+            raise ValueError("revision predecessor must exist at an earlier receipt")
+        predecessor = records_by_id[predecessor_id]
+        if _fact_key(predecessor) != key or predecessor["kind"] != record["kind"]:
+            raise ValueError("revision must preserve source system, fact and kind")
+        if latest[key]["record_id"] != predecessor_id:
+            raise ValueError("revision branch: supersedes must reference the current head")
+    if record["operation"] == "assert":
+        _validate_historical_links(record, records_by_id)
+    records_by_id[record_id] = record
+    latest[key] = record
+    if record["kind"] in {"entity.observed", "identity.mapped"}:
+        active = tuple(item for item in latest.values() if item["operation"] == "assert")
+        entities, identities = _entity_state(active)
+        for item in active:
+            _validate_references(item, entities, identities, records_by_id)
+    elif record["operation"] == "assert":
+        _validate_references(record, entities, identities, records_by_id)
+    return previous_receipt, entities, identities
+
+
 def _validate_dataset(value: object) -> None:
     _fields(value, _FIELDS, "event dataset")
     if value["schema"] != _SCHEMA:
@@ -337,40 +378,9 @@ def _validate_dataset(value: object) -> None:
     identities: dict[str, str] = {}
     previous_receipt: int | None = None
     for expected_seq, record in enumerate(value["records"], 1):
-        _validate_record(record, value["clock"])
-        if record["ingest_seq"] != expected_seq:
-            raise ValueError("receipt sequences must be contiguous and ordered from 1")
-        receipt = _utc_time(record["recorded_at"])
-        if previous_receipt is not None and receipt < previous_receipt:
-            raise ValueError("receipt timestamps must be nondecreasing")
-        previous_receipt = receipt
-        record_id = record["record_id"]
-        if record_id in records_by_id:
-            raise ValueError("record IDs must be unique in the accepted journal")
-        key = _fact_key(record)
-        predecessor_id = record["supersedes"]
-        if predecessor_id is None:
-            if key in latest:
-                raise ValueError("each source fact must have one revision root")
-        else:
-            if predecessor_id not in records_by_id:
-                raise ValueError("revision predecessor must exist at an earlier receipt")
-            predecessor = records_by_id[predecessor_id]
-            if _fact_key(predecessor) != key or predecessor["kind"] != record["kind"]:
-                raise ValueError("revision must preserve source system, fact and kind")
-            if latest[key]["record_id"] != predecessor_id:
-                raise ValueError("revision branch: supersedes must reference the current head")
-        if record["operation"] == "assert":
-            _validate_historical_links(record, records_by_id)
-        records_by_id[record_id] = record
-        latest[key] = record
-        if record["kind"] in {"entity.observed", "identity.mapped"}:
-            active = tuple(item for item in latest.values() if item["operation"] == "assert")
-            entities, identities = _entity_state(active)
-            for item in active:
-                _validate_references(item, entities, identities, records_by_id)
-        elif record["operation"] == "assert":
-            _validate_references(record, entities, identities, records_by_id)
+        previous_receipt, entities, identities = _accept_receipt(
+            record, value["clock"], expected_seq, previous_receipt,
+            records_by_id, latest, entities, identities)
 
 
 @dataclass(frozen=True, init=False)
@@ -385,6 +395,9 @@ class EventDataset:
 
     def __init__(self, value: dict[str, object]):
         _validate_dataset(value)
+        self._initialize_admitted(value)
+
+    def _initialize_admitted(self, value):
         object.__setattr__(self, "_canonical", _canonical_json(value))
         object.__setattr__(self, "_dataset_id", value["dataset_id"])
         object.__setattr__(self, "_origin", value["origin"])
@@ -481,3 +494,90 @@ def ingest_records(dataset: EventDataset, raw_records: list[dict[str, object]], 
         known[record_id] = content
         added = True
     return EventDataset.from_mapping(value) if added else dataset
+
+
+class _FixedRosterJournal:
+    """Private append admission for an already validated synthetic journal.
+
+    The existing observation owner retains this object; it is never restored
+    directly from caller-supplied indexes. The public importer and complete
+    journal validator remain the independent general-purpose path.
+    """
+
+    def __init__(self, dataset: EventDataset, kinds):
+        if not isinstance(dataset, EventDataset) or dataset.origin != "synthetic":
+            raise ValueError("incremental admission requires an admitted synthetic journal")
+        self.dataset = dataset
+        self._value = dataset.to_dict()
+        self._kinds = frozenset(kinds)
+        if not self._kinds <= {"membership.observed", "coverage.observed",
+                               "relation.observed", "actor.attribute.observed"}:
+            raise ValueError("incremental admission requires a fixed-roster observation profile")
+        self._by_id = {}
+        self._latest = {}
+        self._entities = {}
+        self._previous = None
+        sealed = False
+        for record in self._value["records"]:
+            kind = record["kind"]
+            if kind == "entity.observed":
+                if sealed or record["operation"] != "assert" or record["supersedes"] is not None or (
+                        record["payload"]["entity_type"] != "person"):
+                    raise ValueError("incremental admission requires immutable initial person declarations")
+                actor = record["payload"]["entity_id"]
+                if actor in self._entities:
+                    raise ValueError("duplicate initial person declaration")
+                self._entities[actor] = "person"
+            else:
+                sealed = True
+                if kind not in self._kinds:
+                    raise ValueError("unsupported record kind for incremental admission")
+            self._by_id[record["record_id"]] = record
+            self._latest[_fact_key(record)] = record
+            self._previous = _utc_time(record["recorded_at"])
+        if not self._entities:
+            raise ValueError("incremental admission requires an initial person roster")
+
+    def append(self, raw_records, *, received_at):
+        """Admit only the new tail; stage all changes until the entire batch passes."""
+        if type(raw_records) is not list:
+            raise ValueError("raw records must be a JSON array")
+        _utc_time(received_at)
+        # ChainMap stages only new IDs and changed fact heads, not copies of
+        # the historical dictionaries. The sealed roster cannot change.
+        by_id = ChainMap({}, self._by_id)
+        latest = ChainMap({}, self._latest)
+        previous = self._previous
+        tail = []
+        clock = self._value["clock"]
+        count = len(self._value["records"])
+        for raw in raw_records:
+            _validate_record(raw, clock, raw=True)
+            content = _source_content(raw)
+            prior = by_id.get(raw["record_id"])
+            if prior is not None:
+                if _source_content(prior) != content:
+                    raise ValueError("record ID reused with different source content")
+                continue
+            if raw["kind"] not in self._kinds:
+                raise ValueError("incremental admission requires an immutable roster and supported observation kind")
+            record = json.loads(content)
+            record["ingest_seq"] = count + len(tail) + 1
+            record["recorded_at"] = received_at
+            previous, _, _ = _accept_receipt(record, clock, record["ingest_seq"], previous,
+                by_id, latest, self._entities, {})
+            tail.append(record)
+        if not tail:
+            return self.dataset
+        # The complete prefix is already validated and immutable. New
+        # records just passed the same acceptance rules. Serialize the same
+        # canonical envelope without repeating its historical validation.
+        value = {**self._value, "records": self._value["records"] + tail}
+        updated = object.__new__(EventDataset)
+        updated._initialize_admitted(value)
+        self._by_id.update(by_id.maps[0])
+        self._latest.update(latest.maps[0])
+        self._previous = previous
+        self._value = value
+        self.dataset = updated
+        return updated
