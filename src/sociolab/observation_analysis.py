@@ -4,7 +4,10 @@ One local worker owns one running job and one replaceable pending job.
 Results are derived, not authoritative commits, and never expose private
 actor identities or individual measurements.
 """
+from concurrent.futures import ProcessPoolExecutor
 from copy import deepcopy
+from multiprocessing import get_context
+import os
 from threading import Condition, Thread
 
 from . import observation_store as store
@@ -45,6 +48,23 @@ def analyze_observation_store(path):
     return _analyze(job)
 
 
+def _initialize_compute():
+    # One cache belongs exclusively to the spawned compute process. No
+    # writer locks, sockets or parent-owned mutable state are inherited.
+    global _compute_cache
+    _compute_cache=timeline._TimelineCache()
+
+
+def _compute(job):
+    return os.getpid(),_analyze(job,cache=_compute_cache)
+
+
+def _execute(executor,job):
+    # Exactly one submitted future at a time. The scheduler owns coalescing,
+    # so the process executor never accumulates superseded queued jobs.
+    return executor.submit(_compute,job).result()
+
+
 class AnalysisSuperseded(RuntimeError):
     """The requested result is no longer the latest offered commit."""
 
@@ -55,11 +75,13 @@ class ObservationAnalysisWorker:
     The receipt writer offers each newly committed state before acknowledging
     it. An executing NetworkX call is not forcibly interrupted; its obsolete
     result is discarded. Pending work is replaced, never queued without bound.
-    This is an in-process thread, not a parallel CPU throughput guarantee.
+    A parent scheduler thread coordinates one spawned compute process.
+    The child runs the original algorithm and owns its reusable cache.
     """
     def __init__(self):
         self._condition=Condition()
         self._thread=None
+        self._compute_pid=None
         self._pending=None
         self._latest=None
         self._result=None
@@ -92,30 +114,32 @@ class ObservationAnalysisWorker:
             self._condition.notify_all()
 
     def _run(self):
-        cache=timeline._TimelineCache()
-        while True:
+        try:
+            with ProcessPoolExecutor(max_workers=1,mp_context=get_context("spawn"),
+                    initializer=_initialize_compute) as executor:
+                while True:
+                    with self._condition:
+                        self._condition.wait_for(lambda:self._pending is not None or self._closing)
+                        if self._pending is None:
+                            break
+                        job=self._pending
+                        self._pending=None
+                    pid,result=_execute(executor,job)
+                    with self._condition:
+                        self._compute_pid=pid
+                        if job[0]==self._latest:
+                            self._result=result
+                        self._condition.notify_all()
+        except BaseException as error:
             with self._condition:
-                self._condition.wait_for(lambda:self._pending is not None or self._closing)
-                if self._pending is None:
-                    self._closed=True
-                    self._condition.notify_all()
-                    return
-                job=self._pending
+                self._failure=error
                 self._pending=None
-            try:
-                result=_analyze(job,cache=cache)
-            except BaseException as error:
-                with self._condition:
-                    self._failure=error
-                    self._pending=None
-                    self._result=None
-                    self._closing=True
-                    self._closed=True
-                    self._condition.notify_all()
-                return
+                self._result=None
+                self._closing=True
+                self._condition.notify_all()
+        finally:
             with self._condition:
-                if job[0]==self._latest:
-                    self._result=result
+                self._closed=True
                 self._condition.notify_all()
 
     def _raise_failure_locked(self):
