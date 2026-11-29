@@ -261,6 +261,26 @@ def _matrix(rows, names):
     return [[row[name] for name in names] for row in rows]
 
 
+def _wave_matrices(wave,values,plan,source_values,r5_values):
+    """One wave of model columns; outcome revisions invalidate only affected rows."""
+    rows=_feature_values(wave,values,plan["actors"],plan["action"])
+    if source_values is not None:
+        for row,value in zip(rows,source_values):
+            row["aligned_source_value"]=value
+    if r5_values is not None:
+        for row,value in zip(rows,r5_values):
+            row["r5_point_value"]=value
+    # Same feature columns for matched candidate models, computed once.
+    by_columns={}
+    matrices={}
+    for name,columns in plan["model_features"].items():
+        key=tuple(columns)
+        if key not in by_columns:
+            by_columns[key]=_matrix(rows,columns)
+        matrices[name]=by_columns[key]
+    return matrices
+
+
 def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,*,
         r5_path=None,r5_cursors=None,r5_issuance=None,r5_consumer=None):
     _verify_plan(dataset, store, panel_plan, outcomes, plan)
@@ -268,8 +288,8 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,
     cache=None
     if r5_consumer is not None:
         if (not isinstance(r5_consumer,CrossStoreAlignmentConsumer) or r5 is None or
-                r5_path is not None or r5_issuance is not None):
-            raise ValueError("live issuance requires one bound R5 consumer, not an offline path")
+                r5_path is not None):
+            raise ValueError("live forecast requires one bound R5 consumer, not an offline path")
         if r5_consumer._plan!=panel_plan or r5_consumer._binding!=r5["binding"]:
             raise ValueError("live R5 consumer differs from frozen forecast binding")
         cache=r5_consumer._analysis_cache
@@ -295,10 +315,11 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,
             r5_evidence,r5_series=_forecast_point_series(r5_path,dataset,panel_plan,saved,
                 r5["binding"],r5_cursors,r5["measure"],issuance_cursor=r5_issuance)
         else:
-            if (len(dataset.records)!=waves[-1]["journal_cutoff"] or
+            if r5_issuance is None and (len(dataset.records)!=waves[-1]["journal_cutoff"] or
                     len(store.records)!=waves[-1]["observation_cutoff"]):
                 raise ValueError("issue from the exact feature journal and sidecar origin prefixes")
-            r5_evidence,r5_series=r5_consumer._forecast_series(dataset,saved,r5_cursors,r5["measure"])
+            r5_evidence,r5_series=r5_consumer._forecast_series(dataset,saved,r5_cursors,r5["measure"],
+                issuance_cursor=r5_issuance)
         if parse_time(r5_evidence["issuance_as_of"],UTC)>parse_time(fold["origin_as_of"],UTC):
             raise ValueError("R5 issuance head is unavailable at forecast origin")
     elif r5_path is not None or r5_cursors is not None or r5_issuance is not None:
@@ -308,25 +329,26 @@ def _history(dataset, store, panel_plan, panel, outcomes, plan, fold_id, cutoff,
     if source_feature is not None:
         aligned,source_series=_aligned_source_layer_series(dataset,panel_plan,saved,
             state_directions=source_feature["state_directions"],cache=cache)
-    series, evidence, labels = [], [], []
+    matrices, evidence, labels = [], [], []
     for i,wave in enumerate(waves):
+        # Resolve outcome facts and identities at the requested history
+        # cutoff every time, including revisions; never reuse stale labels.
         values, refs = _behavior_at(outcomes, spec, wave["window"]["end"], ctx)
-        # Use past features as issued; labels may be revised as known at this origin.
-        rows=_feature_values(wave,values,plan["actors"],plan["action"])
-        if aligned is not None:
-            for row,value in zip(rows,source_series[i][source_feature["layer"]]):
-                row["aligned_source_value"]=value
-        if r5_evidence is not None:
-            for row,value in zip(rows,r5_series[i]):
-                row["r5_point_value"]=value
-        series.append(rows)
-        labels.append([float(values[a]) for a in plan["actors"]])
+        label=[float(values[a]) for a in plan["actors"]]
+        source_values=None if aligned is None else source_series[i][source_feature["layer"]]
+        r5_values=None if r5_evidence is None else r5_series[i]
+        def compute():
+            return _wave_matrices(wave,values,plan,source_values,r5_values)
+        signature=(plan["plan_hash"],wave["wave_hash"],label,source_values,r5_values)
+        matrices.append(compute() if cache is None else cache.remember(
+            ("forecast_matrix_wave",wave["wave_id"]),signature,compute))
+        labels.append(label)
         evidence.extend(refs)
-    flat = [r for wave in series[:-1] for r in wave]
     y = np.asarray([v for wave in labels[1:] for v in wave], dtype=np.float64)
     models=plan["model_features"]
-    train = {name: _matrix(flat, names) for name,names in models.items() if name != "persistence"}
-    last = {name: _matrix(series[-1], names) for name,names in models.items()}
+    train={name:[row for wave in matrices[:-1] for row in wave[name]]
+        for name in models if name!="persistence"}
+    last=matrices[-1]
     binding = {"fold": fold, "panel_hash": saved["panel_hash"],
         "origin_wave_hash": waves[-1]["wave_hash"], "outcome_history_cutoff": cutoff,
         "outcome_history_prefix_hash": ctx["prefix_content_hash"], "history_outcome_evidence_hash": _digest(evidence),
@@ -510,8 +532,8 @@ def _validate_models(models, train, last, y, source, model_features,candidates):
 
 
 def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, forecast, *, target_cutoff,
-        r5_path=None):
-    """Replay issued features and outcome history, then score an explicit later target version."""
+        r5_path=None,r5_consumer=None):
+    """Verify saved issuance inputs, then score an explicit later target version."""
     _check_hash(forecast, "forecast_hash")
     _fields(forecast, "schema profile plan_hash actors input models runtime external_issuance_attested qualification_status forecast_hash", "forecast")
     if (forecast["schema"] != FORECAST or forecast["profile"] != "SYNTHETIC_RESEARCH_ONLY" or
@@ -530,7 +552,7 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
     binding, train, last, y, history_ctx = _history(dataset, store, panel_plan, panel, outcomes, plan,
         original["fold"]["fold_id"], k,r5_path=r5_path,
         r5_cursors=None if r5_evidence is None else r5_evidence["cursors"],
-        r5_issuance=None if r5_evidence is None else r5_evidence["issuance_head"])
+        r5_issuance=None if r5_evidence is None else r5_evidence["issuance_head"],r5_consumer=r5_consumer)
     if binding != original:
         raise ValueError("forecast input does not replay exactly")
     _validate_models(forecast["models"], train, last, y, plan["outcome_source"],plan["model_features"],
@@ -572,7 +594,7 @@ def score_semantic_forecast(dataset, store, panel_plan, panel, outcomes, plan, f
     return result
 
 
-def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, folds,*,r5_path=None):
+def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, folds,*,r5_path=None,r5_consumer=None):
     """Require all planned folds; aggregate only complete model coverage."""
     _verify_plan(dataset, store, panel_plan, outcomes, plan)
     if type(folds) is not list or len(folds) != len(plan["folds"]):
@@ -582,7 +604,8 @@ def evaluate_semantic_forecasts(dataset, store, panel_plan, outcomes, plan, fold
     for expected, item in zip(plan["folds"], folds):
         _fields(item, "panel forecast target_cutoff", "fold manifest")
         score = score_semantic_forecast(dataset, store, panel_plan, item["panel"], outcomes,
-            plan, item["forecast"], target_cutoff=item["target_cutoff"],r5_path=r5_path)
+            plan, item["forecast"], target_cutoff=item["target_cutoff"],r5_path=r5_path,
+            r5_consumer=r5_consumer)
         if score["fold_id"] != expected["fold_id"]:
             raise ValueError("fold manifest must follow frozen order")
         current_panel = item["panel"]
