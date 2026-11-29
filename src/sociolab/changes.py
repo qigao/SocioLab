@@ -105,14 +105,13 @@ def _population_changes(before: dict[str, Any], after: dict[str, Any]) -> dict[s
     }
 
 
-def _structure(graph: nx.Graph) -> dict[str, object]:
+def _component_structure(graph: nx.Graph) -> dict[str, object]:
     result: dict[str, object] = {
         "status": "OK",
         "node_count": graph.number_of_nodes(),
         "edge_count": graph.number_of_edges(),
         "directed": graph.is_directed(),
         "isolates": sorted(nx.isolates(graph)),
-        "reachability_meaning": "structural potential, not observed or time-respecting transmission",
     }
     if graph.is_directed():
         weak = sorted(sorted(c) for c in nx.weakly_connected_components(graph))
@@ -122,22 +121,29 @@ def _structure(graph: nx.Graph) -> dict[str, object]:
             "weak_component_count": len(weak),
             "strong_components": strong,
             "strong_component_count": len(strong),
-            "out_reachable_count": {actor: len(nx.descendants(graph, actor)) for actor in sorted(graph)},
             "bridges": None,
             "bridge_status": "NOT_APPLICABLE_DIRECTED",
         })
     else:
         components = sorted(sorted(c) for c in nx.connected_components(graph))
-        reachable = {actor: len(c) - 1 for c in components for actor in c}
         result.update({
             "components": components,
             "component_count": len(components),
-            "reachable_count": {actor: reachable[actor] for actor in sorted(reachable)},
             "bridges": sorted(sorted(edge) for edge in nx.bridges(graph)),
             "bridge_status": "OK",
         })
     return result
 
+
+def _structure(graph: nx.Graph) -> dict[str, object]:
+    result = _component_structure(graph)
+    result["reachability_meaning"] = "structural potential, not observed or time-respecting transmission"
+    if graph.is_directed():
+        result["out_reachable_count"] = {actor: len(nx.descendants(graph, actor)) for actor in sorted(graph)}
+    else:
+        reachable = {actor: len(c) - 1 for c in result["components"] for actor in c}
+        result["reachable_count"] = {actor: reachable[actor] for actor in sorted(reachable)}
+    return result
 
 def _weight_scope(graph: nx.Graph) -> bool:
     return all(
