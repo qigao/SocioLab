@@ -28,7 +28,6 @@ MODELS = {
                                         "selected_person_out_neighbors"),
 }
 BASELINES = ("persistence","own_lag_ols")
-AUGMENTED = ("language_ols","language_expression_network_ols")
 TOLERANCE = 1e-9
 
 
@@ -75,8 +74,12 @@ def _make_plan(dataset,sensitivity,sensitivity_plan,outcomes,*,source,action,ini
     folds=_schedule(dataset,sensitivity,outcome_schedule,initial_history_waves)
     if type(initial_outcome_cutoff) is not int or initial_outcome_cutoff!=folds[0]["history_cutoff"]:
         raise ValueError("plan requires exact first-origin outcome prefix")
-    context=sf._outcome_context(dataset,outcomes,actors,source,initial_outcome_cutoff,
-        folds[0]["origin_as_of"],sensitivity_plan["journal_cutoff"])
+    # Earlier schedule slots are availability declarations; validate each
+    # prefix now, even though history labels are selected as known at the
+    # first origin, not at the earlier slot's original revision.
+    for slot in outcome_schedule[:initial_history_waves]:
+        context=sf._outcome_context(dataset,outcomes,actors,source,slot["outcome_cutoff"],
+            slot["as_of"],sensitivity_plan["journal_cutoff"])
     _future_stream_gate(outcomes,sf._behavior_spec(actors,source,initial_outcome_cutoff,folds[0]["target_at"]))
     result={"schema":PLAN,"profile":"SYNTHETIC_RESEARCH_ONLY",
         "sensitivity_plan_hash":sensitivity_plan["plan_hash"],"sensitivity_result_hash":sensitivity["result_hash"],
