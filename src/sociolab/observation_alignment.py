@@ -1,10 +1,13 @@
 """Explicit synthetic cross-store alignment of selected committed observations.
 
 No source identity inference, clock guessing, new store or individual output.
-The R5 owner must be stopped: replay the authoritative store once under its
-existing exclusive lock and capture only the explicitly selected wave inputs.
+Offline and live consumers share point capture and aggregate calculations.
+Live readers use the existing service head and immutable committed files.
 """
 from copy import deepcopy
+import os
+from pathlib import Path
+import stat
 
 from . import observation_store as receipts
 from . import observation_protocol as op
@@ -15,6 +18,7 @@ from .semantic_llm import _digest
 from .semantic_panel import (verify_semantic_panel, _aligned_source_layer_series,
     _change_directions, _paired_direction_table)
 from .tracking_store import _locked_store
+from .observation_service import call_observation_service
 
 BINDING="sociolab.synthetic-cross-store-binding.v1"
 REPORT="sociolab.synthetic-cross-store-analysis.v1"
@@ -69,15 +73,8 @@ def _bind(dataset,plan,frozen,binding):
     return protocol,points,[plan["settings"]["actors"].index(mapping[a]) for a in actors]
 
 
-def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursors):
-    """Compare R5 exact selected prefixes with saved semantic wave receipts.
-
-    Selected declared availability is not attested actual history. The latest
-    replayed R5 head controls sticky withdrawal even for older selections.
-    """
-    saved=verify_semantic_panel(dataset,store,plan,panel)
-    issued=saved["waves"]
-    if type(cursors) is not list or len(cursors)!=len(issued):
+def _selected_sequences(cursors,maximum,minimum):
+    if type(cursors) is not list or not minimum<=len(cursors)<=maximum:
         raise ValueError("one exact observation cursor per issued semantic wave required")
     wanted={}
     last=-1
@@ -89,45 +86,56 @@ def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursor
             raise ValueError("selected observation cursor sequences must strictly increase")
         wanted[seq]=i
         last=seq
-    selected={}
-    protocol=points=positions=None
-    def capture(state):
-        nonlocal protocol,points,positions
-        head=state["head"]
-        seq=head["sequence"]
-        if seq==0:
-            protocol,points,positions=_bind(dataset,plan,state["frozen"],binding)
-        if seq not in wanted:
-            return
-        i=wanted[seq]
-        cursor=_cursor(head,state["frozen"]["protocol_hash"])
-        if cursor!=cursors[i]:
-            raise ValueError("selected cursor does not identify an exact replayed commit")
-        as_of=head["timeline"]["as_of"]
-        if op._time(as_of)>op._time(issued[i]["as_of"]):
-            raise ValueError("selected observation receipt exceeds common availability")
-        point=points[i]
-        wid=point["wave_id"]
-        coverage=next(w for w in head["timeline"]["preflight"]["waves"] if w["wave_id"]==wid)
-        if not coverage["receipt_window_closed"]:
-            raise ValueError("selected observation cursor precedes mapped wave closure")
-        relation=timeline._relation_wave(cursor["protocol_hash"],point,protocol["actors"],
-            state["active"].get((wid,"relation")))
-        behavior=timeline._behavior_values(state["active"].get((wid,"behavior")),len(protocol["actors"]))
-        metadata={"semantic_wave_id":issued[i]["wave_id"],"semantic_wave_hash":issued[i]["wave_hash"],
-            "semantic_as_of":issued[i]["as_of"],"semantic_window":deepcopy(issued[i]["window"]),
-            "journal_cutoff":issued[i]["journal_cutoff"],
-            "observation_cutoff":issued[i]["observation_cutoff"],"observation_wave_id":wid,
-            "observed_at":point["observed_at"],"observation_as_of":as_of,"cursor":cursor,
-            "stream_coverage":deepcopy(coverage["stream_coverage"]),
-            "actor_status_disagreement_count":coverage["actor_status_disagreement_count"]}
-        selected[i]=(relation,behavior,metadata)
-    with _locked_store(path) as root:
-        state,_=receipts._load(root,visitor=capture,cache=timeline._TimelineCache())
-        current=_cursor(state["head"],state["frozen"]["protocol_hash"])
-        withdrawn=state["withdrawal"]
-    if len(selected)!=len(issued):
-        raise ValueError("selected observation cursor not found in replayed history")
+    return wanted
+
+
+def _capture_point(state,protocol,point,slot,expected):
+    head=state["head"]
+    cursor=_cursor(head,state["frozen"]["protocol_hash"])
+    if cursor!=expected:
+        raise ValueError("selected cursor does not identify an exact replayed commit")
+    as_of=head["timeline"]["as_of"]
+    if op._time(as_of)>op._time(slot["as_of"]):
+        raise ValueError("selected observation receipt exceeds common availability")
+    wid=point["wave_id"]
+    coverage=next(w for w in head["timeline"]["preflight"]["waves"] if w["wave_id"]==wid)
+    if not coverage["receipt_window_closed"]:
+        raise ValueError("selected observation cursor precedes mapped wave closure")
+    relation=timeline._relation_wave(cursor["protocol_hash"],point,protocol["actors"],
+        state["active"].get((wid,"relation")))
+    behavior=timeline._behavior_values(state["active"].get((wid,"behavior")),len(protocol["actors"]))
+    metadata={"observation_wave_id":wid,"observed_at":point["observed_at"],
+        "observation_as_of":as_of,"cursor":cursor,
+        "stream_coverage":deepcopy(coverage["stream_coverage"]),
+        "actor_status_disagreement_count":coverage["actor_status_disagreement_count"]}
+    return relation,behavior,metadata
+
+
+def _cross_period(before,after,old_values,values,positions,old_wave,wave,contiguous):
+    old_relation,old_behavior,old_meta=before
+    relation,behavior,meta=after
+    conflict=bool(old_meta["actor_status_disagreement_count"] or meta["actor_status_disagreement_count"])
+    if conflict:
+        left={name:[None]*len(positions) for name in
+            ("r5_ordinal_behavior","r5_incoming_degree","r5_outgoing_degree")}
+    else:
+        incoming,outgoing=timeline._incident_partner_changes(old_relation,relation)
+        def degree(changes):
+            return _change_directions([None if p is None else p[1] for p in changes],
+                [None if p is None else p[0] for p in changes])
+        left={"r5_ordinal_behavior":_change_directions(old_behavior,behavior),
+            "r5_incoming_degree":degree(incoming),"r5_outgoing_degree":degree(outgoing)}
+    right={name:_change_directions([old_values[name][p] for p in positions],
+        [row[p] for p in positions]) for name,row in values.items()}
+    return {"from_wave_id":old_wave["wave_id"],"to_wave_id":wave["wave_id"],
+        "contiguous_windows":contiguous,
+        "r5_status":"NOT_RUN_ACTOR_STATUS_DISAGREEMENT" if conflict else "MEASURED_ENDPOINT_DIRECTIONS",
+        "tables":[_paired_direction_table(a,b,av,bv)
+            for a,av in left.items() for b,bv in right.items()]}
+
+
+def _alignment_report(dataset,plan,saved,binding,positions,selected,current,withdrawn,*,cache=None):
+    issued=saved["waves"]
     result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
         "binding_hash":_digest(binding),"plan_hash":plan["plan_hash"],"panel_hash":saved["panel_hash"],
         "protocol_hash":current["protocol_hash"],"checked_observation_head":current,
@@ -143,32 +151,141 @@ def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursor
         "causal_effect_identified":False,"public_release_safe":False}
     if not withdrawn:
         source,series=_aligned_source_layer_series(dataset,plan,saved,
-            state_directions=binding["state_directions"])
+            state_directions=binding["state_directions"],cache=cache)
         result["source_layer_result_hash"]=source["result_hash"]
-        for i in range(len(issued)):
+        for i,wave in enumerate(issued):
             result["waves"].append({**selected[i][2],
+                "semantic_wave_id":wave["wave_id"],"semantic_wave_hash":wave["wave_hash"],
+                "semantic_as_of":wave["as_of"],"semantic_window":deepcopy(wave["window"]),
+                "journal_cutoff":wave["journal_cutoff"],"observation_cutoff":wave["observation_cutoff"],
                 "semantic_measurements":source["waves"][i]["measurements"]})
         for i in range(1,len(issued)):
-            old_relation,old_behavior,old_meta=selected[i-1]
-            relation,behavior,meta=selected[i]
-            conflict=bool(old_meta["actor_status_disagreement_count"] or meta["actor_status_disagreement_count"])
-            if conflict:
-                left={name:[None]*len(positions) for name in
-                    ("r5_ordinal_behavior","r5_incoming_degree","r5_outgoing_degree")}
-            else:
-                incoming,outgoing=timeline._incident_partner_changes(old_relation,relation)
-                def degree(changes):
-                    return _change_directions([None if p is None else p[1] for p in changes],
-                        [None if p is None else p[0] for p in changes])
-                left={"r5_ordinal_behavior":_change_directions(old_behavior,behavior),
-                    "r5_incoming_degree":degree(incoming),"r5_outgoing_degree":degree(outgoing)}
-            right={name:_change_directions([series[i-1][name][p] for p in positions],
-                [values[p] for p in positions]) for name,values in series[i].items()}
-            result["adjacent_changes"].append({
-                "from_wave_id":issued[i-1]["wave_id"],"to_wave_id":issued[i]["wave_id"],
-                "contiguous_windows":source["adjacent_changes"][i-1]["contiguous_windows"],
-                "r5_status":"NOT_RUN_ACTOR_STATUS_DISAGREEMENT" if conflict else "MEASURED_ENDPOINT_DIRECTIONS",
-                "tables":[_paired_direction_table(a,b,av,bv)
-                    for a,av in left.items() for b,bv in right.items()]})
+            def compute():
+                return _cross_period(selected[i-1],selected[i],series[i-1],series[i],
+                    positions,issued[i-1],issued[i],source["adjacent_changes"][i-1]["contiguous_windows"])
+            signature=(result["binding_hash"],selected[i-1][2]["cursor"],selected[i][2]["cursor"],
+                issued[i-1]["wave_hash"],issued[i]["wave_hash"])
+            result["adjacent_changes"].append(compute() if cache is None else cache.remember(
+                ("cross_period",issued[i-1]["wave_id"],issued[i]["wave_id"]),signature,compute))
     result["result_hash"]=_digest(result)
     return result
+
+
+def analyze_cross_store_alignment(path,dataset,store,plan,panel,*,binding,cursors):
+    """Verify the complete stopped store and selected declared prefixes."""
+    saved=verify_semantic_panel(dataset,store,plan,panel)
+    issued=saved["waves"]
+    wanted=_selected_sequences(cursors,len(issued),len(issued))
+    selected={}
+    protocol=points=positions=None
+    def capture(state):
+        nonlocal protocol,points,positions
+        seq=state["head"]["sequence"]
+        if seq==0:
+            protocol,points,positions=_bind(dataset,plan,state["frozen"],binding)
+        if seq in wanted:
+            i=wanted[seq]
+            selected[i]=_capture_point(state,protocol,points[i],plan["schedule"][i],cursors[i])
+    with _locked_store(path) as root:
+        state,_=receipts._load(root,visitor=capture,cache=timeline._TimelineCache())
+    if len(selected)!=len(issued):
+        raise ValueError("selected observation cursor not found in replayed history")
+    current=_cursor(state["head"],state["frozen"]["protocol_hash"])
+    return _alignment_report(dataset,plan,saved,binding,positions,selected,current,state["withdrawal"])
+
+
+class CrossStoreAlignmentConsumer:
+    """Single-threaded, same-account live consumer; no writer or remote raw API.
+
+    Explicit pins may precede semantic issuance. After a commit has been passed,
+    an unpinned historical cursor cannot be selected without starting a new
+    consumer. The sampled authorized head, not the filesystem's newest name,
+    bounds each replay. Protected immutable store files are an operator trust
+    boundary; this is not a second cross-store transaction or live guarantee.
+    """
+    def __init__(self,path,address,plan,binding,*,tls_config=None):
+        self._root=Path(path).absolute()
+        info=self._root.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
+                stat.S_IMODE(info.st_mode)&0o077):
+            raise ValueError("live alignment requires a private owned observation directory")
+        self._identity=(info.st_dev,info.st_ino)
+        self._address=address
+        self._plan=deepcopy(plan)
+        self._binding=deepcopy(binding)
+        self._tls_config=deepcopy(tls_config)
+        self._state=None
+        self._selected={}
+        self._cursors=[]
+        self._panel=None
+        self._replay_cache=timeline._TimelineCache()
+        self._analysis_cache=timeline._TimelineCache()
+
+    def refresh(self,dataset,store,panel,*,cursors):
+        """Catch up through one sampled service head and join issued waves."""
+        plan,binding=self._plan,self._binding
+        saved=verify_semantic_panel(dataset,store,plan,panel,_cache=self._analysis_cache)
+        issued=saved["waves"]
+        wanted=_selected_sequences(cursors,len(plan["schedule"]),len(issued))
+        if cursors[:len(self._cursors)]!=self._cursors:
+            raise ValueError("previously pinned observation cursors cannot change")
+        if self._panel is not None:
+            previous=self._panel
+            if (saved["receipts"][:len(previous["receipts"])]!=previous["receipts"] or
+                    issued[:len(previous["waves"])]!=previous["waves"]):
+                raise ValueError("previously issued semantic waves cannot change")
+        receipt=call_observation_service(self._address,"head",{},tls_config=self._tls_config)["receipt"]
+        seq=receipt["sequence"]
+        if type(seq) is not int or not 0<=seq<=receipts.MAX_REQUESTS:
+            raise ValueError("invalid live observation head sequence")
+        head_cursor={"schema":CURSOR,**{k:receipt[k] for k in
+            ("protocol_hash","sequence","checkpoint_hash")}}
+        state=self._state
+        old_seq=-1 if state is None else state["head"]["sequence"]
+        if seq<old_seq:
+            raise ValueError("live observation head moved backwards")
+        info=self._root.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
+                stat.S_IMODE(info.st_mode)&0o077 or (info.st_dev,info.st_ino)!=self._identity):
+            raise ValueError("live observation directory identity or ownership changed")
+        selected=dict(self._selected)
+        protocol=points=positions=None
+        def capture(current):
+            nonlocal protocol,points,positions
+            at=current["head"]["sequence"]
+            if protocol is None:
+                protocol,points,positions=_bind(dataset,plan,current["frozen"],binding)
+            i=wanted.get(at)
+            if i is not None and i not in selected:
+                selected[i]=_capture_point(current,protocol,points[i],plan["schedule"][i],cursors[i])
+        if state is not None:
+            capture(state)
+        for at,i in wanted.items():
+            if at<old_seq and i not in selected:
+                raise ValueError("historical cursor must be pinned before consumer advances past it")
+            if at>seq:
+                raise ValueError("selected cursor exceeds sampled observation head")
+        paths=[self._root/f"{i:08d}.json" for i in range(seq+1)]
+        for path in paths[old_seq+1:]:
+            info=path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
+                    stat.S_IMODE(info.st_mode)&0o077):
+                raise ValueError("live receipt must be a private owned regular file")
+        if seq>old_seq:
+            state,_=receipts._replay_paths(paths,visitor=capture,cache=self._replay_cache,
+                state=state,start=old_seq+1)
+        if (head_cursor!=_cursor(state["head"],state["frozen"]["protocol_hash"]) or
+                receipt!=receipts._receipt(state,state["head"],"INSPECTED")):
+            raise ValueError("sampled observation head differs from local exact replay")
+        if len(selected)!=len(cursors):
+            raise ValueError("selected observation cursor not found in replayed history")
+        if state["withdrawal"]:
+            self._analysis_cache.entries.clear()
+            selected={i:(None,None,point[2]) for i,point in selected.items()}
+        result=_alignment_report(dataset,plan,saved,binding,positions,selected,head_cursor,
+            state["withdrawal"],cache=self._analysis_cache)
+        self._state=state
+        self._selected=selected
+        self._cursors=deepcopy(cursors)
+        self._panel=saved
+        return result
