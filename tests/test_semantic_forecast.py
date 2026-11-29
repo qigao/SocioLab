@@ -314,8 +314,8 @@ class SemanticForecastTests(unittest.TestCase):
         # Insult has zero selected expression counts in this fixture, so
         # the full OLS design is rank deficient. Regularization is explicit,
         # not a fallback for that model.
-        plan=self.freeze(action="insult",regularized_algorithms=algorithms)
-        self.assertEqual(plan["regularized_algorithms"],["ridge","lasso","elastic_net"])
+        plan=self.freeze(action="insult",candidate_algorithms=algorithms)
+        self.assertEqual(plan["candidate_algorithms"],["ridge","lasso","elastic_net"])
         dataset,panel,outcomes=self.history()
         forecast=sf.issue_semantic_forecast(dataset,self.store,self.panel_plan,panel,
             outcomes,plan,fold_id="w4")
@@ -362,6 +362,95 @@ class SemanticForecastTests(unittest.TestCase):
         for name in plan["candidate_models"]:
             self.assertEqual(unavailable["models"][name]["reason"],"missing_required_feature")
             self.assertIsNone(unavailable["models"][name]["raw_predictions"])
-        for bad in (["ridge","ridge"],["random_forest"],"ridge"):
-            with self.assertRaisesRegex(ValueError,"registered regularized"):
-                self.freeze(regularized_algorithms=bad)
+        for bad in (["ridge","ridge"],["unregistered_algorithm"],"ridge"):
+            with self.assertRaisesRegex(ValueError,"registered candidate"):
+                self.freeze(candidate_algorithms=bad)
+
+
+    def test_numeric_nonlinear_candidates_upstream_parity_and_interaction(self):
+        from sklearn.ensemble import GradientBoostingRegressor,RandomForestRegressor
+        import numpy as np
+        import json
+        plan=self.freeze(action="insult",candidate_algorithms=["random_forest","gradient_boosting"])
+        self.assertEqual(plan["candidate_algorithms"],["gradient_boosting","random_forest"])
+        dataset,panel,outcomes=self.history()
+        forecast=sf.issue_semantic_forecast(dataset,self.store,self.panel_plan,panel,
+            outcomes,plan,fold_id="w4")
+        base="language_network_ols"
+        self.assertEqual(forecast["models"][base]["reason"],"rank_deficient_training_design")
+        x=np.array([[1,0,0],[2,0,0],[4,0,0],[2,0,1],[3,0,1],[1,0,0]],dtype=float)
+        y=np.array([2,3,1,3,4,2],dtype=float)
+        last=np.array([[3,0,0],[4,0,0],[2,0,0]],dtype=float)
+        classes={"sklearn.ensemble.GradientBoostingRegressor":GradientBoostingRegressor,
+            "sklearn.ensemble.RandomForestRegressor":RandomForestRegressor}
+        # Numeric JSON round-trip, not pickle or a serialized executable model.
+        saved=json.loads(json.dumps(forecast))
+        self.assertEqual(saved,forecast)
+        for name,spec in plan["candidate_models"].items():
+            self.assertEqual(spec["baseline"],base)
+            self.assertEqual(plan["model_features"][name],plan["model_features"][base])
+            self.assertEqual(forecast["input"]["training_feature_hashes"][name],
+                forecast["input"]["training_feature_hashes"][base])
+            self.assertEqual(forecast["input"]["forecast_feature_hashes"][name],
+                forecast["input"]["forecast_feature_hashes"][base])
+            model=saved["models"][name]
+            self.assertEqual(model["status"],"OK")
+            self.assertIsNone(model["coefficients"])
+            self.assertEqual(len(model["tree_ensemble"]["trees"]),32)
+            self.assertTrue(all(len(tree)<=15 for tree in model["tree_ensemble"]["trees"]))
+            upstream=classes[spec["algorithm"]](**spec["parameters"]).fit(x,y)
+            np.testing.assert_allclose(model["raw_predictions"],upstream.predict(last),
+                rtol=0,atol=1e-10)
+        target=ingest_records(outcomes,batch(3),received_at=T4)
+        with (patch.object(GradientBoostingRegressor,"fit",side_effect=AssertionError("scoring must not fit")),
+                patch.object(RandomForestRegressor,"fit",side_effect=AssertionError("scoring must not fit")),
+                patch.object(GradientBoostingRegressor,"predict",side_effect=AssertionError("numeric replay must not load estimator")),
+                patch.object(RandomForestRegressor,"predict",side_effect=AssertionError("numeric replay must not load estimator"))):
+            scored=sf.score_semantic_forecast(dataset,self.store,self.panel_plan,panel,target,
+                plan,saved,target_cutoff=len(target.records))
+        self.assertTrue(all(scored["models"][name]["n_evaluated"]==3 for name in plan["candidate_models"]))
+        name=next(iter(plan["candidate_models"]))
+        for alteration in ("prediction","cycle","unreachable","feature","ensemble_size","initial"):
+            forged=deepcopy(saved)
+            model=forged["models"][name]
+            artifact=model["tree_ensemble"]
+            if alteration=="prediction":
+                model["raw_predictions"][0]+=1
+            elif alteration=="cycle":
+                artifact["trees"][0]=[[0,1,0,0.5,None],[None,None,None,None,1.0]]
+            elif alteration=="unreachable":
+                artifact["trees"][0]=[[None,None,None,None,1.0],[None,None,None,None,2.0]]
+            elif alteration=="feature":
+                artifact["trees"][0]=[[1,2,99,0.5,None],[None,None,None,None,1.0],[None,None,None,None,2.0]]
+            elif alteration=="ensemble_size":
+                artifact["trees"].pop()
+            else:
+                artifact["initial"]+=1
+            rehash(forged,"forecast_hash")
+            with self.subTest(alteration=alteration),self.assertRaisesRegex(ValueError,"saved predictions|numeric tree"):
+                sf.score_semantic_forecast(dataset,self.store,self.panel_plan,panel,target,
+                    plan,forged,target_cutoff=len(target.records))
+        dataset,panel,outcomes=self.history(incomplete=True)
+        unavailable=sf.issue_semantic_forecast(dataset,self.store,self.panel_plan,panel,
+            outcomes,plan,fold_id="w4")
+        for name in plan["candidate_models"]:
+            self.assertEqual(unavailable["models"][name]["reason"],"missing_required_feature")
+            self.assertIsNone(unavailable["models"][name]["tree_ensemble"])
+        # Independent nonlinear interaction control: balanced binary factorial
+        # training rows, held-out factorial rows and a predeclared AND law.
+        # This checks interpolation capacity, not extrapolation or human data.
+        design=[[1.0,a,b] for a,b in ((0,0),(0,1),(1,0),(1,1))]
+        train=design*16
+        labels=np.asarray([1+4*a*b for _,a,b in train],dtype=np.float64)
+        truth=np.asarray([1+4*a*b for _,a,b in design],dtype=np.float64)
+        linear=sf._fit({"ols":train},{"ols":design},labels,SOURCE,"ols")
+        linear_mae=float(np.mean(np.abs(np.asarray(linear["raw_predictions"])-truth)))
+        self.assertAlmostEqual(linear_mae,1.0)
+        for name,spec in plan["candidate_models"].items():
+            nonlinear=sf._fit_candidate(train,design,labels,SOURCE,spec)
+            error=float(np.mean(np.abs(np.asarray(nonlinear["raw_predictions"])-truth)))
+            self.assertLess(error,0.5)
+            print("SEMANTIC_NONLINEAR_INTERACTION_CONTROL_JSON="+json.dumps({
+                "algorithm":spec["algorithm"],"linear_mae":linear_mae,"nonlinear_mae":error,
+                "training_rows":len(train),"held_out_rows":len(design),
+                "qualification":"DESIGNED_FACTORIAL_INTERPOLATION_ONLY"},sort_keys=True),flush=True)
