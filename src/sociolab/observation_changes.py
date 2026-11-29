@@ -149,16 +149,9 @@ def _history(root,projection):
     return events,previous,previous_row
 
 
-def read_observation_changes(path,*,after=None,limit=16):
-    """Read a verified bounded page while the local writer is not active."""
+def _page(events,after,limit):
     if type(limit) is not int or not 1<=limit<=MAX_CAPACITY:
         raise ValueError("change page limit outside supported bounds")
-    from .observation_stream import _IncrementalProjection
-    from .observation_timeline import _TimelineCache
-    projection=_IncrementalProjection(_TimelineCache())
-    with _locked_store(path) as root:
-        store._load(root,visitor=projection.visit,cache=projection.cache)
-        events,_,_=_history(root,projection)
     start=_after(events,after)
     page=events[start:start+limit]
     result={"schema":PAGE,"events":page,"next_cursor":page[-1]["cursor"] if page else after,
@@ -166,6 +159,18 @@ def read_observation_changes(path,*,after=None,limit=16):
         "public_release_safe":False}
     result["result_hash"]=_digest(result)
     return result
+
+
+
+def read_observation_changes(path,*,after=None,limit=16):
+    """Read a verified bounded page while the local writer is not active."""
+    from .observation_stream import _IncrementalProjection
+    from .observation_timeline import _TimelineCache
+    projection=_IncrementalProjection(_TimelineCache())
+    with _locked_store(path) as root:
+        store._load(root,visitor=projection.visit,cache=projection.cache)
+        events,_,_=_history(root,projection)
+    return _page(events,after,limit)
 
 
 class SubscriptionOverrun(RuntimeError):
@@ -236,6 +241,14 @@ class ObservationChangeFeed:
         with self._condition:
             self._condition.wait_for(lambda:self._started or self._closed,timeout)
             return self._started
+
+    def page(self,*,after=None,limit=16):
+        """Read a retained committed page without replaying or locking the store."""
+        with self._condition:
+            if not self._started:
+                raise ValueError("change feed has not started")
+            events=tuple(self._events)
+        return deepcopy(_page(events,after,limit))
 
     def subscribe(self,*,after=None,capacity=16):
         if type(capacity) is not int or not 1<=capacity<=MAX_CAPACITY:
