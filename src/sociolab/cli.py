@@ -431,6 +431,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_bridge.add_argument("store")
     observation_stream = observation_actions.add_parser("stream", help="commit JSONL and emit incremental aggregate network checkpoints")
     observation_stream.add_argument("store")
+    observation_stream.add_argument("--checkpoint-key", help="private external file containing 32 random bytes; enable authenticated recovery")
+    observation_stream.add_argument("--checkpoint-every", type=int, default=8, help="checkpoint after this many committed requests, and on clean EOF")
 
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
@@ -560,7 +562,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     report = inspect_observation_store(args.store, sequence=args.sequence)
             elif args.action == "stream":
                 from .observation_stream import consume_observation_tracking_stream
-                consume_observation_tracking_stream(args.store, sys.stdin, sys.stdout)
+                consume_observation_tracking_stream(args.store, sys.stdin, sys.stdout,
+                    checkpoint_key=args.checkpoint_key, checkpoint_every=args.checkpoint_every)
                 return 0
             elif args.action == "bridge":
                 from .observation_journal_bridge import replay_observation_journal_bridge
