@@ -3,7 +3,7 @@
 One UTF-8 JSON object per connection in each direction, terminated by LF.
 Both transports use the same request dispatcher, budgets and durable owner.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 import ipaddress
 import json
@@ -17,6 +17,8 @@ import sys
 from threading import BoundedSemaphore, Event, Lock, Timer
 
 from . import observation_store as store
+from .observation_audit import _Audit
+from .semantic_llm import _digest
 from .observation_analysis import ObservationAnalysisWorker, AnalysisSuperseded
 from .observation_changes import ObservationChangeFeed, SubscriptionOverrun, MAX_CAPACITY
 from .observation_protocol import MAX_JSON_BYTES
@@ -25,8 +27,8 @@ from .tracking_store import MAX_LINE_CHARACTERS
 
 REQUEST="sociolab.observation-service-request.v1"
 RESPONSE="sociolab.observation-service-response.v1"
-TLS_SERVER="sociolab.observation-tls-server.v1"
-TLS_CLIENT="sociolab.observation-tls-client.v1"
+TLS_SERVER="sociolab.observation-tls-server.v2"
+TLS_CLIENT="sociolab.observation-tls-client.v2"
 METHODS=frozenset(("submit","head","changes","next","analysis","shutdown"))
 MAX_PRINCIPALS=128
 MAX_CLIENTS=16
@@ -80,17 +82,26 @@ def _tls_fields(config,keys,schema):
     if (type(config) is not dict or set(config)!=set(keys) or
             config["schema"]!=schema):
         raise ValueError("invalid TLS configuration schema or fields")
-    for field in ("certificate","private_key","ca"):
+    for field in ("certificate","private_key","trust_bundle"):
         if type(config[field]) is not str or not config[field]:
-            raise ValueError("TLS certificate, private key and CA paths are required")
+            raise ValueError("TLS certificate, private key and CA/CRL trust bundle paths are required")
     info=Path(config["private_key"]).lstat()
     if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or
             stat.S_IMODE(info.st_mode)&0o077):
         raise ValueError("TLS private key must be a private owned regular file")
 
 
+def _load_trust(context,path):
+    context.load_verify_locations(cafile=path)
+    if context.cert_store_stats()["crl"]==0:
+        raise ValueError("TLS trust bundle must contain certificate revocation lists")
+    context.verify_flags |= ssl.VERIFY_CRL_CHECK_CHAIN
+
+
 def _server_tls(config):
-    _tls_fields(config,("schema","certificate","private_key","ca","permissions"),TLS_SERVER)
+    _tls_fields(config,("schema","certificate","private_key","trust_bundle","permissions","audit_file"),TLS_SERVER)
+    if type(config["audit_file"]) is not str or not config["audit_file"]:
+        raise ValueError("TLS requires an explicit new audit file")
     permissions=config["permissions"]
     if type(permissions) is not dict or not 1<=len(permissions)<=MAX_PRINCIPALS:
         raise ValueError("TLS permissions must contain a bounded explicit principal map")
@@ -106,7 +117,7 @@ def _server_tls(config):
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version=ssl.TLSVersion.TLSv1_3
     context.verify_mode=ssl.CERT_REQUIRED
-    context.load_verify_locations(cafile=config["ca"])
+    _load_trust(context,config["trust_bundle"])
     context.load_cert_chain(config["certificate"],config["private_key"],password="")
     # Every connection must establish its current peer certificate.
     context.num_tickets=0
@@ -114,14 +125,14 @@ def _server_tls(config):
 
 
 def _client_tls(config):
-    _tls_fields(config,("schema","certificate","private_key","ca","server_hostname"),TLS_CLIENT)
+    _tls_fields(config,("schema","certificate","private_key","trust_bundle","server_hostname"),TLS_CLIENT)
     if (type(config["server_hostname"]) is not str or not config["server_hostname"] or
             config["server_hostname"].strip()!=config["server_hostname"]):
         raise ValueError("explicit TLS server hostname or IP is required")
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.minimum_version=ssl.TLSVersion.TLSv1_3
     context.hostname_checks_common_name=False
-    context.load_verify_locations(cafile=config["ca"])
+    _load_trust(context,config["trust_bundle"])
     context.load_cert_chain(config["certificate"],config["private_key"],password="")
     return context
 
@@ -143,6 +154,8 @@ def _tcp_address(address,*,listener):
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         self.connection.settimeout(IO_TIMEOUT)
+        request=None
+        response=None
         try:
             request=_read_frame(self.rfile,MAX_LINE_CHARACTERS)
         except ObservationServiceError as error:
@@ -151,14 +164,26 @@ class _Handler(socketserver.StreamRequestHandler):
             response=_error("INVALID_REQUEST","invalid JSON request")
         except OSError:
             return
-        else:
-            try:
-                response=_ok(self.server.dispatch(request,self.connection))
-            except ObservationServiceError as error:
-                response=_error(error.code,str(error))
-            except Exception as error:
-                self.server.fail(error)
-                response=_error("OWNER_FAILED","observation writer failed; inspect and retry exact request")
+        try:
+            principal=self.server.principal(self.connection)
+            method=request.get("method") if type(request) is dict else None
+            method=method if type(method) is str and method in METHODS else None
+            ticket=None if self.server.audit is None else self.server.audit.begin(principal,method)
+            if response is None:
+                try:
+                    response=_ok(self.server.dispatch(request,principal))
+                except ObservationServiceError as error:
+                    response=_error(error.code,str(error))
+                except Exception as error:
+                    self.server.fail(error)
+                    response=_error("OWNER_FAILED","observation writer failed; inspect and retry exact request")
+            if self.server.audit is not None:
+                self.server.audit.finish(ticket,response)
+        except Exception as error:
+            # In particular, an audit write failure is an owner failure,
+            # not a transport disconnect or successful acknowledgement.
+            self.server.fail(error)
+            response=_error("OWNER_FAILED","observation service failed; inspect and retry exact request")
         try:
             encoded=_frame(response)
             if len(encoded)>MAX_JSON_BYTES:
@@ -174,7 +199,7 @@ class _Server(socketserver.ThreadingMixIn):
     block_on_close=True
     request_queue_size=MAX_CLIENTS
 
-    def __init__(self,address,writer,feed,worker,*,tls_context=None,permissions=None):
+    def __init__(self,address,writer,feed,worker,*,tls_context=None,permissions=None,audit=None):
         self.writer=writer
         self.feed=feed
         self.worker=worker
@@ -186,6 +211,7 @@ class _Server(socketserver.ThreadingMixIn):
         self.failure_lock=Lock()
         self.tls_context=tls_context
         self.permissions=permissions
+        self.audit=audit
         super().__init__(address,_Handler)
         self.timeout=.2
 
@@ -245,11 +271,15 @@ class _Server(socketserver.ThreadingMixIn):
                 timer.join()
             self.clients.release()
 
-    def _authorize(self,connection,method):
+    def principal(self,connection):
+        if self.tls_context is None:
+            return None
+        return sha256(connection.getpeercert(binary_form=True)).hexdigest()
+
+    def _authorize(self,principal,method):
         if self.tls_context is None:
             return  # The Unix listener admits by filesystem permissions.
-        certificate=connection.getpeercert(binary_form=True)
-        if certificate is None or method not in self.permissions.get(sha256(certificate).hexdigest(),()):
+        if method not in self.permissions.get(principal,()):
             raise ObservationServiceError("FORBIDDEN","certificate is not authorized for this method")
 
     def _running(self):
@@ -266,14 +296,14 @@ class _Server(socketserver.ThreadingMixIn):
         finally:
             self.waiters.release()
 
-    def dispatch(self,request,connection):
+    def dispatch(self,request,principal):
         _fields(request,("schema","method","params"))
         if request["schema"]!=REQUEST or type(request["method"]) is not str:
             raise ObservationServiceError("INVALID_REQUEST","unsupported service request schema or method")
         method,params=request["method"],request["params"]
         if method not in METHODS:
             raise ObservationServiceError("INVALID_REQUEST","unknown service method")
-        self._authorize(connection,method)
+        self._authorize(principal,method)
         self._running()
         if method=="submit":
             _fields(params,("request",))
@@ -346,11 +376,10 @@ class _TLSServer(_Server,socketserver.TCPServer):
 
 
 @contextmanager
-def _listener(path,address,writer,feed,worker,tls_config):
-    if tls_config is not None:
-        context,permissions=_server_tls(tls_config)
+def _listener(path,address,writer,feed,worker,tls_context,permissions,audit):
+    if tls_context is not None:
         with _TLSServer(_tcp_address(address,listener=True),writer,feed,worker,
-                tls_context=context,permissions=permissions) as server:
+                tls_context=tls_context,permissions=permissions,audit=audit) as server:
             yield server
         return
     address=Path(address).absolute()
@@ -380,19 +409,28 @@ def _listener(path,address,writer,feed,worker,tls_config):
 
 def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=8,tls_config=None):
     """Serve one store over a private Unix socket or explicit mTLS endpoint."""
+    context,permissions=(None,None) if tls_config is None else _server_tls(tls_config)
     feed=ObservationChangeFeed()
     worker=ObservationAnalysisWorker()
     with _tracking_writer(path,checkpoint_key=checkpoint_key,checkpoint_every=checkpoint_every,
             change_feed=feed,emit_changes=True,analysis_worker=worker) as writer:
-        with _listener(path,address,writer,feed,worker,tls_config) as server:
-            try:
-                while not server.stop.is_set():
-                    worker._raise_failure()
-                    server.handle_request()
-            finally:
-                server.stop.set()
-        if server.failure is not None:
-            raise RuntimeError("observation service owner failed") from server.failure
+        if tls_config is None:
+            audit_owner=nullcontext(None)
+        else:
+            policy_hash=_digest({"certificate_file_sha256":sha256(Path(tls_config["certificate"]).read_bytes()).hexdigest(),
+                "trust_bundle_sha256":sha256(Path(tls_config["trust_bundle"]).read_bytes()).hexdigest(),
+                "permissions":{fp:sorted(methods) for fp,methods in permissions.items()}})
+            audit_owner=_Audit(tls_config["audit_file"],path,policy_hash,writer.state["head"])
+        with audit_owner as audit:
+            with _listener(path,address,writer,feed,worker,context,permissions,audit) as server:
+                try:
+                    while not server.stop.is_set():
+                        worker._raise_failure()
+                        server.handle_request()
+                finally:
+                    server.stop.set()
+            if server.failure is not None:
+                raise RuntimeError("observation service owner failed") from server.failure
 
 
 @contextmanager
