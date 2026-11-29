@@ -171,6 +171,12 @@ class ObservationTLSTests(unittest.TestCase):
         records=self.audit_records(self.audit_path)
         self.assertEqual(records[-1]["status"],"CLOSED")
         self.assertEqual(records[-1]["incomplete_intents"],[])
+        tampered=deepcopy(records)
+        tampered[1]["method"]="shutdown"
+        # Rehashing one modified entry cannot preserve the next link.
+        tampered[1]["record_hash"]=_digest({k:v for k,v in tampered[1].items() if k!="record_hash"})
+        with self.assertRaisesRegex(ValueError,"hash chain"):
+            audit._verify_closed_records(tampered)
         self.assertEqual(sum(r.get("error_code")=="FORBIDDEN" for r in records),5)
         self.assertEqual([r["receipt_status"] for r in records if r.get("receipt_status") in ("APPLIED","DUPLICATE")],["APPLIED"]*3+["DUPLICATE"])
         for actor in ACTORS:
@@ -180,25 +186,7 @@ class ObservationTLSTests(unittest.TestCase):
     def audit_records(self,path):
         records=[json.loads(line) for line in path.read_text().splitlines()]
         self.assertEqual(path.stat().st_mode&0o777,0o600)
-        previous=None
-        intents=set()
-        outcomes=set()
-        for i,record in enumerate(records):
-            self.assertEqual(record["schema"],audit.SCHEMA)
-            self.assertEqual(record["sequence"],i)
-            self.assertEqual(record["previous_hash"],previous)
-            self.assertEqual(record["record_hash"],_digest({k:v for k,v in record.items()
-                if k!="record_hash"}))
-            previous=record["record_hash"]
-            if record["kind"]=="INTENT":
-                intents.add(i)
-            elif record["kind"]=="OUTCOME":
-                self.assertIn(record["intent"],intents)
-                self.assertNotIn(record["intent"],outcomes)
-                outcomes.add(record["intent"])
-        self.assertEqual(records[0]["kind"],"START")
-        self.assertEqual(records[-1]["kind"],"STOP")
-        self.assertEqual(records[-1]["incomplete_intents"],sorted(intents-outcomes))
+        audit._verify_closed_records(records)
         return records
 
     def test_certificate_revocation_rotation_and_new_audit_run(self):
