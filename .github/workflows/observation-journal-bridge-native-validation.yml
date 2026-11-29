@@ -520,6 +520,24 @@ jobs:
                               "positive_maximum_betweenness_set_overlap_count",
                               "positive_maximum_betweenness_set_entered_count",
                               "positive_maximum_betweenness_set_left_count"))
+              joint=row["live_joint_degree_behavior"]
+              assert len(joint)==w-1
+              for i,pair in enumerate(joint):
+                  assert pair["actor_count"]==n and pair["reason"] is None
+                  assert pair["status"]==("NO_KNOWN_OVERLAP" if partial else "COMPARABLE")
+                  for direction in ("incoming","outgoing"):
+                      table=pair[direction]
+                      assert table["status"]==pair["status"]
+                      assert table["comparable_actors"]==(0 if partial else n)
+                      assert table["relation_coverage_missing_only"]==(n if partial else 0)
+                      assert table["behavior_coverage_missing_only"]==table["both_coverage_missing"]==0
+                      decreases=sum((actor+i)%5==4 for actor in range(n))
+                      expected_joint={b:{d:0 for d in ("decreased","same","increased")}
+                          for b in ("decreased","same","increased")}
+                      if not partial:
+                          expected_joint["decreased"]["same"]=decreases
+                          expected_joint["increased"]["same"]=n-decreases
+                      assert table["counts"]==expected_joint
               comparison=("incomplete_before_or_after_coverage" if partial else
                           "analysis_budget_exceeded" if n>MAX_ANALYSIS_NODES or edges>MAX_ANALYSIS_EDGES else None)
               assert v["final_adjacent_tracking_reasons"]==[comparison]*(w-2)+["incomplete_before_or_after_coverage"]
@@ -538,7 +556,8 @@ jobs:
               assert work["recovery"]["receipt_checkpoints_replayed"]==3
               calls=row["timing"]["live"]["calls"]
               structural_metrics=("community_detection","community_lineage","component_structure",
-                                  "exact_betweenness","community_structure","adjacent_community","upstream_louvain")
+                                  "exact_betweenness","community_structure","adjacent_community","upstream_louvain",
+                                  "joint_degree_behavior")
               for phase in ("initialize","live","clean_restart","authoritative_tail_append",
                             "authenticated_tail_restart","offline_change_page"):
                   assert all(row["timing"][phase]["calls"][key]["calls"]==0 for key in structural_metrics)
@@ -548,6 +567,7 @@ jobs:
               assert derived["component_structure"]["calls"]==(w if reason is None else 0)
               assert derived["exact_betweenness"]["calls"]==(w if exact else 0)
               assert derived["upstream_louvain"]["calls"]==(w if reason is None else 0)
+              assert derived["joint_degree_behavior"]["calls"]==w-1
               assert calls["serialized_snapshot_admission"]["calls"]==0
               assert calls["journal_validation"]["calls"]==4
               assert calls["incremental_journal_admission"]["calls"]==2*w
@@ -565,8 +585,8 @@ jobs:
               assert storage["relation_measurement_bytes"]>0
               if c["predeadline_revisions"]==0:
                   assert storage["positive_indices"]==storage["relation_packets"]*edges
-              # The transport refactor does not change any committed format,
-              # analysis result, original projection work, or storage size.
+              # R6a adds separately qualified derived joint summaries; the
+              # original committed format, correctness, projection work and storage stay exact.
               old=previous[row["case"]]
               assert c==old["configuration"]
               assert v==old["correctness"]
@@ -638,6 +658,7 @@ jobs:
                   assert v["final_behavior_journal_hash"]==expected["behavior_journal_hash"]
                   for field in ("live_edge_counts","live_known_dyad_counts","live_structure_summaries","live_adjacent_structure_summaries"):
                       assert v[field]==expected[field]
+                  assert v["live_joint_degree_behavior"]==old["live_joint_degree_behavior"]
                   assert v["receipt_bytes"]==old["storage"]["receipt_bytes"]
                   assert v["receipt_files"]==old["storage"]["receipt_files"]
                   assert len(v["event_hashes"])==c["live_requests"]+c["tail_requests"]
