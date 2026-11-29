@@ -331,6 +331,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     mauldin_actions = mauldin.add_subparsers(dest="action", required=True)
     mauldin_inspect = mauldin_actions.add_parser("inspect", help="report aggregate provenance, coverage and nomination records")
     mauldin_inspect.add_argument("archive", help="local UTA_Social_Networks_Social_Good.zip; no automatic download")
+    adaptive = source_formats.add_parser("adaptive-task", help="audit a locally reviewed adaptive-network task source package")
+    adaptive_actions = adaptive.add_subparsers(dest="action", required=True)
+    adaptive_inspect = adaptive_actions.add_parser("inspect", help="report bound source evidence and scalar round coverage; never admit")
+    adaptive_inspect.add_argument("directory", help="private reviewed local source package; no automatic download")
     study = commands.add_parser("study", help="reproduce a bounded descriptive source case")
     study_sources = study.add_subparsers(dest="study_source", required=True)
     contact_study = study_sources.add_parser("hypertext2009", help="compare recorded proximity graphs from the reviewed official TSV gzip")
@@ -537,10 +541,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "source":
-        from .mauldin import mauldin_source_report
-
         try:
-            report = mauldin_source_report(args.archive)
+            if args.source_format == "adaptive-task":
+                from .adaptive_task_source import adaptive_task_source_report
+
+                report = adaptive_task_source_report(args.directory)
+            elif args.source_format == "mauldin":
+                from .mauldin import mauldin_source_report
+
+                report = mauldin_source_report(args.archive)
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "study":
