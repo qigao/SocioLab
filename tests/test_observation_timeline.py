@@ -31,6 +31,9 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertAlmostEqual(a["directed_density"],1/3)
         self.assertEqual(a["weak_component_count"],1)
         self.assertEqual(a["strong_component_count"],1)
+        self.assertEqual(a["centrality_status"],"OK")
+        self.assertIsNone(a["centrality_reason"])
+        self.assertEqual(a["centrality_work_units"],32)
         self.assertEqual(a["positive_betweenness_actor_count"],4)
         self.assertEqual(b["weak_component_count"],2)
         self.assertEqual(b["strong_component_count"],2)
@@ -142,18 +145,37 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(a["isolate_count"],4)
         self.assertEqual(a["maximum_unweighted_betweenness"],0)
         self.assertIsNone(a["modularity"])
-        with patch.object(ot.tracking,"MAX_ANALYSIS_EDGES",2):
+        with patch.object(ot,"MAX_COMMUNITY_EDGES",2):
             r=ot.observation_timeline(f,p,as_of=at(29))
         self.assertEqual(r["waves"][0]["network_structure"]["status"],"OK")
         self.assertEqual(r["waves"][1]["network_structure"]["reason"],"structure_edge_budget_exceeded")
         self.assertEqual(r["waves"][1]["network_structure"]["directed_edge_count"],4)
-        with patch.object(ot.tracking,"MAX_ANALYSIS_NODES",3), \
+        with patch.object(ot,"MAX_COMMUNITY_NODES",3), \
                 patch("sociolab.observation_timeline.community_report",
                     side_effect=AssertionError("node budget must precede graph analysis")):
             r=ot.observation_timeline(f,p,as_of=at(29))
         self.assertTrue(all(w["network_structure"]["reason"]=="structure_node_budget_exceeded"
             for w in r["waves"]))
         self.assertEqual(r["adjacent_changes"][0]["relation"]["known_overlap"],12)
+        # Community analysis and endpoint accounting remain available even
+        # when exact centrality cannot be admitted. No estimated top set.
+        with patch.object(ot,"MAX_CENTRALITY_WORK",0), \
+                patch("sociolab.observation_timeline.nx.betweenness_centrality",
+                    side_effect=AssertionError("exact centrality exceeds work budget")):
+            r=ot.observation_timeline(f,p,as_of=at(29))
+        for wave in r["waves"]:
+            structure=wave["network_structure"]
+            self.assertEqual(structure["status"],"OK")
+            self.assertEqual(sum(structure["community_sizes"]),4)
+            self.assertEqual(structure["centrality_status"],"NOT_RUN")
+            self.assertEqual(structure["centrality_reason"],"exact_betweenness_work_budget_exceeded")
+            self.assertIsNone(structure["maximum_unweighted_betweenness"])
+        for change in r["adjacent_changes"]:
+            structure=change["structure"]
+            self.assertEqual(structure["status"],"OK")
+            self.assertEqual(structure["centrality_status"],"NOT_RUN")
+            self.assertIsNone(structure["positive_maximum_betweenness_set_same"])
+            self.assertIsNone(structure["positive_maximum_betweenness_set_overlap_count"])
 
     def test_roster_conflict_withdrawal_and_external_scope(self):
         f,p=fixture()
