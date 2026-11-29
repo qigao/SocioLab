@@ -8,6 +8,7 @@ on:
       - feat/observation-incremental-stream
       - feat/observation-point-index
       - feat/observation-persistent-checkpoint
+      - feat/observation-change-subscription
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -412,6 +413,35 @@ jobs:
           assert all(e["previous_cursor"]==events[i-1]["cursor"] for i,e in enumerate(events) if i)
           assert second["next_cursor"]==second["head_cursor"]
           print("OBSERVATION_CHANGES_NATIVE_JSON="+json.dumps({"head_cursor":second["head_cursor"],"event_count":len(events),"final_event":events[-1]},sort_keys=True,allow_nan=False))
+          PY
+      - name: Measure bounded synthetic observation workloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -p test_observation_benchmark.py -v 2>&1 | tee validation-results/observation-benchmark-tests.log
+          python -m sociolab.observation_benchmark > validation-results/observation-scaling-benchmark.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from sociolab.observation_benchmark import CASES
+          from sociolab.semantic_llm import _digest
+          report=json.loads(Path("validation-results/observation-scaling-benchmark.json").read_text())
+          assert report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
+          assert [r["case"] for r in report["rows"]]==list(CASES)
+          for row in report["rows"]:
+              c=row["configuration"]
+              v=row["correctness"]
+              assert v["all_live_and_retry_bridge_rows_match_full_replay"]
+              assert v["all_live_events_match_offline_events"]
+              assert v["event_count"]==c["live_requests"]+c["uncheckpointed_tail"]+1
+              assert v["consumer_events"]==c["live_requests"]
+              assert v["live_known_dyad_counts"]==[c["complete_observed_dyads_per_wave"]]*c["waves"]
+              assert row["work"]["recovery"]["receipt_checkpoints_replayed"]==3
+              assert row["timing"]["clean_restart"]["calls"]["receipt_transition"]["calls"]==0
+              assert row["timing"]["authenticated_tail_restart"]["calls"]["receipt_transition"]["calls"]==3
+              print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
+          print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
+          print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])
           PY
       - name: Retain native validation logs
         if: always()
