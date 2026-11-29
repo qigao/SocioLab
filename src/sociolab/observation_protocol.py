@@ -227,8 +227,8 @@ def _counts(packet,n,stream):
         "observed_zero":sum(x==0 for x in values) if stream=="relation" else None}
 
 
-def preflight_observations(frozen,packets,*,as_of):
-    """Check a private packet set and emit coverage counts, never raw observations."""
+def _collect_packets(frozen,packets,as_of):
+    """Validate and select the same receipt set for all observation consumers."""
     protocol,spec=_replay(frozen)
     instant=_time(as_of)
     if instant<_time(protocol["registered_at"]) or instant>=_time(protocol["retention_until"]):
@@ -247,6 +247,16 @@ def preflight_observations(frozen,packets,*,as_of):
         selected[key]=packet
         revisions.add(revision)
         withdrawal|="WITHDRAWN" in raw["actor_status"]
+    return protocol,spec,instant,selected,withdrawal
+
+
+def preflight_observations(frozen,packets,*,as_of):
+    """Check a private packet set and emit coverage counts, never raw observations."""
+    protocol,spec,instant,selected,withdrawal=_collect_packets(frozen,packets,as_of)
+    return _preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of)
+
+
+def _preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of):
     n=len(protocol["actors"])
     reports,complete_waves=[],[]
     blockers=set()
