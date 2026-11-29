@@ -436,7 +436,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_rpc = observation_actions.add_parser("rpc", help="call the observation service over Unix IPC or authenticated TLS")
     observation_rpc.add_argument("address", help="Unix socket path, or host:port with --tls-config")
     observation_rpc.add_argument("--tls-config", help="explicit client certificate, key, CA/CRL trust bundle and server hostname JSON")
-    observation_rpc.add_argument("method", choices=("submit","head","changes","next","analysis","shutdown"))
+    observation_rpc.add_argument("method", choices=("submit","head","changes","next","analysis","health","shutdown"))
     observation_rpc.add_argument("params", help="JSON file containing the exact method parameters")
     observation_audit = observation_actions.add_parser("audit-inspect", help="verify a stopped private operation audit and report aggregate status")
     observation_audit.add_argument("audit")
