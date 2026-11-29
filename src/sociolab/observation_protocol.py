@@ -272,7 +272,8 @@ def preflight_observations(frozen,packets,*,as_of):
             blockers.add("DECLARED_ORDINAL_ENDPOINTS_NOT_OBSERVED")
         # The original upstream adapter infers undirectedness if all
         # waves are symmetric. Do not convert the declared directed model.
-        if all(all([v,u] in w["edges"] for u,v in w["edges"]) for w in complete_waves):
+        edge_sets=[{tuple(edge) for edge in w["edges"]} for w in complete_waves]
+        if all(all((v,u) in edges for u,v in edges) for edges in edge_sets):
             blockers.add("SYMMETRIC_WAVES_UNSUPPORTED_BY_DIRECTED_PROFILE")
         if not blockers:
             panel=LongitudinalPanel.from_mapping({"schema":"sociolab.longitudinal.v1",
