@@ -13,20 +13,21 @@ from . import snapshots
 from .events import ingest_records
 from .semantic_llm import _digest
 from .observation_protocol import _time
+from .observation_point_index import _PointFactIndex
 
 SCHEMA="sociolab.observation-tracking-stream-receipt.v1"
 POINT_KINDS={"relation.observed","membership.observed","coverage.observed"}
 
 
-def _rebind(view,dataset,records,history,dataset_hash,records_hash):
+def _rebind(view,cutoff,prefix):
     # The selected graph and evidence are unchanged at this point, but the
     # original snapshot format binds the ENTIRE receipt prefix, not just
     # selected records. Rebind that provenance without reconstructing edges.
     value=deepcopy(view["snapshot"])
     value.pop("content_hash")
-    value["dataset"]["content_hash"]=dataset_hash
-    value["dataset"]["known_records_hash"]=records_hash
-    value["knowledge_cutoff"]=len(records)
+    metadata,history=prefix
+    value["dataset"]=metadata
+    value["knowledge_cutoff"]=cutoff
     value["provenance"]["record_history"]=history
     snapshot=snapshots.NetworkSnapshot.create(value)
     return {"view_id":view["view_id"],"snapshot":snapshot.to_dict(),
@@ -39,65 +40,79 @@ class _IncrementalProjection(bridge._Projection):
         self.cache=cache
         self.materializations=0
         self.rebindings=0
+        self.point_records_selected=0
+        self.index_lookups=0
+        self.network_index=None
+        self.behavior_index=None
 
     def visit(self,state):
         initial=self.network_state is None
+        if initial:
+            points={_time(w["observed_at"]) for w in state["frozen"]["protocol"]["waves"]}
+            self.network_index=_PointFactIndex(points,POINT_KINDS)
+            self.behavior_index=_PointFactIndex(points,{"actor.attribute.observed"})
         super().visit(state)
         if initial:
             self.materializations+=len(self.network_state["views"])
 
+    def _batches(self,n,b,network,behavior,checkpoint):
+        return (bridge._batch_from_heads(self.network_index.heads,network,checkpoint),
+            bridge._batch_from_heads(self.behavior_index.heads,behavior,checkpoint))
+
+    def _ingest_behavior(self,dataset,batch,at):
+        if not batch:
+            return dataset
+        updated=ingest_records(dataset,batch,received_at=at)
+        self.behavior_index.append(updated.records[self.behavior_index.count:])
+        return updated
+
+    def _verify(self,state):
+        if not self.network_index.sealed:
+            # First checkpoint has only the immutable entity roster.
+            self.network_index.append(self.network_state["dataset"]["records"])
+            self.network_index.seal()
+            self.behavior_index.seal()
+        if self.network_index.count!=self.network_state["knowledge_cutoff"]:
+            raise RuntimeError("point index and network receipt cutoff differ")
+        if set(self.network_index.entities)!=set(state["frozen"]["protocol"]["actors"]) or (
+                self.network_index.entities!=self.behavior_index.entities):
+            raise RuntimeError("point index and frozen roster differ")
+        def lookup(kind,at):
+            index=self.network_index if kind=="relation.observed" else self.behavior_index
+            self.index_lookups+=1
+            return index.records_at(at,kind)
+        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup)
+
     def _apply_network(self,dataset,batch,at):
-        # No arbitrary serialized state is accepted here. The only caller
-        # is the owned bridge, starting from the original tracker.
+        # No arbitrary serialized index or state is accepted. The original
+        # importer validates each appended journal before indexing its tail.
         before=self.network_state
+        if self.network_index.count!=before["knowledge_cutoff"]:
+            raise RuntimeError("point index and tracker cutoff differ")
         if not batch:
             return {"state":before,"transition":tracking._transition(before,before)}
         updated=ingest_records(dataset,batch,received_at=at)
-        old_records=dataset.records
         records=updated.records
-        tail=records[len(old_records):]
-        prior={r["record_id"]:r for r in old_records}
-        registered=before["registration"]
-        points={_time(v["view"]["at"]) for v in registered["views"]}
-        dirty=set()
-        for record in tail:
-            # Only point-local records from the derived bridge are safe to
-            # reuse. Guard both sides of a supersession, not only its new body.
-            point=_time(record["occurred_at"])
-            interval=record["valid_interval"]
-            if (record["kind"] not in POINT_KINDS or point not in points or
-                    (record["kind"]=="relation.observed" and interval is not None) or
-                    (record["kind"]!="relation.observed" and
-                     (interval is None or _time(interval[0])!=point or
-                      _time(interval[1])!=point+1))):
-                raise RuntimeError("incremental bridge requires immutable roster and exact point facts")
-            if record["supersedes"] is not None:
-                predecessor=prior[record["supersedes"]]
-                if (predecessor["kind"]!=record["kind"] or
-                        predecessor["occurred_at"]!=record["occurred_at"] or
-                        predecessor["valid_interval"]!=interval):
-                    raise RuntimeError("incremental bridge predecessor changed point scope")
-            dirty.add(point)
-            prior[record["record_id"]]=record
+        tail=records[self.network_index.count:]
+        dirty=self.network_index.append(tail)
         if not tail:
             return {"state":before,"transition":tracking._transition(before,before)}
-        # Build the canonical provenance once for all untouched views.
-        history=[{"record_id":r["record_id"],"fact_id":r["fact_id"],
-            "source_system":r["source"]["system"],"operation":r["operation"],
-            "supersedes":r["supersedes"],"kind":r["kind"],"ingest_seq":r["ingest_seq"]}
-            for r in records]
-        dataset_hash=snapshots.content_hash(updated.to_dict())
-        records_hash=snapshots.content_hash(list(records))
+        registered=before["registration"]
+        # Bind the original full-prefix hashes/history once for all views.
+        prefix=snapshots._snapshot_prefix(updated,records,len(records))
         views=[]
         for old,declared in zip(before["views"],registered["views"]):
-            if _time(declared["view"]["at"]) in dirty:
-                snap=snapshots.materialize_snapshot(updated,declared["view"],
-                    knowledge_cutoff=len(records))
+            point=_time(declared["view"]["at"])
+            if point in dirty:
+                selected=self.network_index.records_at(point)
+                self.point_records_selected+=len(selected)
+                snap=snapshots._materialize_indexed_point(updated,declared["view"],len(records),
+                    selected,self.network_index.entities,prefix)
                 views.append({"view_id":declared["view_id"],"snapshot":snap.to_dict(),
                     "fingerprints":tracking._fingerprints(snap)})
                 self.materializations+=1
             else:
-                views.append(_rebind(old,updated,records,history,dataset_hash,records_hash))
+                views.append(_rebind(old,len(records),prefix))
                 self.rebindings+=1
         after=tracking._state(updated,deepcopy(registered),views,before["sequence"]+1,before["content_hash"])
         return {"state":after,"transition":tracking._transition(before,after)}
@@ -112,7 +127,11 @@ class _IncrementalProjection(bridge._Projection):
             "work":{"snapshot_materializations":self.materializations,
                 "snapshot_provenance_rebindings":self.rebindings,
                 "timeline_cache_hits":self.cache.hits,
-                "timeline_cache_misses":self.cache.misses},
+                "timeline_cache_misses":self.cache.misses,
+                "network_records_indexed":self.network_index.count,
+                "behavior_records_indexed":self.behavior_index.count,
+                "dirty_point_records_selected":self.point_records_selected,
+                "point_verification_lookups":self.index_lookups},
             "raw_journals_exported":False,"actor_tokens_exported":False,
             "automatic_wall_clock_tracking":False,"public_release_safe":False}
         result["result_hash"]=_digest(result)
