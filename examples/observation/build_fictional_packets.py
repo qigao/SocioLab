@@ -3,6 +3,7 @@ from datetime import datetime,timedelta
 import json
 from pathlib import Path
 
+from sociolab.relation_blocks import known_runs
 from sociolab.observation_protocol import (
     freeze_observation_protocol, observation_packet_template, read_study_json,
 )
@@ -27,10 +28,12 @@ def main():
                 timedelta(hours=1)).isoformat().replace("+00:00","Z")
             packet["source_revision"]=f"fictional-{stream}-{i}"
             if stream=="relation":
-                packet["measurements"]=[[None if a==b else int((a,b) in edges[i])
-                    for b in range(4)] for a in range(4)]
+                masks=[15^(1<<a) for a in range(4)]
                 if i==1:
-                    packet["measurements"][0][1]=None
+                    masks[0]&=~(1<<1)
+                packet["measurements"]=[{"known":known_runs(mask),
+                    "positive":sorted(b for x,b in edges[i] if x==a and mask & (1<<b))}
+                    for a,mask in enumerate(masks)]
             else:
                 packet["measurements"]=levels[i]
             packets.append(packet)

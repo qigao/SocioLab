@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from sociolab import observation_protocol as op
+from sociolab import relation_blocks as blocks
 from sociolab import joint_rsiena_estimator as er
 from sociolab.cli import main
 from sociolab.panels import LongitudinalPanel
@@ -45,20 +46,47 @@ def protocol():
             "receipt_deadline":at(7*(i+1),2)} for i in range(4)]}
 
 
+def relation_rows(edges,n=4,unknown=()):
+    known=[((1<<n)-1) ^ (1<<i) for i in range(n)]
+    positive=[set() for _ in range(n)]
+    for i,j in edges:
+        positive[i].add(j)
+    for i,j in unknown:
+        known[i]&=~(1<<j)
+        positive[i].discard(j)
+    return [{"known":blocks.known_runs(mask),"positive":sorted(targets)}
+        for mask,targets in zip(known,positive)]
+
+
+def set_relation(packet,i,j,value):
+    """Edit a synthetic test observation in the sole source representation."""
+    row=packet["measurements"][i]
+    mask=blocks.known_mask(row)
+    positive=set(row["positive"])
+    if value is None:
+        mask&=~(1<<j)
+    else:
+        mask|=1<<j
+    positive.discard(j)
+    if value==1:
+        positive.add(j)
+    row.update(known=blocks.known_runs(mask),positive=sorted(positive))
+
+
 def fixture(p=None):
     p=protocol() if p is None else p
     frozen=op.freeze_observation_protocol(p)
     packets=[]
     for i,w in enumerate(p["waves"]):
         for stream in op.STREAMS:
-            matrix=[[None if a==b else int(b==(a+1+i%2)%4) for b in range(4)] for a in range(4)]
+            rows=relation_rows({(a,(a+1+i%2)%4) for a in range(4)})
             values=[[1,2,4,5],[2,3,5,4],[3,2,4,1],[4,5,2,1]][i]
             packets.append({"schema":op.PACKET,"protocol_hash":frozen["protocol_hash"],
                 "stream":stream,"wave_id":w["wave_id"],"source_system":p[stream]["source_system"],
                 "instrument_revision":p[stream]["instrument_revision"],
                 "observed_at":w["observed_at"],"received_at":at(7*(i+1),1),
                 "source_revision":f"source-{stream}-{i}","actor_order":p["actors"][:],"actor_status":["PRESENT"]*4,
-                "measurements":matrix if stream=="relation" else values})
+                "measurements":rows if stream=="relation" else values})
     return frozen,packets
 
 
@@ -97,8 +125,8 @@ class ObservationProtocolTests(unittest.TestCase):
         for i in range(4):
             r,b=packets[2*i:2*i+2]
             waves.append({"time_index":i,"source_revision":_digest([_digest(r),_digest(b)]),
-                "network_complete":True,"edges":[[a,v] for j,a in enumerate(ACTORS)
-                    for k,v in enumerate(ACTORS) if r["measurements"][j][k]==1],
+                "network_complete":True,"edges":[[a,ACTORS[k]] for j,a in enumerate(ACTORS)
+                    for k in r["measurements"][j]["positive"]],
                 "behavior":dict(zip(ACTORS,b["measurements"]))})
         expected=LongitudinalPanel.from_mapping({"schema":"sociolab.longitudinal.v1",
             "dataset_id":f["protocol"]["study_id"],"origin":"synthetic","source_reference":None,
@@ -119,7 +147,7 @@ class ObservationProtocolTests(unittest.TestCase):
 
     def test_unknown_explicit_zero_and_missing_late_packet_are_distinct(self):
         f,packets=fixture()
-        packets[0]["measurements"][0][1]=None
+        set_relation(packets[0],0,1,None)
         packets[3]["received_at"]=at(14,3)
         packets.pop(4)
         report=op.preflight_observations(f,packets,as_of=at(29))
@@ -152,8 +180,8 @@ class ObservationProtocolTests(unittest.TestCase):
         f,packets=fixture()
         packets[0]["actor_status"][0]="ABSENT"
         for i in range(4):
-            packets[0]["measurements"][0][i]=None
-            packets[0]["measurements"][i][0]=None
+            set_relation(packets[0],0,i,None)
+            set_relation(packets[0],i,0,None)
         packets[-1]["actor_status"][0]="WITHDRAWN"
         packets[-1]["measurements"][0]=None
         report=op.preflight_observations(f,packets,as_of=at(29))
@@ -161,26 +189,33 @@ class ObservationProtocolTests(unittest.TestCase):
         self.assertIn("WITHDRAWAL_REQUIRES_RESEARCH_GOVERNANCE_REVIEW",report["blockers"])
         self.assertEqual(report["waves"][0]["stream_coverage"]["relation"]["unknown"],6)
         self.assertIsNone(report["candidate_panel_hash"])
-        packets[0]["measurements"][0][1]=0
+        set_relation(packets[0],0,1,0)
         with self.assertRaisesRegex(ValueError,"nonpresent-actor"):
             op.preflight_observations(f,packets,as_of=at(29))
 
     def test_strict_measurement_and_roster_shape(self):
-        for stream,index,bad,message in (
-            (0,(0,0),0,"self"),(0,(0,1),True,"exact zero"),(0,(0,1),2,"exact zero"),
-            (1,(0,),1.0,"exact declared ordinal"),(1,(0,),0,"exact declared ordinal"),
-            (1,(0,),False,"exact declared ordinal")):
+        for row,message in (
+            ({"known":[[0,1]],"positive":[]},"exclude self"),
+            ({"known":[[1,4]],"positive":[True]},"positive targets"),
+            ({"known":[[1,2]],"positive":[2]},"positive targets"),
+            ({"known":[[1,2],[2,4]],"positive":[]},"nonadjacent"),
+            ([None,1,0,0],"known runs")):
             f,packets=fixture()
-            data=packets[stream]["measurements"]
-            if len(index)==2:
-                data[index[0]][index[1]]=bad
-            else:
-                data[index[0]]=bad
-            with self.subTest(bad=bad,message=message),self.assertRaisesRegex(ValueError,message):
+            packets[0]["measurements"][0]=row
+            with self.subTest(row=row),self.assertRaisesRegex(ValueError,message):
+                op.preflight_observations(f,packets,as_of=at(29))
+        for bad in (1.0,0,False):
+            f,packets=fixture()
+            packets[1]["measurements"][0]=bad
+            with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,"exact declared ordinal"):
                 op.preflight_observations(f,packets,as_of=at(29))
         f,packets=fixture()
         packets[0]["measurements"].pop()
         with self.assertRaisesRegex(ValueError,"frozen actor order"):
+            op.preflight_observations(f,packets,as_of=at(29))
+        f,packets=fixture()
+        packets[0]["schema"]="sociolab.observation-wave-packet.v1"
+        with self.assertRaisesRegex(ValueError,"packet protocol binding mismatch"):
             op.preflight_observations(f,packets,as_of=at(29))
 
     def test_packet_identity_and_duplicate_revisions(self):
@@ -244,7 +279,7 @@ class ObservationProtocolTests(unittest.TestCase):
             if p["stream"]=="behavior":
                 p["measurements"]=[2,3,2,3]
             else:
-                p["measurements"]=[[None if i==j else 0 for j in range(4)] for i in range(4)]
+                p["measurements"]=relation_rows(set())
         report=op.preflight_observations(f,packets,as_of=at(29))
         self.assertEqual(report["complete_wave_count"],4)
         self.assertIn("DECLARED_ORDINAL_ENDPOINTS_NOT_OBSERVED",report["blockers"])
@@ -279,7 +314,7 @@ class ObservationProtocolTests(unittest.TestCase):
         blank=op.observation_packet_template(f,stream="relation",wave_id="w0")
         self.assertEqual(blank["actor_order"],ACTORS)
         self.assertEqual(blank["actor_status"],["UNKNOWN"]*4)
-        self.assertEqual(blank["measurements"],[[None]*4 for _ in range(4)])
+        self.assertEqual(blank["measurements"],[{"known":[],"positive":[]} for _ in range(4)])
         self.assertIsNone(blank["received_at"])
         self.assertIsNone(blank["source_revision"])
         with self.assertRaises(ValueError):

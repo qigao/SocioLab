@@ -10,13 +10,14 @@ import re
 
 from ._json import unique_object
 from .events import parse_time
+from . import relation_blocks as blocks
 from .panels import LongitudinalPanel
 from .coevolution_input import CoevolutionSpec, validate_coevolution_input
 from .semantic_llm import _digest
 
 PROTOCOL="sociolab.longitudinal-observation-protocol.v1"
 FROZEN="sociolab.frozen-observation-protocol.v1"
-PACKET="sociolab.observation-wave-packet.v1"
+PACKET="sociolab.observation-wave-packet.v2"
 REPORT="sociolab.longitudinal-observation-preflight.v1"
 UTC={"kind":"utc"}
 STREAMS=("relation","behavior")
@@ -160,7 +161,7 @@ def observation_packet_template(frozen,*,stream,wave_id):
         "instrument_revision":definition["instrument_revision"],"observed_at":wave["observed_at"],
         "received_at":None,"source_revision":None,"actor_order":protocol["actors"],
         "actor_status":["UNKNOWN"]*n,
-        "measurements":[[None]*n for _ in range(n)] if stream=="relation" else [None]*n}
+        "measurements":[{"known":[],"positive":[]} for _ in range(n)] if stream=="relation" else [None]*n}
 
 
 def _packet(value,protocol,spec,protocol_hash,as_of):
@@ -191,15 +192,12 @@ def _packet(value,protocol,spec,protocol_hash,as_of):
     if type(measurements) is not list or len(measurements)!=n:
         raise ValueError("measurement rows must match exact frozen actor order")
     if stream=="relation":
+        blocks.validate_rows(measurements,n)
+        present=sum(1<<i for i,status in enumerate(states) if status=="PRESENT")
         for i,row in enumerate(measurements):
-            if type(row) is not list or len(row)!=n:
-                raise ValueError("relation matrix must be square on the full frozen roster")
-            for j,x in enumerate(row):
-                if i==j or states[i]!="PRESENT" or states[j]!="PRESENT":
-                    if x is not None:
-                        raise ValueError("self or nonpresent-actor relation cells must be unknown")
-                elif x is not None and (type(x) is not int or x not in (0,1)):
-                    raise ValueError("relation state must be exact zero, one or null")
+            known=blocks.known_mask(row)
+            if known and (not present & (1<<i) or known & ~present):
+                raise ValueError("nonpresent-actor relation dyads must be unknown")
     else:
         for i,x in enumerate(measurements):
             if states[i]!="PRESENT" and x is not None:
@@ -219,12 +217,15 @@ def _counts(packet,n,stream):
             "observed_positive":None,"observed_zero":None}
     row=packet["data"]
     raw=row["measurements"]
-    values=[x for i,r in enumerate(raw) for j,x in enumerate(r) if i!=j] if stream=="relation" else raw
-    known=sum(x is not None for x in values)
+    if stream=="relation":
+        known,positive=blocks.counts(raw)
+        zero=known-positive
+    else:
+        known=sum(x is not None for x in raw)
+        positive=zero=None
     return {"status":"ON_TIME","packet_hash":packet["hash"],
         "present_actors":row["actor_status"].count("PRESENT"),"known":known,"unknown":size-known,
-        "observed_positive":sum(x==1 for x in values) if stream=="relation" else None,
-        "observed_zero":sum(x==0 for x in values) if stream=="relation" else None}
+        "observed_positive":positive,"observed_zero":zero}
 
 
 def _collect_packets(frozen,packets,as_of):
@@ -285,13 +286,12 @@ def _preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of):
         reports.append({"wave_id":wid,"time_index":wave["time_index"],"status":status,
             "receipt_window_closed":closed,"stream_coverage":counts,"actor_status_disagreement_count":mismatch})
         if complete:
-            matrix=available["relation"]["data"]["measurements"]
+            rows=available["relation"]["data"]["measurements"]
             values=available["behavior"]["data"]["measurements"]
             actors=protocol["actors"]
             complete_waves.append({"time_index":wave["time_index"],
                 "source_revision":_digest([available[s]["hash"] for s in STREAMS]),
-                "network_complete":True,"edges":[[a,b] for i,a in enumerate(actors)
-                    for j,b in enumerate(actors) if matrix[i][j]==1],
+                "network_complete":True,"edges":[list(edge) for edge in blocks.mask_edges(actors,blocks.row_masks(rows))],
                 "behavior":dict(zip(actors,values))})
     if withdrawal:
         blockers.add("WITHDRAWAL_REQUIRES_RESEARCH_GOVERNANCE_REVIEW")

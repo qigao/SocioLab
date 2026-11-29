@@ -14,7 +14,7 @@ from sociolab import observation_store as store
 from sociolab import observation_timeline as ot
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
-from test_observation_protocol import fixture,protocol,at,BASE,ACTORS
+from test_observation_protocol import fixture,protocol,at,BASE,ACTORS,set_relation
 
 ARCHIVE=Path(__file__).resolve().parents[1]/"docs/experiments/2026-11-28-llm/native-run-1-observation-timeline.json"
 
@@ -96,7 +96,7 @@ class ObservationStoreTests(unittest.TestCase):
         prior_hash=a["slots"][0]["active_packet_hash"]
         amended=deepcopy(self.p[0])
         amended["source_revision"]="corrected-rel-0"
-        amended["measurements"][0][1]=0
+        set_relation(amended,0,1,0)
         _,[changed]=stream(self.path,request("rev-0","revise",when(7,1,30),amended,
             prior_hash,"synthetic-review:fixture-review"))
         slot=next(s for s in changed["slots"] if s["stream"]=="relation")
@@ -211,6 +211,13 @@ class ObservationStoreTests(unittest.TestCase):
         self.submit_pair()
         path=self.path/"00000002.json"
         saved=json.loads(path.read_text())
+        old=deepcopy(saved)
+        old["schema"]="sociolab.observation-store-checkpoint.v1"
+        old["content_hash"]=_digest({k:v for k,v in old.items() if k!="content_hash"})
+        path.write_text(json.dumps(old))
+        with self.assertRaisesRegex(ValueError,"invalid observation checkpoint sequence or schema"):
+            store.inspect_observation_store(self.path)
+        self.assertEqual(json.loads(path.read_text()),old)
         forged=deepcopy(saved)
         forged["timeline"]["preflight"]["complete_wave_count"]=100
         forged["content_hash"]=_digest({k:v for k,v in forged.items() if k!="content_hash"})

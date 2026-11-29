@@ -13,6 +13,7 @@ on:
       - feat/observation-owned-state-reuse
       - feat/observation-incremental-journal-validation
       - feat/observation-shared-prefix
+      - feat/observation-sparse-relation-blocks
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -205,6 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest discover -s tests -p test_observation_timeline.py -v 2>&1 | tee validation-results/observation-timeline.log
+          python -m unittest discover -s tests -p test_partial_changes.py -v 2>&1 | tee validation-results/partial-endpoint-changes.log
       - name: Exercise invented end-to-end observation checkpoints
         shell: bash
         run: |
@@ -432,34 +434,32 @@ jobs:
           report=json.loads(Path("validation-results/observation-scaling-benchmark.json").read_text())
           assert report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
           assert [r["case"] for r in report["rows"]]==list(CASES)
-          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-11-observation-shared-prefix-metrics.json").read_text())
-          assert baseline["head_sha"]=="a6daab75b0cb74b56dc32da1e17a0cb2d53a75bf"
-          assert baseline["run_id"]==46234870246 and baseline["core_tests"]==480
+          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-12-observation-sparse-block-metrics.json").read_text())
+          assert baseline["head_sha"]=="9a25b47985f4f7b1b8927d383625629088c757a2"
+          assert baseline["run_id"]==46237415273 and baseline["core_tests"]==482
           previous={r["case"]:r for r in baseline["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
               v=row["correctness"]
-              old=previous[row["case"]]
-              assert c==old["configuration"]
-              # The new fact granularity deliberately changes the derived
-              # network state hash. Authoritative receipts, behavior and
-              # measured graph semantics must not change.
-              assert {k:x for k,x in v.items() if k!="network_state_hash"}=={
-                  k:x for k,x in old["correctness"].items() if k!="network_state_hash"}
-              assert v["network_state_hash"]!=old["correctness"]["network_state_hash"]
+              n,w=c["actors"],c["waves"]
+              dyads=n*(n-1)
+              degree=1 if c["graph"]=="sparse" else n//2
+              edges=n*degree
               assert v["all_live_and_retry_bridge_rows_match_full_replay"]
               assert v["all_live_events_match_offline_events"]
               assert v["event_count"]==c["live_requests"]+c["uncheckpointed_tail"]+1
               assert v["consumer_events"]==c["live_requests"]
-              n,w=c["actors"],c["waves"]
-              assert v["live_known_dyad_counts"]==[n*(n-1)]*w
+              assert v["live_known_dyad_counts"]==[dyads]*w
+              assert v["live_known_zero_counts"]==[dyads-edges]*w
+              assert v["live_edge_counts"]==[edges]*w
+              assert v["final_known_dyad_counts"]==[dyads]*(w-1)+[0]
+              assert v["final_edge_counts"]==[edges]*(w-1)+[0]
+              assert v["final_known_behavior_counts"]==[n]*(w-1)+[0]
+              expected={"absent":{"absent":dyads-edges-n,"present":n,"unknown":0},
+                        "present":{"absent":n,"present":edges-n,"unknown":0},
+                        "unknown":{"absent":0,"present":0,"unknown":0}}
+              assert v["live_endpoint_counts"]==[expected]*(w-1)
               work=row["work"]
-              prior_work=old["work"]
-              for phase in ("live","clean_restart","tail_restart"):
-                  omit={"network_records_indexed","dirty_point_records_selected"}
-                  assert {k:x for k,x in work[phase].items() if k not in omit}=={
-                      k:x for k,x in prior_work[phase].items() if k not in omit}
-              assert work["recovery"]==prior_work["recovery"]
               assert work["live"]["network_records_indexed"]==n+w*(n+2)
               assert work["live"]["dirty_point_records_selected"]==w*(n+2)
               assert work["clean_restart"]["network_records_indexed"]==n+w*(n+2)
@@ -477,15 +477,30 @@ jobs:
               assert row["timing"]["clean_restart"]["calls"]["journal_validation"]["calls"]==2
               assert row["timing"]["authenticated_tail_restart"]["calls"]["receipt_transition"]["calls"]==3
               assert row["timing"]["authenticated_tail_restart"]["calls"]["journal_validation"]["calls"]==2
-              assert row["storage"]["receipt_bytes"]==old["storage"]["receipt_bytes"]
-              assert row["storage"]["checkpoint_bytes"]<old["storage"]["checkpoint_bytes"]
-              print("OBSERVATION_SPARSE_BLOCK_JSON="+json.dumps({
-                  "case":row["case"],"old_network_records":prior_work["live"]["network_records_indexed"],
-                  "new_network_records":work["live"]["network_records_indexed"],
-                  "old_checkpoint_bytes":old["storage"]["checkpoint_bytes"],
-                  "new_checkpoint_bytes":row["storage"]["checkpoint_bytes"],
-                  "old_live_ns":old["live_wall_ns"],"new_live_ns":row["timing"]["live"]["wall_ns"],
-                  "authoritative_receipts_and_graph_semantics_match":True},sort_keys=True))
+              storage=row["storage"]
+              assert storage["receipt_files"]==v["event_count"]
+              assert storage["relation_packets"]==w+c["predeadline_revisions"]+1
+              assert storage["known_runs"]==storage["relation_packets"]*(2*n-2)
+              assert storage["relation_measurement_bytes"]>0
+              if c["predeadline_revisions"]==0:
+                  assert storage["positive_indices"]==storage["relation_packets"]*edges
+              # Compare only unchanged semantics, not obsolete packet or
+              # derived record identities from the replaced source format.
+              old=previous.get(row["case"])
+              if old is not None:
+                  assert c==old["configuration"]
+                  changed={"network_state_hash","behavior_journal_hash","head_checkpoint_hash",
+                      "live_known_zero_counts","live_endpoint_counts"}
+                  assert {k:x for k,x in v.items() if k not in changed}=={
+                      k:x for k,x in old["correctness"].items() if k not in changed}
+                  assert work==old["work"]
+              print("OBSERVATION_SPARSE_INGRESS_JSON="+json.dumps({
+                  "case":row["case"],"actors":n,"known_dyads_per_wave":dyads,
+                  "positive_edges_per_wave":edges,"network_records":work["live"]["network_records_indexed"],
+                  "relation_measurement_bytes":storage["relation_measurement_bytes"],
+                  "known_runs":storage["known_runs"],"checkpoint_bytes":storage["checkpoint_bytes"],
+                  "receipt_bytes":storage["receipt_bytes"],"live_ns":row["timing"]["live"]["wall_ns"],
+                  "semantic_parity_verified":True},sort_keys=True))
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])

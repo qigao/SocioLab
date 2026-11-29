@@ -22,10 +22,10 @@ Each wave has two independent **declared** source packets:
 
 | Stream | Required payload |
 | --- | --- |
-| relation | Full directed square matrix, in exact frozen actor order, with diagonal null. Off-diagonal 1 is explicitly observed present, 0 explicitly observed absent, null unknown. |
+| relation | Sparse directed rows in exact frozen actor order: `known` holds sorted, disjoint, nonadjacent half-open target-index runs; `positive` holds sorted unique positive target indices inside those runs. Known nonpositive targets are explicit zero; outside the runs is unknown. Self dyads are excluded. |
 | behavior | One exact integer ordinal observation or null per actor, according to the frozen scale and rubric. |
 
-Both packets contain the same explicit actor order, separate source revision, declared observation time, actual reported receipt time, and per-actor status (PRESENT, ABSENT, UNKNOWN, WITHDRAWN). Nonpresent actors have unknown relation cells and unknown behavior values; never fill missing rows with zeros. Repeated independent source revisions and multiple packets for one stream/wave are ambiguous in this first sealed-packet profile. Corrections must be handled and reviewed externally rather than silently overwritten. Do not infer directed ties from utterance counts, shared topics, sentiment, attendance, LLM labels or network projections. Keep all language analysis separate.
+Both packets contain the same explicit actor order, separate source revision, declared observation time, actual reported receipt time, and per-actor status (PRESENT, ABSENT, UNKNOWN, WITHDRAWN). Nonpresent actors have no known incoming or outgoing dyads and unknown behavior values; never fill missing rows with zeros. Repeated independent source revisions and multiple packets for one stream/wave are ambiguous in this first sealed-packet profile. Corrections must be handled and reviewed externally rather than silently overwritten. Do not infer directed ties from utterance counts, shared topics, sentiment, attendance, LLM labels or network projections. Keep all language analysis separate.
 
 The [fictional example](../examples/observation/fictional.protocol.json) is invented, not a study approval. It uses future dates solely for a reproducible example.
 
@@ -35,13 +35,15 @@ PYTHONPATH=src python -m sociolab observation template frozen.json --stream rela
 PYTHONPATH=src python -m sociolab observation template frozen.json --stream behavior --wave-id w0 > behavior-w0.json
 ```
 
-The generated templates are intentionally unfilled (all UNKNOWN/null; null receipt and revision). They are private collection forms, not accepted evidence packets. In an actually authorized study, separate collectors supply exact actor order, states, measurements, source revision and receipt time according to the registered instrument. Assemble only the actually supplied, reviewed packet objects into a JSON array in private storage. A blank template is not a completed packet.
+The generated packet v2 templates are intentionally unfilled (all actor statuses UNKNOWN, empty relation runs/positives, null behavior values, null receipt and revision). They are private collection forms, not accepted evidence packets. In an actually authorized study, separate collectors supply exact actor order, states, measurements, source revision and receipt time according to the registered instrument. Assemble only the actually supplied, reviewed packet objects into a JSON array in private storage. A blank template is not a completed packet.
 
 ```bash
 PYTHONPATH=src python -m sociolab observation preflight frozen.json packets.json --as-of 2027-01-30T00:00:00Z
 ```
 
 The explicit analysis instant determines which receipt windows are closed; future receipts are rejected. Late packets are counted as late and do not enter the on-time candidate. Missing, unknown, explicit zeros, actor-status disagreements, open windows and withdrawal remain distinct. The preflight does not fit, create a network edge or admit an observation. If every planned wave is closed and complete with both sources aligned and all actors present, validate the original typed LongitudinalPanel and CoevolutionSpec locally. Require observed ordinal extrema to match the declared scale and reject wholly symmetric waves for the existing directed model profile. Return the candidate panel fingerprint only, not its rows. READY_FOR_SEPARATE_REVIEW is structural readiness, not approval to use the data. External declarations always retain authorization_verified=false, participant_consent_verified=false and observations_admitted=false.
+
+The only accepted source packet schema is `sociolab.observation-wave-packet.v2`. See [sparse ingress](observation-sparse-ingress.md) for the active representation and scale gate. The v1 matrix input has been removed; the original historical evidence below remains historical.
 
 ## Verification and next gate
 

@@ -16,7 +16,7 @@ from sociolab import relation_blocks as blocks
 from sociolab.tracking_store import _locked_store
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
-from test_observation_protocol import fixture,ACTORS
+from test_observation_protocol import fixture,ACTORS,set_relation
 from test_observation_store import request,stream,when
 
 ARCHIVE=Path(__file__).resolve().parents[1]/"docs/experiments/2026-11-28-llm/native-run-1-observation-store.json"
@@ -95,8 +95,14 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         self.submit(1)
         self.close(8)
         p=bridge._Projection()
+        def visit(state):
+            admitted=deepcopy(state["active"])
+            p.visit(state)
+            self.assertEqual(state["active"],admitted)
+            self.assertEqual([row["view_id"] for row in p.rows[-1]["waves"]],
+                [wave["wave_id"] for wave in self.f["protocol"]["waves"]])
         with _locked_store(self.path) as root:
-            store._load(root,visitor=p.visit)
+            state,_=store._load(root,visitor=visit)
         n=EventDataset.from_mapping(p.network_state["dataset"])
         b=p.behavior
         self.assertNotEqual(n.dataset_id,b.dataset_id)
@@ -105,7 +111,10 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         behavior=[x for x in b.as_known() if x["kind"]=="actor.attribute.observed"]
         self.assertEqual(len(relation),1)
         self.assertEqual(relation[0]["payload"]["actors"],ACTORS)
-        self.assertEqual(blocks.counts(relation[0]["payload"]),(12,4))
+        self.assertEqual(blocks.counts(relation[0]["payload"]["rows"]),(12,4))
+        self.assertEqual(relation[0]["payload"]["rows"],self.p[0]["measurements"])
+        self.assertEqual(state["active"][("w0","relation")]["data"]["measurements"],
+            self.p[0]["measurements"])
         self.assertEqual(len(behavior),4)
         self.assertTrue(all(x["valid_interval"] is None and x["occurred_at"]==when(7)
             and x["recorded_at"]==when(8) for x in relation+behavior))
@@ -138,7 +147,7 @@ class ObservationJournalBridgeTests(unittest.TestCase):
             self.assertEqual(v["aggregate_comparison"]["observed_removals"],4)
 
     def test_partial_wave_retains_known_dyads_but_blocks_structure_comparison(self):
-        self.p[2]["measurements"][0][2]=None
+        set_relation(self.p[2],0,2,None)
         self.p[3]["measurements"][1]=None
         self.submit()
         self.close()
@@ -224,7 +233,7 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         self.submit(1)
         self.close(8)
         head=store.inspect_observation_store(self.path)
-        for field,value,reason in (("MAX_ACTORS",3,"at most 20"),
+        for field,value,reason in (("MAX_ACTORS",3,"at most 3"),
                 ("MAX_CHECKPOINTS",1,"checkpoint budget"),("MAX_DERIVED_RECORDS",7,"receipt budget")):
             with self.subTest(field=field),patch.object(bridge,field,value),self.assertRaisesRegex(ValueError,reason):
                 bridge.replay_observation_journal_bridge(self.path)

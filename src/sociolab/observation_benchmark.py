@@ -29,6 +29,7 @@ from . import observation_checkpoint as checkpoint
 from . import observation_changes as changes
 from . import observation_timeline as timeline
 from . import snapshots, network_tracking, events
+from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 SCHEMA="sociolab.observation-scaling-benchmark.v1"
@@ -40,6 +41,8 @@ CASES={
     "dense-12":(12,4,"dense",0,0),
     "wave-8":(8,8,"sparse",0,0),
     "receipt-history":(4,4,"sparse",32,16),
+    "actor-50":(50,4,"sparse",0,0),
+    "actor-100":(100,4,"sparse",0,0),
 }
 BASE=datetime(2027,1,1,tzinfo=timezone.utc)
 TAIL=3
@@ -87,8 +90,9 @@ def _workload(case):
         # Ensure every row has exactly the declared number of off-diagonal
         # edges even when the rotating offset wraps across the diagonal.
         offsets=[x for x in ((i+j)%n for j in range(1,n+1)) if x][:degree]
-        relation["measurements"]=[[None if a==b else int((b-a)%n in offsets)
-            for b in range(n)] for a in range(n)]
+        universe=(1<<n)-1
+        relation["measurements"]=[{"known":blocks.known_runs(universe ^ (1<<a)),
+            "positive":sorted((a+offset)%n for offset in offsets)} for a in range(n)]
         received=_at(day,3600)
         requests.append(_request(f"relation-{i}","submit",received,relation))
         if i==0:
@@ -96,7 +100,9 @@ def _workload(case):
                 predecessor=_digest({**relation,"received_at":received})
                 relation=deepcopy(relation)
                 relation["source_revision"]=f"relation-0-revision-{j}"
-                relation["measurements"][0][1]^=1
+                positives=set(relation["measurements"][0]["positive"])
+                positives.symmetric_difference_update({1})
+                relation["measurements"][0]["positive"]=sorted(positives)
                 received=_at(day,3601+j)
                 requests.append(_request(f"revision-{j}","revise",received,relation,predecessor))
         behavior=op.observation_packet_template(frozen,stream="behavior",wave_id=wave["wave_id"])
@@ -285,6 +291,13 @@ def benchmark_case(case):
             if event["cursor"]["sequence"]!=i or (i and event["previous_cursor"]!=events[i-1]["cursor"]):
                 raise RuntimeError("benchmark event history is not contiguous")
         final=oracle["checkpoints"][-1]
+        relation_packets=[req["packet"]["measurements"] for req in requests+tail
+            if req["packet"] is not None and req["packet"]["stream"]=="relation"]
+        source_storage={"relation_packets":len(relation_packets),
+            "relation_measurement_bytes":sum(len(json.dumps(rows,separators=(",",":"),
+                allow_nan=False).encode("utf-8")) for rows in relation_packets),
+            "known_runs":sum(len(row["known"]) for rows in relation_packets for row in rows),
+            "positive_indices":sum(len(row["positive"]) for rows in relation_packets for row in rows)}
         if (final["waves"][-1]["known_dyad_count"]!=0 or
                 final["waves"][-1]["known_behavior_count"]!=0 or
                 final["waves"][-1]["complete"] or
@@ -302,6 +315,9 @@ def benchmark_case(case):
                 "behavior_journal_hash":final["behavior_journal_hash"],
                 "live_edge_counts":[w["edge_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
                 "live_known_dyad_counts":[w["known_dyad_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
+                "live_known_zero_counts":[w["explicit_zero_dyad_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
+                "live_endpoint_counts":[c["relation"]["transition_counts"]
+                    for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
                 "final_edge_counts":[w["edge_count"] for w in final["waves"]],
                 "final_known_dyad_counts":[w["known_dyad_count"] for w in final["waves"]],
                 "final_known_behavior_counts":[w["known_behavior_count"] for w in final["waves"]]},
@@ -309,9 +325,9 @@ def benchmark_case(case):
                 "tail_restart":recovered[0]["work"],"recovery":recovery},
             "storage":{"receipt_files":len(list(path.glob("[0-9]*.json"))),
                 "receipt_bytes":sum(p.stat().st_size for p in path.glob("[0-9]*.json")),
-                "checkpoint_bytes":(path/store.STREAM_CACHE).stat().st_size},
+                "checkpoint_bytes":(path/store.STREAM_CACHE).stat().st_size,**source_storage},
             "timing":{"initialize":init,"live":live_stats,"clean_restart":clean_stats,
-                "legacy_tail_append":tail_stats,"authenticated_tail_restart":recovery_stats,
+                "authoritative_tail_append":tail_stats,"authenticated_tail_restart":recovery_stats,
                 "full_bridge_replay":oracle_stats,"offline_change_page":page_stats}}
 
 

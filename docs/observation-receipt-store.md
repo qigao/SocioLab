@@ -15,7 +15,7 @@ One JSON object per input line, exact fields:
 
 ```json
 {
-  "schema": "sociolab.observation-store-request.v1",
+  "schema": "sociolab.observation-store-request.v2",
   "request_id": "close-w0",
   "operation": "advance",
   "at": "2027-01-09T00:00:00Z",
@@ -32,7 +32,7 @@ One JSON object per input line, exact fields:
 | retract | null | Exact active packet hash | Nonempty synthetic-review: reference |
 | advance | null | null | null |
 
-The source packet must match frozen protocol, roster order, source, instrument, observation time and measurement schema. A source revision cannot be reused anywhere in its source history. Only one initial submission per planned slot. A revision binds the exact currently active predecessor and retains both versions in the receipt files. A retraction invalidates the current packet and creates a retained tombstone; resubmitting or restoring a retracted slot is not supported in this profile. Review references are explicit fictional decisions, not cryptographic authorization.
+The source packet must match frozen protocol, roster order, source, instrument, observation time and the [sparse packet v2 schema](observation-sparse-ingress.md). The numbered store checkpoint schema is v2. Old v1 stores are explicitly rejected; retain them as historical evidence, and use a newly initialized store with valid v2 source packets. No reader, silent migration, or history rewrite is provided. A source revision cannot be reused anywhere in its source history. Only one initial submission per planned slot. A revision binds the exact currently active predecessor and retains both versions in the receipt files. A retraction invalidates the current packet and creates a retained tombstone; resubmitting or restoring a retracted slot is not supported in this profile. Review references are explicit fictional decisions, not cryptographic authorization.
 
 Before a wave deadline, a valid revision can become the latest on-time observation. After the deadline, a replacement is classified as late: its measurements cannot silently become on-time evidence, and the superseded version is no longer active in the current timeline. Historical issued checkpoints retain the original version and report. Retraction yields missing coverage, never a zero graph. The receipt operation and superseded hash distinguish correction-driven report changes from adjacent-wave observed relationship changes. Any withdrawal marker ever received is sticky and withholds current analysis even after replacing or retracting that packet. This does not physically erase earlier artifacts or assert consent.
 
