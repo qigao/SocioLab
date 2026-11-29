@@ -3,6 +3,7 @@
 Only the internally generated bridge point profile is admitted to this cache.
 The original receipt files remain authoritative; restart reconstructs the cache.
 """
+from contextlib import contextmanager
 from copy import deepcopy
 
 from . import observation_journal_bridge as bridge
@@ -218,16 +219,10 @@ class _IncrementalProjection(bridge._Projection):
         return result
 
 
-def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None,checkpoint_every=8,
+@contextmanager
+def _tracking_writer(path,*,checkpoint_key=None,checkpoint_every=8,
         change_feed=None,emit_changes=False,analysis_worker=None):
-    """Replay once, then emit one aggregate receipt per committed JSONL line.
-
-    One process owns the original store lock until EOF. Prepare derived state
-    before publication; acknowledge only after the authoritative store commit.
-    Without a checkpoint key the original full-replay mode is unchanged.
-    Optional authenticated private checkpoints accelerate process recovery;
-    the numbered receipt files remain authoritative.
-    """
+    """Own one incremental projection for either transport."""
     if emit_changes and change_feed is None:
         from .observation_changes import ObservationChangeFeed
         change_feed=ObservationChangeFeed()
@@ -239,6 +234,15 @@ def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None
         recovery=_Recovery(projection,checkpoint_key,checkpoint_every)
     elif checkpoint_every!=8:
         raise ValueError("checkpoint interval requires a checkpoint key")
-    return store.consume_observation_stream(path,source,output,
-        _projection=projection,_timeline_cache=cache,_recovery=recovery,
-        _feed=change_feed,_emit_changes=emit_changes,_analysis_worker=analysis_worker)
+    with store._writer_session(path,projection=projection,cache=cache,recovery=recovery,
+            feed=change_feed,emit_changes=emit_changes,worker=analysis_worker) as writer:
+        yield writer
+
+
+def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None,checkpoint_every=8,
+        change_feed=None,emit_changes=False,analysis_worker=None):
+    """Commit JSONL using the single incremental receipt writer."""
+    with _tracking_writer(path,checkpoint_key=checkpoint_key,
+            checkpoint_every=checkpoint_every,change_feed=change_feed,
+            emit_changes=emit_changes,analysis_worker=analysis_worker) as writer:
+        return store._consume(writer,source,output)
