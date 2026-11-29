@@ -230,7 +230,7 @@ def run_joint_moment_recovery(network,outcomes,bundle,plan):
     checked=sum(x["path_audit"]["period_paths_checked"] for x in (reference,fit,true_report,est_report))
     if checked!=plan["total_period_path_budget"]:
         raise RuntimeError("incomplete recovery path audit")
-    report={"schema":RESULT,"plan_hash":plan["plan_hash"],"profile":plan["profile"],
+    report={"schema":RESULT,"plan":deepcopy(plan),"plan_hash":plan["plan_hash"],"profile":plan["profile"],
         "reference":reference,"fit":fit,"validation":validation,
         "total_period_paths_checked":checked,
         "scope":"FIXED_DESIGN_SIMULATOR_SELF_RECOVERY_NOT_INDEPENDENT_IMPLEMENTATION_OR_OBSERVED_PANEL",
