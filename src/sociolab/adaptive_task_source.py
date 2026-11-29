@@ -6,12 +6,14 @@ export participants, or admit external data to a predictor.
 """
 from collections import Counter, defaultdict
 import csv
+import json
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 import re
 
+from ._json import unique_object
 from .observation_protocol import _fields, _text, read_study_json
 from .semantic_llm import _digest
 
@@ -68,7 +70,8 @@ def _bound_files(root,review):
 
 
 def _number(value):
-    if type(value) is not str or not 1<=len(value)<=64 or value.strip()!=value:
+    if (type(value) is not str or not 1<=len(value)<=64 or
+            not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?",value)):
         raise ValueError("invalid decimal task measurement")
     try:
         result=Decimal(value)
@@ -108,16 +111,15 @@ def _measurement(value,policy):
     return "known",number
 
 
-def _rosters(path):
+def _rosters(raw):
     # This is an explicit review extract from entry evidence, not a claim
     # that all observed round IDs form the original eligible cohort.
-    value=read_study_json(path)
+    value=json.loads(raw.decode("utf-8"),object_pairs_hook=unique_object)
     _fields(value,"groups","entry roster evidence extract")
     groups=value["groups"]
     if type(groups) is not list or not 1<=len(groups)<=MAX_GROUPS:
         raise ValueError("entry roster group budget exceeded")
     rosters={}
-    all_actors=set()
     for group in groups:
         _fields(group,"group actors","entry group")
         gid,actors=group["group"],group["actors"]
@@ -127,10 +129,9 @@ def _rosters(path):
             raise ValueError("invalid entry group or roster size")
         for actor in actors:
             _text(actor,"entry actor key",128)
-        if len(set(actors))!=len(actors) or all_actors.intersection(actors):
-            raise ValueError("duplicate or reused entry actor key")
+        if len(set(actors))!=len(actors):
+            raise ValueError("duplicate entry actor key within group")
         rosters[gid]=set(actors)
-        all_actors.update(actors)
     return rosters
 
 
@@ -187,6 +188,7 @@ def _mapped_rows(raw,review,rosters):
 
 def _coverage(rosters,rows):
     reports=[]
+    complete_all=set(rosters)
     for round_index in range(1,ROUNDS+1):
         counts=Counter(planned_actor_slots=sum(map(len,rosters.values())),
             missing_actor_slots=0,duplicate_actor_slots=0,unique_actor_slots=0,
@@ -214,11 +216,15 @@ def _coverage(rosters,rows):
                     paired+=estimate_state=="known"
             if len(known_truth)>1:
                 counts["conflicting_truth_groups"]+=1
+                complete_all.discard(gid)
             else:
                 counts["paired_scalar_slots"]+=paired
-                counts["complete_scalar_groups"]+=paired==len(actors)
+                if paired==len(actors):
+                    counts["complete_scalar_groups"]+=1
+                else:
+                    complete_all.discard(gid)
         reports.append({"round":round_index,**counts})
-    return reports
+    return reports,len(complete_all)
 
 
 def adaptive_task_source_report(directory):
@@ -231,9 +237,9 @@ def adaptive_task_source_report(directory):
     root=Path(directory)
     review=read_study_json(root/"review.json")
     payloads=_bound_files(root,review)
-    rosters=_rosters(root/"entry_roster.json")
+    rosters=_rosters(payloads["entry_roster.json"])
     columns,totals,rows=_mapped_rows(payloads[ROUND_FILE],review,rosters)
-    coverage=_coverage(rosters,rows)
+    coverage,complete_all=_coverage(rosters,rows)
     result={"schema":REPORT,"source_doi":DOI,"declared_version":VERSION,
         "declared_file_id":review["file_id"],"review_hash":_digest(review),
         "file_fingerprints":review["files"],
@@ -241,15 +247,9 @@ def adaptive_task_source_report(directory):
         "supplied_shape":{"variables":columns,"observations":totals["total_rows"]},
         "catalogue_shape_matches":columns==34 and totals["total_rows"]==28460,
         "row_counts":totals,"declared_entry_groups":len(rosters),
-        "declared_entry_actor_count":sum(map(len,rosters.values())),
+        "declared_entry_actor_slots":sum(map(len,rosters.values())),
         "round_coverage":coverage,
-        "scalar_complete_groups_all_rounds":sum(
-            all(len(rows.get((gid,actor,i),[]))==1 and
-                all(state=="known" for state,_ in rows[(gid,actor,i)][0])
-                for actor in actors for i in range(1,ROUNDS+1)) and
-            all(len({rows[(gid,actor,i)][0][0][1] for actor in actors})==1
-                for i in range(1,ROUNDS+1))
-            for gid,actors in rosters.items()),
+        "scalar_complete_groups_all_rounds":complete_all,
         "source_identity_independently_verified":False,
         "column_semantics_independently_verified":False,
         "entry_roster_independently_verified":False,
