@@ -11,7 +11,7 @@ from math import fsum
 from . import observation_protocol as op
 from . import observation_store as receipts
 from . import observation_timeline as timeline
-from .observation_alignment import _capture_point,_selected_sequences
+from .observation_alignment import _capture_point,_selected_sequences,_LiveObservationReader
 from .observation_changes import _cursor
 from .partial_changes import _period_report,_EndpointWave
 from .semantic_llm import _digest
@@ -21,6 +21,7 @@ PLAN="sociolab.network-horizon-forecast-plan.v2"
 FORECAST="sociolab.network-horizon-forecast.v2"
 SCORE="sociolab.network-horizon-forecast-score.v2"
 EVALUATION="sociolab.network-horizon-forecast-evaluation.v2"
+LIVE_REPORT="sociolab.network-horizon-live-report.v1"
 STATES=("absent","present")
 ALL_STATES=(*STATES,"unknown")
 MODEL_FEATURES={
@@ -90,6 +91,16 @@ def _fold(plan,origin):
     return matches[0]
 
 
+def _network_point(state,protocol,index,cursor):
+    wave=protocol["waves"][index]
+    # Closure plus the registered deadline excludes early and late versions.
+    relation,_,metadata=_capture_point(state,protocol,wave,wave["receipt_deadline"],cursor)
+    if metadata["actor_status_disagreement_count"]:
+        relation=_EndpointWave(relation.time_index,relation.source_revision,
+            ((0,0),)*len(protocol["actors"]))
+    return relation,None,metadata
+
+
 def _replay(path,plan,fold,history_cursors,target_cursors=None):
     protocol=plan["frozen"]["protocol"]
     n=fold["history_wave_count"]
@@ -111,13 +122,7 @@ def _replay(path,plan,fold,history_cursors,target_cursors=None):
             expected=target_cursors[targets[seq]]
         else:
             return
-        wave=protocol["waves"][index]
-        # Exact deadline plus closure excludes both an early snapshot and
-        # a later revision, and fixes the original source-time target.
-        relation,_,metadata=_capture_point(state,protocol,wave,wave["receipt_deadline"],expected)
-        if metadata["actor_status_disagreement_count"]:
-            relation=_EndpointWave(relation.time_index,relation.source_revision,
-                ((0,0),)*len(protocol["actors"]))
+        relation,_,metadata=_network_point(state,protocol,index,expected)
         selected[index]=(relation,metadata)
     with _locked_store(path) as root:
         state,_=receipts._load(root,visitor=capture,cache=timeline._TimelineCache())
@@ -289,8 +294,21 @@ def _score_model(probabilities,table,risk):
         "strata":strata}
 
 
+def _score_horizon(origin,partitions,estimate,cursor,relation,meta):
+    universe=len(origin.masks)*(len(origin.masks)-1)
+    table=_counts(origin,relation,universe)
+    return {"horizon":estimate["horizon"],"target_cursor":deepcopy(cursor),
+        "target_metadata_hash":_digest(meta),"transition_counts":table,
+        "observed_formations":table["absent"]["present"],
+        "observed_dissolutions":table["present"]["absent"],
+        "models":{name:_score_model(probabilities,
+            table if name in MODELS[:2] else _stratified_counts(partitions[name],relation,STRATA[name]),
+            estimate["model_origin_risk_counts"][name])
+            for name,probabilities in estimate["probability_present"].items()}}
+
+
 def score_network_forecast(path,plan,forecast,*,target_cursors):
-    protocol=_verify_plan(plan)
+    _verify_plan(plan)
     if type(target_cursors) is not list:
         raise ValueError("explicit target cursor list required")
     if type(forecast) is not dict or forecast.get("schema")!=FORECAST:
@@ -303,27 +321,36 @@ def score_network_forecast(path,plan,forecast,*,target_cursors):
         raise ValueError("network horizon forecast does not replay exactly")
     n=fold["history_wave_count"]
     origin=selected[n-1][0]
-    universe=len(protocol["actors"])*(len(protocol["actors"])-1)
     partitions=_feature_partitions(origin,selected[n-2][0])
     results=[]
     for estimate,cursor in zip(forecast["horizon_forecasts"],target_cursors):
-        h=estimate["horizon"]
-        relation,meta=selected[n-1+h]
-        table=_counts(origin,relation,universe)
-        results.append({"horizon":h,"target_cursor":deepcopy(cursor),
-            "target_metadata_hash":_digest(meta),"transition_counts":table,
-            "observed_formations":table["absent"]["present"],
-            "observed_dissolutions":table["present"]["absent"],
-            "models":{name:_score_model(probabilities,
-                table if name in MODELS[:2] else _stratified_counts(partitions[name],relation,STRATA[name]),
-                estimate["model_origin_risk_counts"][name])
-                for name,probabilities in estimate["probability_present"].items()}})
+        relation,meta=selected[n-1+estimate["horizon"]]
+        results.append(_score_horizon(origin,partitions,estimate,cursor,relation,meta))
     result={"schema":SCORE,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "forecast_hash":forecast["forecast_hash"],"origin_wave_id":fold["origin_wave_id"],
         "horizons":results,"qualification_status":"NOT_ESTABLISHED",
         "probability_calibration_established":False,"causal_effect_identified":False}
     result["score_hash"]=_digest(result)
     return result
+
+
+def _summarize_horizon(h,origin_rows):
+    models={}
+    for name in MODELS:
+        results=[(origin,row["models"][name]) for origin,row in origin_rows]
+        planned=sum(row["n_planned"] for _,row in results)
+        scored=sum(row["n_scored"] for _,row in results)
+        complete=bool(results) and all(row["brier_complete"] is not None for _,row in results)
+        value=(fsum(row["brier_complete"]*row["n_planned"] for _,row in results)/planned
+            if complete else None)
+        models[name]={"n_planned":planned,"n_scored":scored,
+            "brier_complete":value,"unavailable_origins":[origin
+                for origin,row in results if row["brier_complete"] is None]}
+    differences={}
+    for candidate,baseline in COMPARISONS:
+        a,b=(models[name]["brier_complete"] for name in (candidate,baseline))
+        differences[candidate+"_minus_"+baseline]=None if a is None or b is None else a-b
+    return {"horizon":h,"models":models,"paired_brier_differences":differences}
 
 
 def evaluate_network_forecasts(path,plan,folds):
@@ -352,28 +379,105 @@ def evaluate_network_forecasts(path,plan,folds):
             pinned[index]=cursor
         scores.append(score_network_forecast(path,plan,forecast,target_cursors=item["target_cursors"]))
         previous=cursors
-    summary=[]
-    for i,h in enumerate(plan["horizons"]):
-        rows=[s["horizons"][i] for s in scores]
-        models={}
-        for name in MODELS:
-            results=[row["models"][name] for row in rows]
-            planned=sum(row["n_planned"] for row in results)
-            scored=sum(row["n_scored"] for row in results)
-            complete=all(row["brier_complete"] is not None for row in results)
-            value=(fsum(row["brier_complete"]*row["n_planned"] for row in results)/planned
-                if complete else None)
-            models[name]={"n_planned":planned,"n_scored":scored,
-                "brier_complete":value,"unavailable_origins":[s["origin_wave_id"]
-                    for s,row in zip(scores,results) if row["brier_complete"] is None]}
-        differences={}
-        for candidate,baseline in COMPARISONS:
-            a,b=(models[name]["brier_complete"] for name in (candidate,baseline))
-            differences[candidate+"_minus_"+baseline]=None if a is None or b is None else a-b
-        summary.append({"horizon":h,"models":models,"paired_brier_differences":differences})
+    summary=[_summarize_horizon(h,[(score["origin_wave_id"],score["horizons"][i])
+        for score in scores]) for i,h in enumerate(plan["horizons"])]
     result={"schema":EVALUATION,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "fold_count":len(scores),"scores":scores,"horizons":summary,
         "qualification_status":"NOT_ESTABLISHED","empirical_accuracy_established":False,
         "probability_calibration_established":False,"causal_effect_identified":False}
     result["result_hash"]=_digest(result)
     return result
+
+
+class NetworkForecastConsumer(_LiveObservationReader):
+    """Caller-driven online issuance and per-horizon scoring over R5 receipts.
+
+    Pin consecutive registered deadline checkpoints, even during warm-up.
+    A forecast is issued only at its actual sampled origin head. A missed
+    origin cannot be reconstructed as an online issuance. All state is local,
+    bounded by the frozen schedule; no new worker, journal or persistent model.
+    """
+    def __init__(self,path,address,plan,*,tls_config=None):
+        _verify_plan(plan)
+        super().__init__(path,address,tls_config=tls_config)
+        self._plan=deepcopy(plan)
+        self._forecasts={}
+        self._scores={}
+
+    def refresh(self,*,cursors):
+        plan=self._plan
+        protocol=plan["frozen"]["protocol"]
+        wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
+        def bind(current):
+            if current["frozen"]!=plan["frozen"]:
+                raise ValueError("store protocol differs from frozen network forecast plan")
+            return protocol
+        _,current=self._read_points(wanted,cursors,bind,_network_point)
+        if self._state["withdrawal"]:
+            self._forecasts.clear()
+            self._scores.clear()
+            raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
+        selected={i:(point[0],point[2]) for i,point in self._selected.items()}
+        forecasts=dict(self._forecasts)
+        scores=dict(self._scores)
+        for fold in plan["folds"]:
+            n=fold["history_wave_count"]
+            origin=fold["origin_wave_id"]
+            if n==len(cursors) and cursors[-1]==current and origin not in forecasts:
+                forecasts[origin]=_artifact(plan,fold,cursors,selected)
+            forecast=forecasts.get(origin)
+            if forecast is None:
+                continue
+            due=[estimate for estimate in forecast["horizon_forecasts"]
+                if n-1+estimate["horizon"]<len(cursors) and (origin,estimate["horizon"]) not in scores]
+            if due:
+                wave=selected[n-1][0]
+                partitions=_feature_partitions(wave,selected[n-2][0])
+                for estimate in due:
+                    h=estimate["horizon"]
+                    i=n-1+h
+                    relation,meta=selected[i]
+                    scores[origin,h]=_score_horizon(wave,partitions,estimate,cursors[i],relation,meta)
+        self._forecasts=forecasts
+        self._scores=scores
+        return self._report(current,len(cursors))
+
+    def _report(self,current,pin_count):
+        plan=self._plan
+        as_of=self._commits[current["sequence"]][1]
+        folds=[]
+        for fold in plan["folds"]:
+            origin=fold["origin_wave_id"]
+            forecast=self._forecasts.get(origin)
+            n=fold["history_wave_count"]
+            missed=(n<=pin_count or op._time(as_of)>op._time(fold["issue_as_of"]))
+            status="ISSUED" if forecast is not None else "MISSED_ISSUANCE" if missed else "PENDING_ORIGIN"
+            targets=[]
+            for target in fold["targets"]:
+                h=target["horizon"]
+                score=self._scores.get((origin,h))
+                mature=n-1+h<pin_count
+                target_status=("SCORED" if score is not None else "MISSED_ISSUANCE"
+                    if status=="MISSED_ISSUANCE" else "PENDING_ORIGIN"
+                    if status=="PENDING_ORIGIN" else "PENDING_TARGET")
+                targets.append({"horizon":h,"status":target_status,"target_pinned":mature,
+                    "score":score})
+            folds.append({"origin_wave_id":origin,"status":status,"forecast":forecast,"targets":targets})
+        horizons=[]
+        for i,h in enumerate(plan["horizons"]):
+            matured=[(fold["origin_wave_id"],fold["targets"][i]) for fold in folds
+                if fold["targets"][i]["target_pinned"]]
+            rows=[(origin,target["score"]) for origin,target in matured if target["score"] is not None]
+            summary=_summarize_horizon(h,rows) if rows and len(rows)==len(matured) else None
+            horizons.append({"horizon":h,"planned_origin_count":len(folds),
+                "matured_origin_count":len(matured),"scored_origin_count":len(rows),
+                "missed_issuance_count":sum(f["status"]=="MISSED_ISSUANCE" for f in folds),
+                "matured_summary":summary,
+                "complete_schedule_summary":summary if len(matured)==len(folds) else None})
+        result={"schema":LIVE_REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
+            "plan_hash":plan["plan_hash"],"sampled_head":current,"sampled_as_of":as_of,
+            "pinned_wave_count":pin_count,"folds":folds,"horizons":horizons,
+            "qualification_status":"NOT_ESTABLISHED","empirical_accuracy_established":False,
+            "probability_calibration_established":False,"causal_effect_identified":False}
+        result["result_hash"]=_digest(result)
+        return deepcopy(result)
