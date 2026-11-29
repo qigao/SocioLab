@@ -80,6 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest discover -s tests -p test_semantic_forecast_controls.py -v 2>&1 | tee validation-results/semantic-forecast-controls.log
+          python -m unittest discover -s tests -p test_network_horizon_forecast.py -v 2>&1 | tee validation-results/network-horizon-forecast.log
           python -m unittest discover -s tests -p test_adaptive_task_source.py -v 2>&1 | tee validation-results/adaptive-task-source.log
       - name: Run bounded archive inventory tests
         shell: bash
