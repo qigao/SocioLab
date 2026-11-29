@@ -48,7 +48,7 @@ class _PointFactIndex:
                         payload["layer"]!=LAYER):
                     raise RuntimeError("point index requires fixed coverage scope")
                 bucket[key]=record
-            else:
+            elif prior["operation"]=="assert":
                 del bucket[key]
             dirty.add(point)
         self.count=len(records)
