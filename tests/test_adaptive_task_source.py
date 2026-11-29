@@ -7,10 +7,33 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch, call
+from xml.etree import ElementTree as ET
 
 from sociolab import adaptive_task_source as source
+from sociolab import adaptive_task_metadata as metadata
 from sociolab.cli import main
 from sociolab.semantic_llm import _digest
+
+
+def metadata_documents(columns,observations):
+    # Fictional response in the documented native API/DDI shape. These
+    # documents are not fetched from the Harvard Dataverse.
+    unf="UNF:6:AAAAAAAAAAAAAAAAAAAAAA=="
+    version={"status":"OK","data":{"datasetPersistentId":"doi:"+source.DOI,
+        "versionNumber":7,"versionMinorNumber":1,"versionState":"RELEASED",
+        "files":[{"label":source.ROUND_FILE,"restricted":False,"dataFile":{
+            "id":12345,"filename":source.ROUND_FILE,"tabularData":True,"UNF":unf}}]}}
+    root=ET.Element("codeBook")
+    file=ET.SubElement(root,"fileDscr",ID="f12345")
+    dimensions=ET.SubElement(ET.SubElement(file,"fileTxt"),"dimensns")
+    ET.SubElement(dimensions,"caseQnty").text=str(observations)
+    ET.SubElement(dimensions,"varQnty").text=str(len(columns))
+    ET.SubElement(file,"notes",type="VDC:UNF").text=unf
+    data=ET.SubElement(root,"dataDscr")
+    for name in columns:
+        ET.SubElement(ET.SubElement(data,"var",name=name),"location",fileid="f12345")
+    return json.dumps(version).encode("utf-8"),ET.tostring(root,encoding="utf-8")
 
 
 class AdaptiveTaskSourceTests(unittest.TestCase):
@@ -34,10 +57,8 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
                 for actor in group["actors"]:
                     self.rows.append(["fictional-study-one","fictional-dynamic",
                         group["group"],actor,str(i),"0.5","0.25"])
-        for name,raw in (("metadata.json",b'{"fixture":"invented metadata, not Dataverse"}'),
-                ("codebook.xml",b'<fixture>invented scalar definitions</fixture>'),
-                ("authorization.txt",b'Fictional test only; no human participant data.')):
-            (self.root/name).write_bytes(raw)
+        (self.root/"authorization.txt").write_bytes(
+            b'Fictional test only; no human participant data.')
         self.write_package()
 
     def write_review(self):
@@ -49,6 +70,12 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
             writer=csv.writer(stream,delimiter="\t",lineterminator="\n")
             writer.writerow(self.header)
             writer.writerows(self.rows)
+        version,ddi=metadata_documents(self.header,len(self.rows))
+        (self.root/"metadata.json").write_bytes(version)
+        (self.root/"codebook.xml").write_bytes(ddi)
+        self.bind_files()
+
+    def bind_files(self):
         self.review["files"]={}
         files=source.FILES if self.review["peer_review"] is None else (*source.FILES,source.PEER_FILE)
         for name in files:
@@ -66,6 +93,9 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.assertEqual(complete["scalar_complete_groups_all_rounds"],2)
         self.assertEqual(complete["supplied_shape"],{"variables":7,"observations":80})
         self.assertFalse(complete["catalogue_shape_matches"])
+        self.assertTrue(complete["source_shape_matches_ddi"])
+        self.assertTrue(complete["metadata_correspondence"]["version_and_ddi_correspondence_checked"])
+        self.assertFalse(complete["metadata_correspondence"]["source_bytes_unf_verified"])
         self.assertFalse(complete["empirical_admitted"])
         self.assertFalse(complete["source_identity_independently_verified"])
         self.assertFalse(complete["authorization_verified"])
@@ -265,3 +295,70 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
             stream.write(b" ")
         with self.assertRaisesRegex(ValueError,"fingerprint mismatch"):
             self.audit()
+
+
+    def test_metadata_version_ddi_correspondence_and_metadata_only_acquisition(self):
+        version,ddi=metadata_documents(self.header,len(self.rows))
+        # Shape mismatch is explicit: these are invented documents and the
+        # small fixture must never be treated as the actual candidate bytes.
+        report=self.audit()
+        self.assertEqual(report["metadata_correspondence"]["file_id"],"12345")
+        self.assertFalse(report["metadata_correspondence"]["catalogue_shape_matches"])
+        self.assertFalse(report["metadata_correspondence"]["external_authenticity_attested"])
+        self.assertFalse(report["metadata_correspondence"]["version_specific_variable_labels_attested"])
+        self.assertFalse(report["empirical_admitted"])
+        self.review["file_id"]="98765"
+        self.write_review()
+        with self.assertRaisesRegex(ValueError,"review file ID"):
+            self.audit()
+        self.review["file_id"]="12345"
+        self.write_review()
+        wrong=json.loads(version)
+        wrong["data"]["versionMinorNumber"]=0
+        (self.root/"metadata.json").write_text(json.dumps(wrong),encoding="utf-8")
+        self.bind_files()
+        with self.assertRaisesRegex(ValueError,"exact released candidate"):
+            self.audit()
+        (self.root/"metadata.json").write_bytes(version)
+        (self.root/"codebook.xml").write_bytes(ddi.replace(b"AAAAAAAAAAAAAAAAAAAAAA",b"BBBBBBBBBBBBBBBBBBBBBB"))
+        self.bind_files()
+        with self.assertRaisesRegex(ValueError,"UNF does not match"):
+            self.audit()
+        (self.root/"codebook.xml").write_bytes(ddi.replace(b'submitted_final',b'wrong_variable'))
+        self.bind_files()
+        with self.assertRaisesRegex(ValueError,"header does not match DDI"):
+            self.audit()
+        (self.root/"codebook.xml").write_bytes(b'<!DOCTYPE codeBook [<!ENTITY bad "x">]>'+ddi)
+        self.bind_files()
+        with self.assertRaisesRegex(ValueError,"DTD or entity"):
+            self.audit()
+        (self.root/"codebook.xml").write_bytes(ddi.replace(b'<caseQnty>80</caseQnty>',b'<caseQnty>81</caseQnty>'))
+        self.bind_files()
+        report=self.audit()
+        self.assertFalse(report["source_shape_matches_ddi"])
+        self.assertEqual(report["status"],"NOT_ADMITTED")
+        self.assertFalse(report["forecast_run"])
+        # Exercise only two documented endpoint requests with invented
+        # response bytes. No network or human data in the native fixture.
+        full_columns=self.header+[f"fictional-unused-{i}" for i in range(34-len(self.header))]
+        version,ddi=metadata_documents(full_columns,28460)
+        destination=self.root/"public-metadata"
+        with patch.object(metadata,"_fetch",side_effect=[version,ddi]) as fetch:
+            out=io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(main(["source","adaptive-task","metadata",str(destination)]),0)
+            acquired=json.loads(out.getvalue())
+            self.assertEqual(fetch.call_args_list,[call(metadata.VERSION_URL,"application/json"),
+                call(metadata.BASE+"/api/access/datafile/12345/metadata/ddi","application/xml")])
+        self.assertEqual(set(p.name for p in destination.iterdir()),{"metadata.json","codebook.xml"})
+        self.assertEqual((destination/"metadata.json").read_bytes(),version)
+        self.assertEqual((destination/"codebook.xml").read_bytes(),ddi)
+        self.assertEqual(acquired["file_fingerprints"]["metadata.json"]["sha256"],
+            "sha256:"+sha256(version).hexdigest())
+        self.assertTrue(acquired["metadata"]["catalogue_shape_matches"])
+        self.assertFalse(acquired["raw_records_downloaded"])
+        self.assertFalse(acquired["empirical_admitted"])
+        self.assertEqual(acquired["status"],"NOT_ADMITTED")
+        with patch.object(metadata,"_fetch",side_effect=AssertionError("must not overwrite")):
+            with self.assertRaisesRegex(ValueError,"fresh directory"):
+                metadata.fetch_adaptive_task_metadata(destination)
