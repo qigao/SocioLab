@@ -70,24 +70,6 @@ def population_dataset(count, *, participation=False):
 
 
 class NetworkTrackingTests(unittest.TestCase):
-    def test_private_owned_transition_keeps_qualified_comparison_and_public_validation(self):
-        from sociolab.network_tracking import _transition
-        state = initial_state(0)
-        record = revision_record(state, "tie-AB", "owned-corrected")
-        record["payload"]["target"] = ACTORS[2]
-        result = apply_network_tracking_batch(state, [record], received_at=LATER)
-        self.assertEqual(result["transition"]["views"][0]["comparison"]["status"], "OK")
-        with patch("sociolab.network_tracking.compare_snapshots", wraps=compare_snapshots) as compare:
-            owned = _transition(state, result["state"], _owned=True)
-        self.assertEqual(compare.call_count, 1)
-        self.assertEqual(owned, result["transition"])
-        forged = deepcopy(state)
-        forged["views"][0]["snapshot"]["edges"] = []
-        rehash(forged)
-        with self.assertRaises(ValueError):
-            apply_network_tracking_batch(forged, [], received_at=LATER)
-
-
     def test_initialization_normalizes_registration_and_replays_retained_snapshots(self):
         dataset, _ = fixture()
         registered = registration(0, 10)

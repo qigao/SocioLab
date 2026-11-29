@@ -72,6 +72,15 @@ class ObservationCheckpointTests(unittest.TestCase):
         first=self.run_stream(*self.wave(0),*self.wave(1))
         self.assertEqual(first[0]["recovery"]["mode"],"FULL_REPLAY")
         self.assertEqual(self.cache.stat().st_mode&0o777,0o600)
+        envelope=json.loads(self.cache.read_text())
+        self.assertEqual(envelope["schema"],"sociolab.observation-stream-cache.v2")
+        network=envelope["payload"]["network"]
+        self.assertEqual(network["knowledge_cutoff"],len(network["dataset"]["records"]))
+        for view in network["views"]:
+            snapshot=view["snapshot"]
+            self.assertNotIn("dataset",snapshot)
+            self.assertNotIn("knowledge_cutoff",snapshot)
+            self.assertEqual(set(snapshot["provenance"]),{"selected_records"})
         before={p.name:p.read_bytes() for p in self.path.glob("[0-9]*.json")}
         with patch.object(online._IncrementalProjection,"visit",
                 side_effect=AssertionError("historical projection visit")):
@@ -141,7 +150,14 @@ class ObservationCheckpointTests(unittest.TestCase):
         wrong.chmod(0o600)
         with self.assertRaisesRegex(ValueError,"MAC mismatch"):
             self.run_stream(self.wave(1)[0],key=wrong)
-        value=json.loads(self.cache.read_text())
+        original=self.cache.read_bytes()
+        value=json.loads(original)
+        value["schema"]="sociolab.observation-stream-cache.v1"
+        self.cache.write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError,"unsupported authenticated stream checkpoint"):
+            self.run_stream(self.wave(1)[0])
+        self.cache.write_bytes(original)
+        value=json.loads(original)
         value["payload"]["rows"][-1]["network_records_appended"]=100
         self.cache.write_text(json.dumps(value))
         with self.assertRaisesRegex(ValueError,"MAC mismatch"):
@@ -203,7 +219,7 @@ class ObservationCheckpointTests(unittest.TestCase):
         self.assertEqual(rows[0]["receipt"]["status"],"DUPLICATE")
         self.assert_oracle(rows)
 
-    def test_actual_cli_and_legacy_full_replay_remain_available(self):
+    def test_actual_cli_without_recovery_cache_replays_authoritative_receipts(self):
         out=io.StringIO()
         with patch("sys.stdin",source(*self.wave(0))),redirect_stdout(out):
             self.assertEqual(main(["observation","stream",str(self.path),"--checkpoint-key",

@@ -19,19 +19,21 @@ SCHEMA="sociolab.observation-tracking-stream-receipt.v1"
 POINT_KINDS={"relation.observed","membership.observed","coverage.observed"}
 
 
-def _rebind(view,cutoff,prefix):
-    # The selected graph and evidence are unchanged at this point, but the
-    # original snapshot format binds the ENTIRE receipt prefix, not just
-    # selected records. Rebind that provenance without reconstructing edges.
-    value=deepcopy(view["snapshot"])
-    value.pop("content_hash")
+def _bind_prefix(value,cutoff,prefix):
+    """Bind one owned view to the common journal prefix; no history copy."""
     metadata,history=prefix
-    value["dataset"]=metadata
-    value["knowledge_cutoff"]=cutoff
-    value["provenance"]["record_history"]=history
-    snapshot=snapshots.NetworkSnapshot.create(value)
-    return {"view_id":view["view_id"],"snapshot":snapshot.to_dict(),
-        "fingerprints":tracking._fingerprints(snapshot)}
+    return {**value,"dataset":metadata,"knowledge_cutoff":cutoff,
+        "provenance":{**value["provenance"],"record_history":history}}
+
+
+def _rebind(view,cutoff,prefix):
+    # The exact-point index proves that no selected fact of this view was
+    # affected. Reuse its immutable payload and fingerprints, changing only
+    # the canonical provenance and hash.
+    value=_bind_prefix(view["snapshot"],cutoff,prefix)
+    value.pop("content_hash")
+    value["content_hash"]=snapshots.content_hash(value)
+    return {**view,"snapshot":value}
 
 
 class _IncrementalProjection(bridge._Projection):
@@ -51,9 +53,7 @@ class _IncrementalProjection(bridge._Projection):
     def visit(self,state):
         initial=self.network_state is None
         if initial:
-            points={_time(w["observed_at"]) for w in state["frozen"]["protocol"]["waves"]}
-            self.network_index=_PointFactIndex(points,POINT_KINDS)
-            self.behavior_index=_PointFactIndex(points,{"actor.attribute.observed"})
+            self._points={_time(w["observed_at"]) for w in state["frozen"]["protocol"]["waves"]}
         super().visit(state)
         if initial:
             self.materializations+=len(self.network_state["views"])
@@ -61,18 +61,24 @@ class _IncrementalProjection(bridge._Projection):
     def _initialize_network(self,dataset,registration):
         result=super()._initialize_network(dataset,registration)
         self._network_admission=_FixedRosterJournal(dataset,POINT_KINDS)
+        self.network_index=_PointFactIndex(self._network_admission,self._points)
+        first=result["views"][0]["snapshot"]
+        prefix=first["dataset"],first["provenance"]["record_history"]
+        for view in result["views"]:
+            view["snapshot"]=_bind_prefix(view["snapshot"],result["knowledge_cutoff"],prefix)
         return result
 
     def _load_network(self):
         # This EventDataset is immutable and was admitted by the original
         # importer; no serialized caller state is accepted on this path.
-        if self._network_admission is None:
-            raise RuntimeError("owned network journal is not initialized")
         return self._network_admission.dataset
 
     def _batches(self,n,b,network,behavior,checkpoint):
-        return (bridge._batch_from_heads(self.network_index.heads,network,checkpoint),
-            bridge._batch_from_heads(self.behavior_index.heads,behavior,checkpoint))
+        if self.network_state is None:
+            return (bridge._batch_from_heads({},network,checkpoint),
+                bridge._batch_from_heads({},behavior,checkpoint))
+        return (bridge._batch_from_heads(self._network_admission._latest,network,checkpoint),
+            bridge._batch_from_heads(self._behavior_admission._latest,behavior,checkpoint))
 
     def _ingest_behavior(self,dataset,batch,at):
         if not batch:
@@ -80,42 +86,30 @@ class _IncrementalProjection(bridge._Projection):
         if self._behavior_admission is None:
             updated=ingest_records(dataset,batch,received_at=at)
             self._behavior_admission=_FixedRosterJournal(updated,{"actor.attribute.observed"})
+            self.behavior_index=_PointFactIndex(self._behavior_admission,self._points)
         else:
             updated=self._behavior_admission.append(batch,received_at=at)
-        self.behavior_index.append(updated.records[self.behavior_index.count:])
+            self.behavior_index.advance()
         return updated
 
     def _verify(self,state):
-        if not self.network_index.sealed:
-            # First checkpoint has only the immutable entity roster.
-            self.network_index.append(self.network_state["dataset"]["records"])
-            self.network_index.seal()
-            self.behavior_index.seal()
-        if self.network_index.count!=self.network_state["knowledge_cutoff"]:
-            raise RuntimeError("point index and network receipt cutoff differ")
-        if set(self.network_index.entities)!=set(state["frozen"]["protocol"]["actors"]) or (
-                self.network_index.entities!=self.behavior_index.entities):
-            raise RuntimeError("point index and frozen roster differ")
         def lookup(kind,at):
             index=self.network_index if kind=="relation.observed" else self.behavior_index
             self.index_lookups+=1
             return index.records_at(at,kind)
-        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup,_owned=True)
+        return bridge._verify_projection(state,self.network_state,self.behavior,lookup=lookup)
 
     def _apply_network(self,dataset,batch,at):
-        # No arbitrary serialized index or state is accepted. The original
-        # importer validates each appended journal before indexing its tail.
+        # The journal owner admits the tail; the point index only selects
+        # its affected source times.
         before=self.network_state
-        if self.network_index.count!=before["knowledge_cutoff"]:
-            raise RuntimeError("point index and tracker cutoff differ")
         if not batch:
-            return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
+            return {"state":before,"transition":tracking._transition(before,before)}
         updated=self._network_admission.append(batch,received_at=at)
+        if updated is dataset:
+            return {"state":before,"transition":tracking._transition(before,before)}
+        dirty=self.network_index.advance()
         records=updated.records
-        tail=records[self.network_index.count:]
-        dirty=self.network_index.append(tail)
-        if not tail:
-            return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
         registered=before["registration"]
         # Bind the original full-prefix hashes/history once for all views.
         prefix=snapshots._snapshot_prefix(updated,records,len(records))
@@ -126,15 +120,26 @@ class _IncrementalProjection(bridge._Projection):
                 selected=self.network_index.records_at(point)
                 self.point_records_selected+=len(selected)
                 snap=snapshots._materialize_indexed_point(updated,declared["view"],len(records),
-                    selected,self.network_index.entities,prefix)
-                views.append({"view_id":declared["view_id"],"snapshot":snap.to_dict(),
+                    selected,self._network_admission._entities,prefix)
+                value=_bind_prefix(snap.to_dict(),len(records),prefix)
+                views.append({"view_id":declared["view_id"],"snapshot":value,
                     "fingerprints":tracking._fingerprints(snap)})
                 self.materializations+=1
             else:
                 views.append(_rebind(old,len(records),prefix))
                 self.rebindings+=1
         after=tracking._state(updated,deepcopy(registered),views,before["sequence"]+1,before["content_hash"])
-        return {"state":after,"transition":tracking._transition(before,after,_owned=True)}
+        return {"state":after,"transition":tracking._transition(before,after)}
+
+    def checkpoint_state(self):
+        """Persist the journal once, without repeated per-view prefix fields."""
+        views=[]
+        for view in self.network_state["views"]:
+            snapshot={key:value for key,value in view["snapshot"].items()
+                if key not in {"dataset","knowledge_cutoff"}}
+            snapshot["provenance"]={"selected_records":snapshot["provenance"]["selected_records"]}
+            views.append({**view,"snapshot":snapshot})
+        return {**self.network_state,"views":views}
 
     def restore(self,state,network_state,behavior,rows):
         """Restore only a checkpoint authenticated by the private recovery owner."""
@@ -144,9 +149,19 @@ class _IncrementalProjection(bridge._Projection):
         if (not 0<=sequence<bridge.MAX_CHECKPOINTS or len(rows)!=sequence+1 or
                 any(row["receipt_sequence"]!=i for i,row in enumerate(rows))):
             raise ValueError("invalid cached projection sequence")
-        points={_time(w["observed_at"]) for w in protocol["waves"]}
+        self._points={_time(w["observed_at"]) for w in protocol["waves"]}
         network=EventDataset.from_mapping(network_state["dataset"])
         behavior=EventDataset.from_mapping(behavior)
+        records=network.records
+        prefix=snapshots._snapshot_prefix(network,records,len(records))
+        views=[]
+        for view in network_state["views"]:
+            value=view["snapshot"]
+            if (set(value["provenance"])!={"selected_records"} or
+                    "dataset" in value or "knowledge_cutoff" in value):
+                raise ValueError("checkpoint must use compact snapshot provenance")
+            views.append({**view,"snapshot":_bind_prefix(value,len(records),prefix)})
+        network_state={**network_state,"views":views}
         if network_state["content_hash"]!=snapshots.content_hash(
                 {k:v for k,v in network_state.items() if k!="content_hash"}):
             raise ValueError("cached network state digest mismatch")
@@ -171,15 +186,11 @@ class _IncrementalProjection(bridge._Projection):
         self.behavior=behavior
         self.rows=rows
         self.last=state
-        self.network_index=_PointFactIndex(points,POINT_KINDS)
-        self.behavior_index=_PointFactIndex(points,{"actor.attribute.observed"})
-        for dataset,index in ((network,self.network_index),(behavior,self.behavior_index)):
-            # The canonical initial roster precedes all point facts.
-            records=dataset.records
-            n=len(protocol["actors"])
-            index.append(records[:n])
-            index.seal()
-            index.append(records[n:])
+        self.network_index=_PointFactIndex(self._network_admission,self._points)
+        self.behavior_index=_PointFactIndex(self._behavior_admission,self._points)
+        if (set(self._network_admission._entities)!=set(protocol["actors"]) or
+                self._network_admission._entities!=self._behavior_admission._entities):
+            raise ValueError("checkpoint roster differs from frozen protocol")
         if self._verify(state)!=tail["waves"]:
             raise ValueError("cached projection differs from current source packet verification")
 
