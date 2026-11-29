@@ -255,7 +255,7 @@ def _point_series(selected,positions,saved,binding,cursors,measure,withdrawn,iss
         series.append(compute() if cache is None else cache.remember(
             ("forecast_point_wave",wave["wave_id"]),signature,compute))
     evidence={"binding_hash":_digest(binding),"measure":measure,
-        "cursors":deepcopy(cursors),"issuance_head":issuance[0],
+        "cursors":deepcopy(cursors),"issuance_head":deepcopy(issuance[0]),
         "issuance_as_of":issuance[1],"selected_point_metadata_hash":_digest(
             [selected[i][2] for i in range(len(saved["waves"]))]),
         "feature_series_hash":_digest(series)}
