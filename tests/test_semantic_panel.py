@@ -1,8 +1,14 @@
 """Longitudinal panel tests: explicit schedule, immutable issued prefixes."""
 from copy import deepcopy
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from sociolab.events import ingest_records
+from sociolab import observation_protocol as op, observation_store as receipts
+from sociolab.observation_alignment import BINDING, analyze_cross_store_alignment
+from sociolab.observation_changes import CURSOR
 from sociolab.semantic_llm import _digest
 from sociolab.semantic_panel import (freeze_semantic_panel, start_semantic_panel,
     append_semantic_wave, verify_semantic_panel, analyze_aligned_source_layers)
@@ -13,6 +19,8 @@ from test_semantic_admission import decision
 from test_semantic_observations import (bind_args, create_model, snapshot, content_payload,
     T1, T2, T3, AUTHORITY)
 from test_semantic_multilayer import setup, interval
+from test_observation_protocol import protocol as observation_protocol, ACTORS, relation_rows
+from test_observation_store import request, stream
 
 
 def rehash(value, field):
@@ -271,3 +279,113 @@ class SemanticPanelTests(unittest.TestCase):
         self.assertTrue(all(v["known_actors"]==0 and v["selected_total"] is None
             for v in withheld.values()))
 
+
+
+    def test_cross_store_exact_identity_clock_cursor_and_withdrawal(self):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"observation"
+        actors=["A","B","C"]
+        dataset=ingest_records(self.dataset,[
+            *[interval(raw("aligned-coverage-"+layer,"coverage.observed",
+                {"population":"team","layer":layer,"actors":actors,"status":"complete"},0),0,10)
+                for layer in ("cooperation","trust","communication","conflict")],
+            interval(raw("aligned-cooperation","relation.observed",{"layer":"cooperation",
+                "source":"A","target":"B","directed":True,"strength":1},0),0,3)
+        ],received_at=T1)
+        first=self.append(dataset=dataset)
+        second=self.append(first,dataset,wave_id="w2")
+        third=self.append(second,dataset,wave_id="w3")
+        epoch=datetime.fromisoformat("2026-11-28T08:02:00+00:00")
+        def instant(minutes=0,seconds=0):
+            return (epoch+timedelta(minutes=minutes,seconds=seconds)).isoformat().replace("+00:00","Z")
+        spec=observation_protocol()
+        spec["actors"]=ACTORS[:3]
+        spec["registered_at"]=instant(-2)
+        spec["authorization"]["decision_at"]=instant(-2)
+        spec["retention_until"]=instant(60)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":instant(i*6),
+            "receipt_deadline":instant(i*6+1)} for i in range(4)]
+        frozen=op.freeze_observation_protocol(spec)
+        receipts.initialize_observation_store(path,frozen)
+        binding={"schema":BINDING,"protocol_hash":frozen["protocol_hash"],
+            "plan_hash":self.plan["plan_hash"],
+            "actor_map":dict(zip(spec["actors"],["B","A","C"])),
+            "clock":{"kind":"ticks","run_id":dataset.clock["run_id"],
+                "epoch_utc":instant(),"tick_seconds":120},
+            "wave_map":{"w1":"w0","w2":"w1","w3":"w2"},
+            "state_directions":{"cooperation":True,"trust":False}}
+        def packet(i,kind,measurements,states=None):
+            value=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+            value.update(source_revision=f"source-{kind}-{i}",measurements=measurements,
+                actor_status=["PRESENT"]*3 if states is None else states)
+            return value
+        def cursor(row):
+            return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
+        def commit(i,edges,behavior,unknown=()):
+            _,rows=stream(path,
+                request(f"rel-{i}","submit",instant(i*6,10),
+                    packet(i,"relation",relation_rows(edges,n=3,unknown=unknown))),
+                request(f"beh-{i}","submit",instant(i*6,20),packet(i,"behavior",behavior)),
+                request(f"close-{i}","advance",instant(i*6+1)))
+            return rows
+        def analyze(panel,cursors,**overrides):
+            return analyze_cross_store_alignment(path,dataset,self.store,self.plan,panel,
+                **{**{"binding":binding,"cursors":cursors},**overrides})
+        rows0=commit(0,{(0,1),(1,2)},[1,3,2])
+        c0=cursor(rows0[-1])
+        report0=analyze(first,[c0])
+        self.assertEqual(report0["pending_wave_ids"],["w2","w3"])
+        self.assertEqual(report0["adjacent_changes"],[])
+        rows1=commit(1,{(0,1),(2,0)},[2,2,2])
+        c1=cursor(rows1[-1])
+        report=analyze(second,[c0,c1])
+        self.assertEqual(report["waves"][0],report0["waves"][0])
+        self.assertEqual(report["checked_observation_head"],c1)
+        self.assertEqual(report["waves"][1]["cursor"],c1)
+        self.assertEqual(report["source_layer_result_hash"],analyze_aligned_source_layers(
+            dataset,self.store,self.plan,second,state_directions=binding["state_directions"])["result_hash"])
+        tables={(x["left"],x["right"]):x for x in report["adjacent_changes"][0]["tables"]}
+        expected=tables["r5_outgoing_degree","cooperation"]["direction_counts"]
+        self.assertEqual(expected["decreased"]["decreased"],1)
+        self.assertEqual(expected["same"]["same"],1)
+        self.assertEqual(expected["increased"]["same"],1)
+        self.assertEqual(tables["r5_incoming_degree","communication"]["direction_counts"]["increased"]["decreased"],1)
+        self.assertEqual(tables["r5_ordinal_behavior","expression_topic:support"]["direction_counts"]["increased"]["decreased"],1)
+        self.assertEqual(tables["r5_ordinal_behavior","attendance"]["comparable_actors"],3)
+        self.assertEqual(report,analyze(second,[c0,c1]))
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        for actor in spec["actors"]:
+            self.assertNotIn(actor,str(report))
+        for name,change in (
+                ("bijection",{"actor_map":dict(zip(spec["actors"],["A","A","C"]))}),
+                ("window start",{"clock":{**binding["clock"],"tick_seconds":121}}),
+                ("consecutive",{"wave_map":{"w1":"w0","w2":"w2","w3":"w3"}}),
+                ("exact frozen",{"protocol_hash":"sha256:"+"0"*64})):
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,name):
+                analyze(second,[c0,c1],binding={**binding,**change})
+        with self.assertRaisesRegex(ValueError,"exact replayed"):
+            analyze(second,[{**c0,"checkpoint_hash":"sha256:"+"0"*64},c1])
+        with self.assertRaisesRegex(ValueError,"precedes mapped wave closure"):
+            analyze(first,[cursor(rows0[1])])
+        with self.assertRaisesRegex(ValueError,"strictly increase"):
+            analyze(second,[c1,c0])
+        rows2=commit(2,{(0,1),(2,0)},[3,2,None],unknown=[(2,0)])
+        c2=cursor(rows2[-1])
+        with self.assertRaisesRegex(ValueError,"common availability"):
+            analyze(first,[c2])
+        partial=analyze(third,[c0,c1,c2])
+        self.assertEqual(partial["waves"][:2],report["waves"])
+        self.assertEqual(partial["adjacent_changes"][0],report["adjacent_changes"][0])
+        tables={(x["left"],x["right"]):x for x in partial["adjacent_changes"][1]["tables"]}
+        self.assertEqual(tables["r5_outgoing_degree","cooperation"]["left_missing_only"],1)
+        self.assertEqual(tables["r5_incoming_degree","cooperation"]["left_missing_only"],1)
+        self.assertEqual(tables["r5_ordinal_behavior","cooperation"]["left_missing_only"],1)
+        _,[withdrawn]=stream(path,request("withdraw","submit",instant(18,10),
+            packet(3,"behavior",[None,2,2],["WITHDRAWN","PRESENT","PRESENT"])))
+        withheld=analyze(second,[c0,c1])
+        self.assertEqual(withheld["status"],"WITHHELD")
+        self.assertEqual(withheld["checked_observation_head"],cursor(withdrawn))
+        self.assertEqual(withheld["waves"],[])
+        self.assertEqual(withheld["adjacent_changes"],[])
+        self.assertIsNone(withheld["source_layer_result_hash"])
