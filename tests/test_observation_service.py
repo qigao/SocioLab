@@ -143,6 +143,8 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(joint["status"],"COMPARABLE")
         self.assertEqual(joint["incoming"]["counts"]["increased"]["same"],3)
         self.assertEqual(joint["outgoing"]["counts"]["decreased"]["same"],1)
+        self.assertEqual(joint["incoming"]["turnover_counts"]["increased"]["mixed_balanced"],3)
+        self.assertEqual(joint["outgoing"]["partner_change_counts"]["decreased"],{"additions":1,"removals":1})
         health=self.call("health",{})
         self.assertEqual(health["schema"],service.HEALTH)
         self.assertEqual(health["status"],"RUNNING")
