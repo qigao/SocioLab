@@ -10,6 +10,7 @@ on:
       - feat/observation-persistent-checkpoint
       - feat/observation-change-subscription
       - feat/observation-scaling-benchmark
+      - feat/observation-owned-state-reuse
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
