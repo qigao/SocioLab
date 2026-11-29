@@ -29,6 +29,7 @@ from . import observation_checkpoint as checkpoint
 from . import observation_changes as changes
 from . import observation_timeline as timeline
 from . import snapshots, network_tracking, events
+from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 SCHEMA="sociolab.observation-scaling-benchmark.v1"
@@ -40,6 +41,8 @@ CASES={
     "dense-12":(12,4,"dense",0,0),
     "wave-8":(8,8,"sparse",0,0),
     "receipt-history":(4,4,"sparse",32,16),
+    "actor-50":(50,4,"sparse",0,0),
+    "actor-100":(100,4,"sparse",0,0),
 }
 BASE=datetime(2027,1,1,tzinfo=timezone.utc)
 TAIL=3
@@ -87,8 +90,9 @@ def _workload(case):
         # Ensure every row has exactly the declared number of off-diagonal
         # edges even when the rotating offset wraps across the diagonal.
         offsets=[x for x in ((i+j)%n for j in range(1,n+1)) if x][:degree]
-        relation["measurements"]=[[None if a==b else int((b-a)%n in offsets)
-            for b in range(n)] for a in range(n)]
+        universe=(1<<n)-1
+        relation["measurements"]=[{"known":blocks.known_runs(universe ^ (1<<a)),
+            "positive":sorted((a+offset)%n for offset in offsets)} for a in range(n)]
         received=_at(day,3600)
         requests.append(_request(f"relation-{i}","submit",received,relation))
         if i==0:
@@ -96,7 +100,9 @@ def _workload(case):
                 predecessor=_digest({**relation,"received_at":received})
                 relation=deepcopy(relation)
                 relation["source_revision"]=f"relation-0-revision-{j}"
-                relation["measurements"][0][1]^=1
+                positives=set(relation["measurements"][0]["positive"])
+                positives.symmetric_difference_update({1})
+                relation["measurements"][0]["positive"]=sorted(positives)
                 received=_at(day,3601+j)
                 requests.append(_request(f"revision-{j}","revise",received,relation,predecessor))
         behavior=op.observation_packet_template(frozen,stream="behavior",wave_id=wave["wave_id"])
@@ -311,7 +317,7 @@ def benchmark_case(case):
                 "receipt_bytes":sum(p.stat().st_size for p in path.glob("[0-9]*.json")),
                 "checkpoint_bytes":(path/store.STREAM_CACHE).stat().st_size},
             "timing":{"initialize":init,"live":live_stats,"clean_restart":clean_stats,
-                "legacy_tail_append":tail_stats,"authenticated_tail_restart":recovery_stats,
+                "authoritative_tail_append":tail_stats,"authenticated_tail_restart":recovery_stats,
                 "full_bridge_replay":oracle_stats,"offline_change_page":page_stats}}
 
 
