@@ -18,7 +18,6 @@ jobs:
     env:
       PYTHONPATH: src:tests
       PYTHONUNBUFFERED: "1"
-      SOCIOLAB_LLM_PORT: "18081"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,20 +90,11 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest discover -s tests -p test_cedar_schema.py -v 2>&1 | tee validation-results/cedar-schema-tests.log
-      - name: Inventory original CEDAR release at pinned commit
+      - name: Replay retained real CEDAR audit evidence
         shell: bash
         run: |
           set -euo pipefail
-          private="$RUNNER_TEMP/cedar-source"
-          mkdir -p "$private"
-          revision=cb46d01672c9f1fd203eca6ee57bca4f4bc9fbb7
-          curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 120 --max-filesize 2097152 \
-            "https://api.github.com/repos/VelikayaScarlet/CEDAR/contents/CEDAR.zip?ref=$revision" -o "$private/metadata.json"
-          curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 180 --max-filesize 104857600 \
-            "https://raw.githubusercontent.com/VelikayaScarlet/CEDAR/$revision/CEDAR.zip" -o "$private/CEDAR.zip"
-          python -m sociolab.cedar_inventory "$private/CEDAR.zip" "$private/metadata.json" | tee validation-results/cedar-inventory.log
-          python -m sociolab.cedar_schema "$private/CEDAR.zip" "$private/metadata.json" | tee validation-results/cedar-nested-schema.log
-          rm -rf "$private"
+          python -m unittest discover -s tests -p test_cedar_archived_evidence.py -v 2>&1 | tee validation-results/cedar-archived-evidence.log
       - name: Run labeled stance contracts
         shell: bash
         run: |
