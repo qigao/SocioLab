@@ -29,6 +29,8 @@ from sociolab.forecast_replication import freeze_forecast_replication, evaluate_
 from sociolab.observation_alignment import BINDING, CrossStoreAlignmentConsumer
 from sociolab.observation_service import call_observation_service
 from sociolab import semantic_panel as semantic
+from sociolab import semantic_forecast as forecast_core
+from sociolab import observation_alignment as alignment
 from sociolab.observation_changes import CURSOR
 from test_observation_protocol import protocol as observation_protocol, ACTORS as OBS_ACTORS, relation_rows
 from test_observation_store import request, stream
@@ -401,7 +403,9 @@ class ForecastControlTests(unittest.TestCase):
                         fold_id="w5",r5_consumer=wrong_consumer,r5_cursors=pins)
             with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
                     patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames,
-                    patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers):
+                    patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers,
+                    patch.object(alignment,"_point_values",wraps=alignment._point_values) as points,
+                    patch.object(forecast_core,"_wave_matrices",wraps=forecast_core._wave_matrices) as matrices):
                 live=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
                     fold_id=SCHEDULE[i+1]["wave_id"],r5_consumer=consumer,r5_cursors=pins)
                 self.assertEqual(live,manifests[2][-1]["forecast"])
@@ -409,16 +413,51 @@ class ForecastControlTests(unittest.TestCase):
                 # a normal later issuance reads only the three new receipts.
                 expected_reads=pins[-1]["sequence"]+1 if i==3 else 4 if i==4 else 3
                 expected_frames=i+1 if i==3 else 1
-                self.assertEqual((reads.call_count,frames.call_count,layers.call_count),
-                    (expected_reads,expected_frames,4*expected_frames))
+                expected_work=(expected_reads,expected_frames,4*expected_frames,
+                    expected_frames,expected_frames)
+                self.assertEqual((reads.call_count,frames.call_count,layers.call_count,
+                    points.call_count,matrices.call_count),expected_work)
+                # Returned artifacts must not alias the verified commit cache.
+                mutated=deepcopy(live)
+                live["input"]["r5_evidence"]["issuance_head"]["checkpoint_hash"]="invalid"
                 again=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
                     fold_id=SCHEDULE[i+1]["wave_id"],r5_consumer=consumer,r5_cursors=pins)
-                self.assertEqual(again,live)
-                self.assertEqual((reads.call_count,frames.call_count,layers.call_count),
-                    (expected_reads,expected_frames,4*expected_frames))
+                self.assertEqual(again,mutated)
+                live=again
+                self.assertEqual((reads.call_count,frames.call_count,layers.call_count,
+                    points.call_count,matrices.call_count),expected_work)
+                print("LIVE_FORECAST_INCREMENTAL_JSON="+json.dumps({
+                    "origin":SCHEDULE[i]["wave_id"],"receipt_reads":reads.call_count,
+                    "semantic_frames":frames.call_count,"source_snapshots":layers.call_count,
+                    "r5_point_computations":points.call_count,"wave_matrix_computations":matrices.call_count,
+                    "unchanged_repeat_added_work":0},sort_keys=True),flush=True)
             live_manifests.append({"panel":panel,"forecast":live,"target_cutoff":None})
             if i==5:
                 history_outcomes_at_last_origin=journals[2]
+                # A real correction to a historical independent outcome
+                # changes that wave's own-lag features and training labels,
+                # not the pinned graph/semantic inputs. Keep the original
+                # issued artifacts and original outcome path intact.
+                old=next(row for row in journals[2].records if row["record_id"]=="out-1-A")
+                correction=raw("corrected-out-1-A","actor.attribute.observed",
+                    {**old["payload"],"value":old["payload"]["value"]+1},old["occurred_at"])
+                correction.update(fact_id=old["fact_id"],supersedes=old["record_id"])
+                correction["source"].update(system=SOURCE["system"],revision="2")
+                revised_outcomes=ingest_records(journals[2],[correction],received_at=SCHEDULE[i]["as_of"])
+                reference=issue_semantic_forecast(dataset,store,self.panel_plan,panel,revised_outcomes,
+                    plans[2],fold_id="w7",r5_path=path,r5_cursors=pins)
+                with (patch.object(alignment,"_point_values",wraps=alignment._point_values) as points,
+                        patch.object(forecast_core,"_wave_matrices",wraps=forecast_core._wave_matrices) as matrices):
+                    updated=issue_semantic_forecast(dataset,store,self.panel_plan,panel,revised_outcomes,
+                        plans[2],fold_id="w7",r5_consumer=consumer,r5_cursors=pins)
+                    self.assertEqual(updated,reference)
+                    self.assertNotEqual(updated["input"]["label_hash"],live["input"]["label_hash"])
+                    self.assertEqual(updated["input"]["r5_evidence"],live["input"]["r5_evidence"])
+                    self.assertEqual((points.call_count,matrices.call_count),(0,1))
+                    restored=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],
+                        plans[2],fold_id="w7",r5_consumer=consumer,r5_cursors=pins)
+                    self.assertEqual(restored,live)
+                    self.assertEqual((points.call_count,matrices.call_count),(0,2))
             if i==3:
                 history_outcomes=deepcopy(journals)
                 # Qualify the other two allowed point measures on the same
@@ -463,6 +502,43 @@ class ForecastControlTests(unittest.TestCase):
         for live,offline in zip(live_manifests,manifests[2]):
             live["target_cutoff"]=offline["target_cutoff"]
         self.assertEqual(live_manifests,manifests[2])
+        # Move the live governance head beyond the saved origin deadline,
+        # without changing any historical predictor. Historical scoring
+        # uses the actual old issuance head, not this newly sampled head.
+        commit_both(request("score-head","advance",utc(65)))
+        reference=evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+            plans[2],manifests[2],r5_path=path)
+        with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
+                patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames,
+                patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers,
+                patch.object(alignment,"_point_values",wraps=alignment._point_values) as points,
+                patch.object(forecast_core,"_wave_matrices",wraps=forecast_core._wave_matrices) as matrices,
+                patch.object(forecast_core,"_fit",side_effect=AssertionError("scoring must not fit")),
+                patch.object(forecast_core,"_fit_candidate",side_effect=AssertionError("scoring must not fit"))):
+            online=evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                plans[2],live_manifests,r5_consumer=consumer)
+            self.assertEqual(online,reference)
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,
+                points.call_count,matrices.call_count),(1,0,0,0,0))
+            self.assertEqual(consumer._cursors,pins)
+            self.assertEqual(consumer._panel["waves"],self.history[-1][2]["waves"])
+            first=live_manifests[0]
+            forged=deepcopy(first["forecast"])
+            forged["input"]["r5_evidence"]["issuance_head"]["checkpoint_hash"]="sha256:"+"0"*64
+            forged["forecast_hash"]=_digest({k:v for k,v in forged.items() if k!="forecast_hash"})
+            with self.assertRaisesRegex(ValueError,"issuance head does not identify"):
+                score_semantic_forecast(dataset,store,self.panel_plan,first["panel"],
+                    journals[2],plans[2],forged,target_cutoff=first["target_cutoff"],r5_consumer=consumer)
+            # A fresh consumer can independently verify one historical
+            # issuance from the complete currently sampled prefix.
+            cold=CrossStoreAlignmentConsumer(live_path,address,self.panel_plan,binding)
+            self.assertEqual(score_semantic_forecast(dataset,store,self.panel_plan,first["panel"],
+                journals[2],plans[2],first["forecast"],target_cutoff=first["target_cutoff"],
+                r5_consumer=cold),reference["scores"][0])
+            print("LIVE_FORECAST_SCORE_JSON="+json.dumps({
+                "scored_folds":online["fold_count"],"actor_forecast_count":online["actor_forecast_count"],
+                "evaluation_hash":online["result_hash"],"warm_receipt_reads":1,
+                "warm_feature_recomputations":0,"offline_equal":True},sort_keys=True),flush=True)
         with patch("numpy.linalg.lstsq",side_effect=AssertionError("scoring must not fit")):
             for effect in values:
                 report=evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[effect],
@@ -519,7 +595,7 @@ class ForecastControlTests(unittest.TestCase):
                 sleep(.01)
         else:
             self.fail("live forecast service did not restart")
-        commit_both(request("withdraw","submit",utc(60.1),withdrawn))
+        commit_both(request("withdraw","submit",utc(66),withdrawn))
         # Reuse the last valid origin's outcome prefix rather than accidentally
         # asking the issue API to consume its already revealed target.
         last_dataset,last_store,last_panel=self.history[5]
@@ -528,6 +604,9 @@ class ForecastControlTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
                 issue_semantic_forecast(last_dataset,last_store,self.panel_plan,last_panel,last_history,plans[2],
                     fold_id="w7",r5_consumer=consumer,r5_cursors=pins)
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                plans[2],live_manifests,r5_consumer=consumer)
         self.assertFalse(consumer._analysis_cache.entries)
         self.assertTrue(all(point[:2]==(None,None) for point in consumer._selected.values()))
         call("shutdown",{})
