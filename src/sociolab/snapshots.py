@@ -14,7 +14,7 @@ import networkx as nx
 
 from ._json import unique_object
 from .dataset import ORIGINS
-from .events import EventDataset, parse_time
+from .events import EventDataset, parse_time, _entity_state
 from . import relation_blocks as blocks
 from .annotation_schema import LABELS, validate_method, validate_taxonomy
 
@@ -352,6 +352,7 @@ class NetworkSnapshot:
         prov = data["provenance"]
         _fields(prov, {"selected_records", "record_history"}, "provenance")
         prov["selected_records"] = _ids(prov["selected_records"], "selected records")
+        selected_ids = set(prov["selected_records"])
         if type(prov["record_history"]) is not list:
             raise ValueError("record history must be an array")
         history_ids, active, facts = set(), set(), {}
@@ -374,10 +375,10 @@ class NetworkSnapshot:
             facts[fact] = record["record_id"]
         if len(prov["record_history"]) != data["knowledge_cutoff"]:
             raise ValueError("history must end exactly at knowledge cutoff")
-        if not set(prov["selected_records"]) <= active or not set(coverage["evidence"]) <= active:
+        if not selected_ids <= active or not set(coverage["evidence"]) <= active:
             raise ValueError("snapshot evidence must reference effective assertions")
         coverage_ids = {r["record_id"] for r in prov["record_history"] if r["kind"] == "coverage.observed"}
-        if not set(coverage["evidence"]) <= coverage_ids.intersection(prov["selected_records"]):
+        if not set(coverage["evidence"]) <= coverage_ids.intersection(selected_ids):
             raise ValueError("coverage evidence must reference selected coverage.observed assertions")
         if type(data["edges"]) is not list:
             raise ValueError("edges must be an array")
@@ -400,7 +401,7 @@ class NetworkSnapshot:
             if mode in {"events", "annotations"} and type(edge["strength"]) is not int:
                 raise ValueError("event and annotation counts must be integers")
             edge["evidence"] = _ids(edge["evidence"], "edge evidence")
-            if not edge["evidence"] or not set(edge["evidence"]) <= set(prov["selected_records"]):
+            if not edge["evidence"] or not set(edge["evidence"]) <= selected_ids:
                 raise ValueError("edge evidence must be selected effective assertions")
         data["edges"].sort(key=lambda e: (e["source"], e["target"]))
         if mode == "annotations":
@@ -481,8 +482,7 @@ class _TemporalView:
         self.dataset, self.view, self.clock = dataset, view, dataset.clock
         if _point is None:
             self.records = dataset.as_known(cutoff)
-            self.identities = dataset.identity_map_at(cutoff)
-            self.entities = dataset.entities_at(cutoff)
+            self.entities, self.identities = _entity_state(self.records)
         else:
             # Private bridge-only input: fixed roster, no identity mappings,
             # all relevant effective observations confined to this point.
@@ -497,6 +497,8 @@ class _TemporalView:
         self.coverage = [r for r in self.records if r["kind"] == "coverage.observed"
                          and r["payload"]["population"] == view["population"]
                          and r["payload"]["layer"] == coverage_layer]
+        self.coverage_actors = {r["record_id"]: {self.identity(a) for a in r["payload"]["actors"]}
+                                for r in self.coverage}
 
     def identity(self, actor: str) -> str:
         return self.identities.get(actor, actor)
@@ -544,7 +546,7 @@ class _TemporalView:
 
     def coverage_at(self, actor: str, at: int) -> tuple[str, list[str]]:
         records = [r for r in self.coverage if self.contains(r, at) and
-                   actor in {self.identity(x) for x in r["payload"]["actors"]}]
+                   actor in self.coverage_actors[r["record_id"]]]
         states = {r["payload"]["status"] for r in records}
         if len(states) > 1:
             raise ValueError(f"conflicting coverage evidence for {actor}")
@@ -572,7 +574,7 @@ class _TemporalView:
         for record in self.coverage:
             if record["payload"]["status"] != "unobserved":
                 continue
-            covered = {self.identity(a) for a in record["payload"]["actors"]}
+            covered = self.coverage_actors[record["record_id"]]
             if not covered.intersection(actors):
                 continue
             lo, hi = self.interval(record)
