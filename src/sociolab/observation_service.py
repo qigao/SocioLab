@@ -338,21 +338,21 @@ def _listener(path,address,writer,feed,worker,tls_config):
         raise ValueError("socket directory must be private, owned and nonsymlink")
     if address.resolve().is_relative_to(Path(path).resolve()):
         raise ValueError("service socket must be outside the observation store")
-    with _UnixServer(str(address),writer,feed,worker) as server:
-        identity=address.lstat()
+    server=_UnixServer(str(address),writer,feed,worker)
+    identity=address.lstat()
+    try:
+        address.chmod(0o600)
+        yield server
+    finally:
+        # Close admitted handlers before removing the socket pathname.
+        server.stop.set()
+        server.server_close()
         try:
-            address.chmod(0o600)
-            yield server
-        finally:
-            # Close admitted handlers before removing the socket pathname.
-            server.stop.set()
-            server.server_close()
-            try:
-                current=address.lstat()
-            except FileNotFoundError:
-                current=None
-            if current is not None and (current.st_dev,current.st_ino)==(identity.st_dev,identity.st_ino):
-                address.unlink()
+            current=address.lstat()
+        except FileNotFoundError:
+            current=None
+        if current is not None and (current.st_dev,current.st_ino)==(identity.st_dev,identity.st_ino):
+            address.unlink()
 
 
 def serve_observation_store(path,address,*,checkpoint_key=None,checkpoint_every=8,tls_config=None):
