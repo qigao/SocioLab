@@ -53,6 +53,11 @@ class ObservationTimelineTests(unittest.TestCase):
             self.assertEqual(joint[direction]["comparable_actors"],4)
             self.assertEqual(joint[direction]["counts"]["increased"]["same"],3)
             self.assertEqual(joint[direction]["counts"]["decreased"]["same"],1)
+            self.assertEqual(joint[direction]["turnover_counts"]["increased"]["mixed_balanced"],3)
+            self.assertEqual(joint[direction]["turnover_counts"]["decreased"]["mixed_balanced"],1)
+            self.assertEqual(joint[direction]["turnover_counts"]["increased"]["unchanged"],0)
+            self.assertEqual(joint[direction]["partner_change_counts"]["increased"],
+                {"additions":3,"removals":3})
         self.assertEqual(result,ot.observation_timeline(f,list(reversed(packets)),as_of=at(29)))
         for actor in ACTORS:
             self.assertNotIn(actor,json.dumps(result))
@@ -107,6 +112,35 @@ class ObservationTimelineTests(unittest.TestCase):
             "decreased":{"decreased":0,"same":2,"increased":0},
             "same":{"decreased":0,"same":1,"increased":0},
             "increased":{"decreased":0,"same":0,"increased":1}})
+        # The same joint denominator distinguishes equal degree with changed
+        # partners (actor 1 outgoing / actor 2 incoming) from unchanged sets.
+        states=("unchanged","additions_only","removals_only","mixed_balanced",
+            "mixed_net_increase","mixed_net_decrease")
+        def expected(**cells):
+            return {state:cells.get(state,0) for state in states}
+        self.assertEqual(joint["outgoing"]["turnover_counts"],{
+            "decreased":expected(additions_only=2),
+            "same":expected(mixed_balanced=1),
+            "increased":expected(removals_only=1)})
+        self.assertEqual(joint["incoming"]["turnover_counts"],{
+            "decreased":expected(unchanged=1,mixed_balanced=1),
+            "same":expected(unchanged=1),
+            "increased":expected(mixed_net_increase=1)})
+        self.assertEqual(joint["outgoing"]["partner_change_counts"],{
+            "decreased":{"additions":2,"removals":0},
+            "same":{"additions":1,"removals":1},
+            "increased":{"additions":0,"removals":1}})
+        self.assertEqual(joint["incoming"]["partner_change_counts"],{
+            "decreased":{"additions":1,"removals":1},
+            "same":{"additions":0,"removals":0},
+            "increased":{"additions":2,"removals":1}})
+        reversed_packets=deepcopy(p)
+        for i,j in ((0,2),(1,3)):
+            reversed_packets[i]["measurements"],reversed_packets[j]["measurements"]=(
+                reversed_packets[j]["measurements"],reversed_packets[i]["measurements"])
+        reverse=ot.observation_timeline(f,reversed_packets,as_of=at(29))["adjacent_changes"][0]["joint_degree_behavior"]
+        self.assertEqual(reverse["incoming"]["turnover_counts"]["decreased"],expected(mixed_net_decrease=1))
+        self.assertEqual(reverse["incoming"]["partner_change_counts"]["decreased"],{"additions":1,"removals":2})
         # Lose one incident dyad and an independent behavior measurement.
         # Source 0 and target 1 affect distinct directional denominators.
         set_relation(p[2],0,1,None)
@@ -120,6 +154,12 @@ class ObservationTimelineTests(unittest.TestCase):
         self.assertEqual(joint["outgoing"]["counts"]["decreased"]["increased"],2)
         self.assertEqual(joint["incoming"]["counts"]["increased"]["increased"],1)
         self.assertEqual(joint["incoming"]["counts"]["decreased"]["same"],2)
+        self.assertEqual(joint["outgoing"]["turnover_counts"]["decreased"],expected(additions_only=2))
+        self.assertEqual(joint["outgoing"]["partner_change_counts"]["decreased"],{"additions":2,"removals":0})
+        self.assertEqual(joint["outgoing"]["turnover_counts"]["increased"],expected())
+        self.assertEqual(joint["incoming"]["turnover_counts"]["decreased"],expected(unchanged=1,mixed_balanced=1))
+        self.assertEqual(joint["incoming"]["turnover_counts"]["increased"],expected(mixed_net_increase=1))
+        self.assertEqual(joint["incoming"]["turnover_counts"]["same"],expected())
         for actor in ACTORS:
             self.assertNotIn(actor,json.dumps(joint))
 
@@ -142,6 +182,8 @@ class ObservationTimelineTests(unittest.TestCase):
             self.assertEqual(joint["status"],"NO_KNOWN_OVERLAP")
             for direction in ("incoming","outgoing"):
                 self.assertEqual(joint[direction]["relation_coverage_missing_only"],4)
+                self.assertEqual(sum(sum(row.values()) for row in joint[direction]["turnover_counts"].values()),0)
+                self.assertEqual(sum(sum(row.values()) for row in joint[direction]["partner_change_counts"].values()),0)
         self.assertEqual(r["adjacent_changes"][2]["structure"]["status"],"OK")
 
     def test_complete_relation_independent_of_missing_behavior(self):
