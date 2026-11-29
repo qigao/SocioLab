@@ -47,6 +47,7 @@ class ObservationTLSTests(unittest.TestCase):
             ("reader",["head","changes","next","analysis"]),
             ("publisher",["submit"]),
             ("administrator",["shutdown"]),
+            ("operator",["health"]),
             ("unlisted",[]),
             ("untrusted",[]),
             ("replacement",[])),3):
@@ -133,6 +134,10 @@ class ObservationTLSTests(unittest.TestCase):
         self.denied("publisher","head",{})
         self.denied("administrator","changes",{"after":None,"limit":1})
         self.denied("unlisted","head",{})
+        self.denied("reader","health",{})
+        self.denied("publisher","health",{})
+        self.denied("administrator","health",{})
+        self.denied("operator","head",{})
         received=Queue()
         def poll():
             try:
@@ -156,6 +161,24 @@ class ObservationTLSTests(unittest.TestCase):
         self.assertIsNone(duplicate["change_event"])
         page=self.call("reader","changes",{"after":initial,"limit":16})
         self.assertEqual(page["events"],[r["change_event"] for r in rows])
+        health_params=self.root/"health-params.json"
+        health_params.write_text("{}")
+        operator_config=self.root/"operator.json"
+        operator_config.write_text(json.dumps(self.clients["operator"]))
+        health_rpc=subprocess.run([sys.executable,"-m","sociolab","observation","rpc",
+            self.address,"health",str(health_params),"--tls-config",str(operator_config)],
+            capture_output=True,text=True,timeout=15)
+        self.assertEqual(health_rpc.returncode,0,health_rpc.stderr)
+        health=json.loads(health_rpc.stdout)
+        self.assertEqual(health["schema"],service.HEALTH)
+        self.assertEqual(health["transport"],"MTLS")
+        self.assertEqual(health["feed"]["latest_sequence"],cursor["sequence"])
+        self.assertEqual(health["analysis"]["latest_sequence"],cursor["sequence"])
+        self.assertTrue(health["analysis"]["result_ready"])
+        self.assertEqual(health["audit"]["intent_limit"],audit.MAX_AUDIT_REQUESTS)
+        self.assertEqual(health["audit"]["remaining_intent_budget"],
+            audit.MAX_AUDIT_REQUESTS-health["audit"]["intents"])
+        self.assertEqual(health["audit"]["incomplete_intents"],1)
         params=self.root/"params.json"
         params.write_text("{}")
         client_config=self.root/"client.json"
@@ -196,10 +219,15 @@ class ObservationTLSTests(unittest.TestCase):
         corrupted.chmod(0o644)
         with self.assertRaisesRegex(ValueError,"private owned"):
             audit.inspect_operation_audit(corrupted)
-        self.assertEqual(sum(r.get("error_code")=="FORBIDDEN" for r in records),5)
+        self.assertEqual(sum(r.get("error_code")=="FORBIDDEN" for r in records),9)
+        health_intents=[r for r in records if r.get("method")=="health" and
+            r.get("principal")==_fingerprint(Path(self.clients["operator"]["certificate"]))]
+        self.assertEqual(len(health_intents),1)
+        self.assertEqual(health_intents[0]["sequence"],health["audit"]["records"]-1)
+        self.assertEqual([r["status"] for r in records if r.get("intent")==health_intents[0]["sequence"]],["OK"])
         self.assertEqual([r["receipt_status"] for r in records if r.get("receipt_status") in ("APPLIED","DUPLICATE")],["APPLIED"]*3+["DUPLICATE"])
         for actor in ACTORS:
-            self.assertNotIn(actor,json.dumps([rows,page,result,records]))
+            self.assertNotIn(actor,json.dumps([rows,page,result,records,health]))
         self.assertNotIn("measurements",json.dumps(records))
 
     def audit_records(self,path):

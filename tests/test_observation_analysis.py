@@ -89,6 +89,9 @@ class ObservationAnalysisTests(unittest.TestCase):
                 latest=rows[-1]["change_event"]["cursor"]
                 self.assertEqual(latest["sequence"],6)
                 self.assertEqual(worker.latest_cursor(),latest)
+                self.assertEqual(worker.resource_status(),{"latest_sequence":6,
+                    "running_sequence":3,"pending_sequence":6,"result_ready":False,
+                    "closing":False,"closed":False})
                 self.assertFalse(rows[-1]["receipt"]["timeline"]["structural_analysis_included"])
                 self.assertNotIn("network_structure",rows[-1]["receipt"]["timeline"]["waves"][0])
                 with self.assertRaises(analysis.AnalysisSuperseded):
@@ -105,6 +108,9 @@ class ObservationAnalysisTests(unittest.TestCase):
             finally:
                 release.set()
             result=worker.wait_for(latest,timeout=10)
+            self.assertEqual(worker.resource_status(),{"latest_sequence":6,
+                "running_sequence":None,"pending_sequence":None,"result_ready":True,
+                "closing":False,"closed":False})
             self.assertEqual(result["cursor"],latest)
             self.assertEqual(result["endpoint_hash"],rows[-1]["receipt"]["timeline"]["result_hash"])
             self.assertEqual(result["timeline"]["waves"][0]["network_structure"]["status"],"OK")
@@ -192,6 +198,8 @@ class ObservationAnalysisTests(unittest.TestCase):
                 fail.set()
             with self.assertRaisesRegex(RuntimeError,"authoritative receipts remain committed"):
                 worker.wait_for(cursor,timeout=10)
+            with self.assertRaisesRegex(RuntimeError,"authoritative receipts remain committed"):
+                worker.resource_status()
             inp.lines.put(json.dumps(self.wave(1)[0])+"\n")
             writer.join(15)
             self.assertFalse(writer.is_alive())

@@ -68,6 +68,15 @@ class _Audit:
         self.previous=record["record_hash"]
         return record["sequence"]
 
+    def resource_status(self):
+        with self.lock:
+            if self.failed:
+                raise OSError("operation audit has failed")
+            return {"records":self.sequence,"intents":self.requests,
+                "intent_limit":MAX_AUDIT_REQUESTS,
+                "remaining_intent_budget":MAX_AUDIT_REQUESTS-self.requests,
+                "incomplete_intents":len(self.open_requests)}
+
     def begin(self,principal,method):
         with self.lock:
             if self.failed:

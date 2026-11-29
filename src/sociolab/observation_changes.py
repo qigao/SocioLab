@@ -248,6 +248,14 @@ class ObservationChangeFeed:
                 raise ValueError("exact committed change cursor required")
             _after(self._events,cursor)
 
+    def resource_status(self):
+        """Sample actual retained event and subscriber occupancy."""
+        with self._condition:
+            return {"retained_events":len(self._events),"event_limit":MAX_CAPACITY,
+                "latest_sequence":self._events[-1]["cursor"]["sequence"] if self._events else None,
+                "subscribers":len(self._subscribers),"subscriber_limit":MAX_SUBSCRIBERS,
+                "closed":self._closed}
+
     def page(self,*,after=None,limit=16):
         """Read a retained committed page without replaying or locking the store."""
         with self._condition:

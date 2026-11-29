@@ -35,6 +35,6 @@ Credential and CRL renewal remains a controlled stop, operator-provisioned new i
 
 Extend the existing actual TLS CLI lifecycle to run audit-inspect on a real closed audit, compare counts, reject rehashed tampering, partial frames and nonprivate files. Extend the actual pre/post-commit write-failure test to inspect the verified NO_STOP prefix and distinguish unresolved intent from no admitted submit. Benchmark reuses the same reader and still requires a closed normal lifetime and exact client outcomes/receipts. Keep the existing workflow, test method count, twelve core and eight matched RPC workloads; no new dependency or alternate API. Exact-head CI pending; no local full execution claimed.
 
-## Next R5q.7b
+## Next
 
-Add explicitly authorized live resource/health reporting to the existing dispatcher, including capacity, analysis scheduling and durable-audit budget; validate saturation and shutdown, without public health bypass or another service. Follow with operator supervision and credential/CRL renewal drills and explicit protected archive retention. No actual human observation admission, multi-tenant or public deployment qualification.
+[R5q.7b](observation-service-health.md) adds explicitly authorized live resource/health reporting to the existing dispatcher. Follow with operator supervision and credential/CRL renewal drills and explicit protected archive retention. No actual human observation admission, multi-tenant or public deployment qualification.
