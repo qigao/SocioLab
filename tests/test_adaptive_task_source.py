@@ -169,6 +169,8 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.review["peer_review"]={"stage":"CURRENT_ROUND_EXPOSURE",
             "source_columns":["fictional_peer_column"],
             "definition_ref":"fictional codebook current exposure"}
+        missing=self.rows.pop()
+        self.assertEqual(missing[2:5],["fictional-game-two","fictional-b","20"])
         records=[]
         for index,row in enumerate(self.rows,1):
             gid,actor,round_text=row[2:5]
@@ -215,6 +217,7 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.assertEqual(rounds[4]["scalar_and_peer_complete_groups"],1)
         self.assertEqual(exposure["complete_peer_groups_all_target_rounds"],0)
         self.assertEqual(exposure["out_of_schedule_extract_rows"],0)
+        self.assertEqual(rounds[19]["missing_source_row_slots"],1)
         self.review["peer_review"]["stage"]="NEXT_ROUND_SELECTION"
         self.review["peer_review"]["definition_ref"]="fictional codebook next selection"
         self.write_review()
@@ -228,7 +231,7 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.assertEqual(selection["rounds"][1]["complete_peer_slots"],4)
         self.assertEqual(selection["rounds"][2]["unknown_peer_slots"],1)
         self.assertEqual(selection["rounds"][5]["duplicate_source_row_slots"],1)
-        self.assertEqual(selection["out_of_schedule_extract_rows"],4)
+        self.assertEqual(selection["out_of_schedule_extract_rows"],3)
         for report in (exposure,selection):
             for row in report["rounds"]:
                 self.assertEqual(row["planned_actor_slots"],sum(row[key] for key in
