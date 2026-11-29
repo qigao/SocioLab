@@ -17,6 +17,7 @@ from . import observation_protocol as op
 from . import observation_store as store
 from . import observation_journal_bridge as bridge
 from .tracking_store import _fsync_directory
+from ._json import unique_object
 
 SCHEMA="sociolab.observation-stream-cache.v1"
 
@@ -82,7 +83,10 @@ def _write_cache(root,envelope):
         os.replace(pending,root/store.STREAM_CACHE)
         _fsync_directory(root)
     finally:
-        pending.unlink(missing_ok=True)
+        try:
+            pending.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 class _Recovery:
@@ -114,10 +118,13 @@ class _Recovery:
             raise ValueError("journal bridge checkpoint budget exceeded")
         cache_path=root/store.STREAM_CACHE
         if cache_path.exists():
-            _private_bytes(cache_path,op.MAX_JSON_BYTES)
-            envelope=op.read_study_json(cache_path)
+            def invalid(_):
+                raise ValueError("nonfinite checkpoint JSON number")
+            envelope=json.loads(_private_bytes(cache_path,op.MAX_JSON_BYTES).decode("utf-8"),
+                object_pairs_hook=unique_object,parse_constant=invalid)
             op._fields(envelope,"schema payload mac","authenticated stream checkpoint")
-            if envelope["schema"]!=SCHEMA or type(envelope["mac"]) is not str:
+            if (envelope["schema"]!=SCHEMA or type(envelope["mac"]) is not str or
+                    len(envelope["mac"])!=64 or any(c not in "0123456789abcdef" for c in envelope["mac"])):
                 raise ValueError("unsupported authenticated stream checkpoint")
             payload=envelope["payload"]
             if not hmac.compare_digest(envelope["mac"],self._mac(payload)):
