@@ -139,7 +139,7 @@ def _batch(dataset,desired,checkpoint):
         body=_body(prior)
         body["payload"]=None
         body["source"]={**body["source"],"revision":checkpoint["content_hash"],
-            "evidence_ref":"synthetic:observation-bridge-withdrawal:"+checkpoint["content_hash"]}
+            "evidence_ref":"synthetic:observation-bridge-retraction:"+checkpoint["content_hash"]}
         append(body,"retract",prior)
     return raw
 
@@ -153,6 +153,9 @@ def _empty(protocol,protocol_hash,stream):
 def _limits(protocol):
     if len(protocol["actors"])>MAX_ACTORS or len(protocol["waves"])>MAX_WAVES:
         raise ValueError("journal bridge prototype supports at most 20 actors and eight waves")
+    if any(op._time(b["observed_at"])-op._time(a["observed_at"])<2
+            for a,b in zip(protocol["waves"],protocol["waves"][1:])):
+        raise ValueError("journal bridge point probes require wave gaps of at least two microseconds")
 
 
 def _snapshot_summary(view):
@@ -217,6 +220,22 @@ def _verify_projection(state,network_state,behavior_dataset):
     return rows
 
 
+def _comparison_summary(comparison):
+    if comparison["status"]!="OK":
+        return None
+    report=comparison["report"]
+    relations=report["relations"]
+    communities=report["communities"]
+    lineage=communities["lineage"]
+    return {"observed_additions":len(relations["added"]),"observed_removals":len(relations["removed"]),
+        "before_community_count":communities["before"]["community_count"],
+        "after_community_count":communities["after"]["community_count"],
+        "same_partition":lineage["membership_stability"]["same_partition"],
+        "matched_member_fraction":lineage["membership_stability"]["matched_member_fraction"],
+        "split_source_community_count":len({x["before_index"] for x in lineage["lineage"] if "split" in x["events"]}),
+        "merge_destination_community_count":len({x["after_index"] for x in lineage["lineage"] if "merge" in x["events"]})}
+
+
 def _transition_summary(transition):
     return {"status":transition["status"],
         "source":{k:transition["source"][k] for k in ("appended_record_count",
@@ -224,7 +243,8 @@ def _transition_summary(transition):
         "views":[{k:v[k] for k in ("view_id","before_snapshot_hash","after_snapshot_hash",
             "observed_graph_changed","population_changed","coverage_changed","evidence_changed",
             "before_complete","after_complete")} | {"comparison_status":v["comparison"]["status"],
-            "comparison_reason":v["comparison"].get("reason")} for v in transition["views"]]}
+            "comparison_reason":v["comparison"].get("reason"),
+            "aggregate_comparison":_comparison_summary(v["comparison"])} for v in transition["views"]]}
 
 
 class _Projection:
@@ -302,10 +322,36 @@ class _Projection:
                 probes.append({"wave_id":wave["wave_id"],"probe":kind,
                     "cursor":temporal["cursor"],"knowledge_cutoff":temporal["knowledge_cutoff"],
                     "snapshot":summary,"transition":_transition_summary(advanced["transition"])})
+        # Separate traversal directly between adjacent planned points.
+        # Never skip an incomplete wave: the original comparison gate
+        # must withhold that pair instead of bridging the observation gap.
+        temporal=initialize_temporal_tracking(network,registration)
+        adjacent=[]
+        closed={w["wave_id"] for w in self.last["head"]["timeline"]["preflight"]["waves"]
+            if w["receipt_window_closed"]}
+        original={(c["from_wave_id"],c["to_wave_id"]):c for c in self.last["head"]["timeline"]["adjacent_changes"]}
+        for before,after in zip(protocol["waves"],protocol["waves"][1:]):
+            if after["wave_id"] not in closed:
+                break
+            advanced=advance_temporal_tracking(temporal,after["observed_at"])
+            temporal=advanced["state"]
+            transition=_transition_summary(advanced["transition"])
+            summary=transition["views"][0]
+            pair=(before["wave_id"],after["wave_id"])
+            if summary["aggregate_comparison"] is not None:
+                expected=original[pair]
+                aggregate=summary["aggregate_comparison"]
+                if (aggregate["observed_additions"]!=expected["relation"]["observed_additions"] or
+                        aggregate["observed_removals"]!=expected["relation"]["observed_removals"] or
+                        aggregate["same_partition"]!=expected["structure"]["same_partition"] or
+                        aggregate["split_source_community_count"]!=expected["structure"]["split_source_community_count"] or
+                        aggregate["merge_destination_community_count"]!=expected["structure"]["merge_destination_community_count"]):
+                    raise RuntimeError("original tracker disagrees with packet endpoint analysis")
+            adjacent.append({"from_wave_id":pair[0],"to_wave_id":pair[1],"transition":transition})
         return {"network_journal_hash":network.content_hash,
             "behavior_journal_hash":self.behavior.content_hash,
             "network_knowledge_cutoff":len(network.records),"behavior_knowledge_cutoff":len(self.behavior.records),
-            "source_time_probes":probes}
+            "source_time_probes":probes,"adjacent_point_tracking":adjacent}
 
 
 def replay_observation_journal_bridge(path):
