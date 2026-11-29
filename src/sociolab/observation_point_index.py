@@ -4,6 +4,7 @@ The journal owns record IDs, fact heads and entities. This index owns only
 point buckets, referencing the admitted records rather than duplicating them.
 """
 from .observation_protocol import _time
+from .relation_blocks import KIND
 from .observation_journal_bridge import _key, POPULATION, LAYER
 
 
@@ -31,7 +32,7 @@ class _PointFactIndex:
             point=_time(record["occurred_at"])
             interval=record["valid_interval"]
             if (point not in self.points or
-                    (kind in {"relation.observed","actor.attribute.observed"} and interval is not None) or
+                    (kind in {KIND,"actor.attribute.observed"} and interval is not None) or
                     (kind in {"membership.observed","coverage.observed"} and
                      (interval is None or interval[1] is None or
                       _time(interval[0])!=point or _time(interval[1])!=point+1))):
@@ -40,7 +41,7 @@ class _PointFactIndex:
             key=_key(record)
             if record["operation"]=="assert":
                 payload=record["payload"]
-                if kind=="relation.observed" and (payload["layer"]!=LAYER or not payload["directed"]):
+                if kind==KIND and payload["layer"]!=LAYER:
                     raise RuntimeError("point index requires fixed directed relation layer")
                 if kind=="membership.observed" and payload["population"]!=POPULATION:
                     raise RuntimeError("point index requires fixed population")
