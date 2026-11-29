@@ -15,6 +15,7 @@ on:
       - feat/observation-shared-prefix
       - feat/observation-sparse-relation-blocks
       - feat/observation-sparse-ingress
+      - feat/observation-large-sparse-validation
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -284,6 +285,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python -m unittest discover -s tests -p test_communities.py -v 2>&1 | tee validation-results/original-communities.log
+          python -m unittest discover -s tests -p test_changes.py -v 2>&1 | tee validation-results/original-changes.log
           python -m unittest discover -s tests -p test_network_tracking.py -v 2>&1 | tee validation-results/original-network-tracking.log
           python -m unittest discover -s tests -p test_temporal_tracking.py -v 2>&1 | tee validation-results/original-temporal-tracking.log
           python -m unittest discover -s tests -p test_tracking_store.py -v 2>&1 | tee validation-results/original-tracking-store.log
@@ -435,10 +438,12 @@ jobs:
           report=json.loads(Path("validation-results/observation-scaling-benchmark.json").read_text())
           assert report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
           assert [r["case"] for r in report["rows"]]==list(CASES)
-          from sociolab.network_tracking import MAX_ANALYSIS_NODES
-          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-15-observation-sparse-ingress-metrics.json").read_text())
-          assert baseline["head_sha"]=="53d2c05a419085eef5e990769d5a7b36f86b9a8c"
-          assert baseline["run_id"]==46240039299 and baseline["core_tests"]==488
+          from math import gcd, isclose, isfinite
+          from sociolab.network_tracking import MAX_ANALYSIS_NODES, MAX_ANALYSIS_EDGES
+          from sociolab.observation_timeline import MAX_COMMUNITY_NODES, MAX_COMMUNITY_EDGES, MAX_CENTRALITY_WORK
+          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-16-observation-large-sparse-metrics.json").read_text())
+          assert baseline["head_sha"]=="fd2c99546a85906e149bd64be2ae979788d52de4"
+          assert baseline["run_id"]==46241069864 and baseline["core_tests"]==488
           previous={r["case"]:r for r in baseline["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
@@ -447,7 +452,7 @@ jobs:
               dyads=n*(n-1)
               partial=c["graph"]=="sparse-partial"
               known=3*n if partial else dyads
-              degree=n//2 if c["graph"]=="dense" else 1
+              degree=n//2 if c["graph"]=="dense" else 2 if c["graph"]=="sparse-two" else 1
               edges=n*degree
               assert c["dyad_universe_per_wave"]==dyads and c["observed_dyads_per_wave"]==known
               assert v["all_live_and_retry_bridge_rows_match_full_replay"]
@@ -470,11 +475,60 @@ jobs:
                             "unknown":{"absent":0,"present":0,"unknown":0}}
               assert v["live_endpoint_counts"]==[expected]*(w-1)
               reason=("incomplete_relation_coverage" if partial else
-                      "structure_node_budget_exceeded" if n>MAX_ANALYSIS_NODES else None)
-              assert v["live_structure_reasons"]==[reason]*w
-              assert v["live_adjacent_structure_status"]==[("NOT_RUN" if reason else "OK")]*(w-1)
+                      "structure_node_budget_exceeded" if n>MAX_COMMUNITY_NODES else
+                      "structure_edge_budget_exceeded" if edges>MAX_COMMUNITY_EDGES else None)
+              centrality_work=n*(n+edges)
+              exact=reason is None and centrality_work<=MAX_CENTRALITY_WORK
+              assert len(v["live_structure_summaries"])==w
+              for i,summary in enumerate(v["live_structure_summaries"]):
+                  assert summary["reason"]==reason
+                  if reason is not None:
+                      assert summary["status"]=="NOT_RUN"
+                      assert "community_sizes" not in summary
+                      continue
+                  assert summary["status"]=="OK" and summary["community_status"]=="OK"
+                  assert summary["directed_edge_count"]==edges
+                  assert summary["isolate_count"]==0
+                  components=gcd(n,((i+1)%n or 1)) if degree==1 else 1
+                  assert summary["weak_component_count"]==summary["strong_component_count"]==components
+                  assert sum(summary["community_sizes"])==n
+                  assert len(summary["community_sizes"])==summary["community_count"]
+                  assert isfinite(summary["modularity"])
+                  assert summary["centrality_work_units"]==centrality_work
+                  assert summary["centrality_status"]==("OK" if exact else "NOT_RUN")
+                  if exact:
+                      assert summary["centrality_reason"] is None
+                      assert 0<=summary["maximum_unweighted_betweenness"]<=1
+                      assert 0<=summary["positive_betweenness_actor_count"]<=n
+                      assert 0<=summary["positive_maximum_betweenness_actor_count"]<=n
+                      if degree==1:
+                          size=n//components
+                          maximum=(size-1)*(size-2)/(2*(n-1)*(n-2))
+                          assert isclose(summary["maximum_unweighted_betweenness"],maximum,
+                              rel_tol=1e-12,abs_tol=1e-12)
+                          assert summary["positive_betweenness_actor_count"]==(n if size>2 else 0)
+                  else:
+                      assert summary["centrality_reason"]=="exact_betweenness_work_budget_exceeded"
+                      assert summary["maximum_unweighted_betweenness"] is None
+                      assert summary["positive_betweenness_actor_count"] is None
+                      assert summary["positive_maximum_betweenness_actor_count"] is None
+              assert len(v["live_adjacent_structure_summaries"])==w-1
+              for pair in v["live_adjacent_structure_summaries"]:
+                  assert pair["status"]==("NOT_RUN" if reason else "OK")
+                  if reason:
+                      assert pair["reason"]=="adjacent_complete_structure_required"
+                  else:
+                      assert 0<pair["matched_member_fraction"]<=1
+                      assert pair["centrality_status"]==("OK" if exact else "NOT_RUN")
+                      if not exact:
+                          assert pair["centrality_reason"]=="adjacent_exact_centrality_required"
+                          assert all(pair[k] is None for k in (
+                              "positive_maximum_betweenness_set_same",
+                              "positive_maximum_betweenness_set_overlap_count",
+                              "positive_maximum_betweenness_set_entered_count",
+                              "positive_maximum_betweenness_set_left_count"))
               comparison=("incomplete_before_or_after_coverage" if partial else
-                          "analysis_budget_exceeded" if n>MAX_ANALYSIS_NODES else None)
+                          "analysis_budget_exceeded" if n>MAX_ANALYSIS_NODES or edges>MAX_ANALYSIS_EDGES else None)
               assert v["final_adjacent_tracking_reasons"]==[comparison]*(w-2)+["incomplete_before_or_after_coverage"]
               probes=[]
               for i in range(w):
@@ -490,6 +544,10 @@ jobs:
               assert work["tail_restart"]["dirty_point_records_selected"]==n+1
               assert work["recovery"]["receipt_checkpoints_replayed"]==3
               calls=row["timing"]["live"]["calls"]
+              assert calls["community_detection"]["calls"]==(w if reason is None else 0)
+              assert calls["community_lineage"]["calls"]==(w-1 if reason is None else 0)
+              assert calls["component_structure"]["calls"]==(w if reason is None else 0)
+              assert calls["exact_betweenness"]["calls"]==(w if exact else 0)
               assert calls["serialized_snapshot_admission"]["calls"]==0
               assert calls["journal_validation"]["calls"]==4
               assert calls["incremental_journal_admission"]["calls"]==2*w
@@ -507,22 +565,28 @@ jobs:
               assert storage["relation_measurement_bytes"]>0
               if c["predeadline_revisions"]==0:
                   assert storage["positive_indices"]==storage["relation_packets"]*edges
-              # All previously qualified workloads preserve exact outputs;
-              # the same source format and below-budget algorithms remain.
+              # The analysis-bearing store schema changes intentionally.
+              # Preserve measured observation semantics and actual work,
+              # not obsolete checkpoint or derived journal identities.
               old=previous.get(row["case"])
               if old is not None:
-                  old_config=old["configuration"]
-                  assert {k:x for k,x in c.items() if k not in {"dyad_universe_per_wave","observed_dyads_per_wave"}}=={
-                      k:x for k,x in old_config.items() if k!="complete_observed_dyads_per_wave"}
-                  assert old_config["complete_observed_dyads_per_wave"]==dyads
-                  assert {k:v[k] for k in old["correctness"]}==old["correctness"]
+                  assert c==old["configuration"]
+                  changed={"head_checkpoint_hash","network_state_hash","behavior_journal_hash",
+                           "live_structure_reasons","live_adjacent_structure_status"}
+                  assert {k:v[k] for k in old["correctness"] if k not in changed}=={
+                      k:x for k,x in old["correctness"].items() if k not in changed}
                   assert work==old["work"]
-                  assert storage["receipt_bytes"]==old["storage"]["receipt_bytes"]
-              print("OBSERVATION_LARGE_SPARSE_JSON="+json.dumps({
+                  assert {k:x for k,x in storage.items() if k not in {"receipt_bytes","checkpoint_bytes"}}=={
+                      k:x for k,x in old["storage"].items() if k not in {"receipt_bytes","checkpoint_bytes"}}
+              print("OBSERVATION_LARGE_STRUCTURE_JSON="+json.dumps({
                   "case":row["case"],"actors":n,"known_dyads_per_wave":known,
                   "unknown_dyads_per_wave":dyads-known,"positive_edges_per_wave":edges,
-                  "network_records":work["live"]["network_records_indexed"],
-                  "analysis_reason":reason,"relation_measurement_bytes":storage["relation_measurement_bytes"],
+                  "community_status":"OK" if reason is None else "NOT_RUN",
+                  "centrality_status":"OK" if exact else "NOT_RUN",
+                  "analysis_reason":reason,"centrality_work_units":centrality_work,
+                  "community_detection_ns":calls["community_detection"]["total_ns"],
+                  "community_lineage_ns":calls["community_lineage"]["total_ns"],
+                  "exact_betweenness_ns":calls["exact_betweenness"]["total_ns"],
                   "checkpoint_bytes":storage["checkpoint_bytes"],"receipt_bytes":storage["receipt_bytes"],
                   "live_ns":row["timing"]["live"]["wall_ns"],
                   "replay_ns":row["timing"]["full_bridge_replay"]["wall_ns"],
