@@ -8,7 +8,7 @@ import socket
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
@@ -151,6 +151,48 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(self.call("submit",{"request":reqs[0]})["receipt"]["status"],"DUPLICATE")
         self.assertEqual(self.call("analysis",{"cursor":latest,"wait_ms":5000}),analysis)
         self.stop_process(child)
+
+    def test_long_poll_capacity_is_bounded_without_blocking_commit(self):
+        subscribed=Event()
+        errors=Queue()
+        delivered=Queue()
+        original=changes.ObservationChangeFeed.subscribe
+        def observe(feed,**kwargs):
+            sub=original(feed,**kwargs)
+            subscribed.set()
+            return sub
+        def run():
+            try:
+                service.serve_observation_store(self.path,self.address)
+            except BaseException as error:
+                errors.put(error)
+        with patch.object(service,"MAX_WAITERS",1), \
+                patch.object(changes.ObservationChangeFeed,"subscribe",observe):
+            owner=Thread(target=run)
+            owner.start()
+            try:
+                self.ready(owner.is_alive)
+                cursor=self.call("changes",{"after":None,"limit":1})["head_cursor"]
+                def poll():
+                    try:
+                        delivered.put(self.call("next",{"cursor":cursor,"wait_ms":5000}))
+                    except BaseException as error:
+                        delivered.put(error)
+                subscriber=Thread(target=poll)
+                subscriber.start()
+                self.assertTrue(subscribed.wait(3))
+                self.assert_code("BUSY","next",{"cursor":cursor,"wait_ms":0})
+                row=self.call("submit",{"request":self.wave(0)[0]})
+                subscriber.join(10)
+                self.assertFalse(subscriber.is_alive())
+                self.assertEqual(delivered.get(timeout=1),row["change_event"])
+                self.assertEqual(self.call("head",{})["receipt"]["sequence"],1)
+            finally:
+                if owner.is_alive():
+                    self.call("shutdown",{})
+                owner.join(15)
+                self.assertFalse(owner.is_alive())
+        self.assertTrue(errors.empty())
 
     def test_owner_preparation_failure_stops_service_without_committing_request(self):
         errors=Queue()
