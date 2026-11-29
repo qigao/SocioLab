@@ -3,11 +3,17 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import subprocess
+import sys
+from time import monotonic, sleep
 import unittest
+from unittest.mock import patch
 
 from sociolab.events import ingest_records
 from sociolab import observation_protocol as op, observation_store as receipts
-from sociolab.observation_alignment import BINDING, analyze_cross_store_alignment
+from sociolab.observation_alignment import BINDING, analyze_cross_store_alignment, CrossStoreAlignmentConsumer
+from sociolab import observation_alignment as alignment, semantic_panel as semantic
+from sociolab.observation_service import call_observation_service
 from sociolab.observation_changes import CURSOR
 from sociolab.semantic_llm import _digest
 from sociolab.semantic_panel import (freeze_semantic_panel, start_semantic_panel,
@@ -322,13 +328,14 @@ class SemanticPanelTests(unittest.TestCase):
             return value
         def cursor(row):
             return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
-        def commit(i,edges,behavior,unknown=()):
-            _,rows=stream(path,
+        def wave_requests(i,edges,behavior,unknown=()):
+            return [
                 request(f"rel-{i}","submit",instant(i*6,10),
                     packet(i,"relation",relation_rows(edges,n=3,unknown=unknown))),
                 request(f"beh-{i}","submit",instant(i*6,20),packet(i,"behavior",behavior)),
-                request(f"close-{i}","advance",instant(i*6+1)))
-            return rows
+                request(f"close-{i}","advance",instant(i*6+1))]
+        def commit(i,edges,behavior,unknown=()):
+            return stream(path,*wave_requests(i,edges,behavior,unknown))[1]
         def analyze(panel,cursors,**overrides):
             return analyze_cross_store_alignment(path,dataset,self.store,self.plan,panel,
                 **{**{"binding":binding,"cursors":cursors},**overrides})
@@ -381,11 +388,90 @@ class SemanticPanelTests(unittest.TestCase):
         self.assertEqual(tables["r5_outgoing_degree","cooperation"]["left_missing_only"],1)
         self.assertEqual(tables["r5_incoming_degree","cooperation"]["left_missing_only"],1)
         self.assertEqual(tables["r5_ordinal_behavior","cooperation"]["left_missing_only"],1)
-        _,[withdrawn]=stream(path,request("withdraw","submit",instant(18,10),
-            packet(3,"behavior",[None,2,2],["WITHDRAWN","PRESENT","PRESENT"])))
+        withdrawal=request("withdraw","submit",instant(18,10),
+            packet(3,"behavior",[None,2,2],["WITHDRAWN","PRESENT","PRESENT"]))
+        _,[withdrawn]=stream(path,withdrawal)
         withheld=analyze(second,[c0,c1])
         self.assertEqual(withheld["status"],"WITHHELD")
         self.assertEqual(withheld["checked_observation_head"],cursor(withdrawn))
         self.assertEqual(withheld["waves"],[])
         self.assertEqual(withheld["adjacent_changes"],[])
         self.assertIsNone(withheld["source_layer_result_hash"])
+
+
+        # Replay the identical requests through an actual foreground IPC
+        # owner. The local reader may read only the sampled committed prefix,
+        # without acquiring the owner's exclusive write lock.
+        live_path=Path(temp.name)/"live"
+        address=Path(temp.name)/"live.sock"
+        receipts.initialize_observation_store(live_path,frozen)
+        child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
+            str(live_path),str(address)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        def cleanup():
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+        self.addCleanup(cleanup)
+        def call(method,params):
+            return call_observation_service(address,method,params)
+        deadline=monotonic()+15
+        while monotonic()<deadline and child.poll() is None:
+            try:
+                call("head",{})
+                break
+            except (FileNotFoundError,ConnectionRefusedError):
+                sleep(.01)
+        else:
+            self.fail("live alignment service did not become ready")
+        with self.assertRaisesRegex(ValueError,"already in use"):
+            receipts.inspect_observation_store(live_path)
+        consumer=CrossStoreAlignmentConsumer(live_path,address,self.plan,binding)
+        def refresh(panel,cursors):
+            return consumer.refresh(dataset,self.store,panel,cursors=cursors)
+        def submit(*requests):
+            return [cursor(call("submit",{"request":q})["receipt"]) for q in requests][-1]
+
+        with patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads, \\
+                patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames, \\
+                patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers, \\
+                patch.object(alignment,"_cross_period",wraps=alignment._cross_period) as periods:
+            self.assertEqual(refresh(self.empty,[])["status"],"PENDING")
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(1,0,0,0))
+            self.assertEqual(submit(*wave_requests(0,{(0,1),(1,2)},[1,3,2])),c0)
+            self.assertEqual(refresh(self.empty,[c0])["status"],"PENDING")
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(4,0,0,0))
+            self.assertEqual(refresh(first,[c0]),report0)
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(4,1,4,0))
+            self.assertEqual(submit(*wave_requests(1,{(0,1),(2,0)},[2,2,2])),c1)
+            self.assertEqual(refresh(second,[c0,c1]),report)
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(7,2,8,1))
+            # Mutating a returned nested object cannot modify a pinned cursor
+            # or the private result cache.
+            changed=refresh(second,[c0,c1])
+            changed["waves"][0]["cursor"]["checkpoint_hash"]="invalid"
+            self.assertEqual(refresh(second,[c0,c1]),report)
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(7,2,8,1))
+            with self.assertRaisesRegex(ValueError,"pinned"):
+                refresh(second,[{**c0,"checkpoint_hash":"sha256:"+"0"*64},c1])
+            with self.assertRaisesRegex(ValueError,"issued semantic waves"):
+                refresh(first,[c0,c1])
+            self.assertEqual(submit(*wave_requests(2,{(0,1),(2,0)},[3,2,None],unknown=[(2,0)])),c2)
+            self.assertEqual(refresh(third,[c0,c1,c2]),partial)
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(10,3,12,2))
+            self.assertEqual(submit(withdrawal),cursor(withdrawn))
+            stopped=refresh(third,[c0,c1,c2])
+            self.assertEqual(stopped["status"],"WITHHELD")
+            self.assertEqual(stopped["waves"],[])
+            self.assertEqual(stopped["adjacent_changes"],[])
+            self.assertEqual((reads.call_count,frames.call_count,layers.call_count,periods.call_count),(11,3,12,2))
+            self.assertFalse(consumer._analysis_cache.entries)
+            self.assertTrue(all(point[:2]==(None,None) for point in consumer._selected.values()))
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+        self.assertEqual(stopped,analyze_cross_store_alignment(live_path,dataset,self.store,
+            self.plan,third,binding=binding,cursors=[c0,c1,c2]))
