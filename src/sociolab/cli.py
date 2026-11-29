@@ -427,6 +427,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     observation_store_inspect = observation_actions.add_parser("store-inspect", help="replay stored checkpoints, emit private aggregate receipt")
     observation_store_inspect.add_argument("store")
     observation_store_inspect.add_argument("--sequence", type=int)
+    observation_serve = observation_actions.add_parser("serve", help="serve a private observation store over a Unix domain socket")
+    observation_serve.add_argument("store")
+    observation_serve.add_argument("socket")
+    observation_serve.add_argument("--checkpoint-key")
+    observation_serve.add_argument("--checkpoint-every", type=int, default=8)
+    observation_rpc = observation_actions.add_parser("rpc", help="call the private local observation service")
+    observation_rpc.add_argument("socket")
+    observation_rpc.add_argument("method", choices=("submit","head","changes","next","analysis","shutdown"))
+    observation_rpc.add_argument("params", help="JSON file containing the exact method parameters")
     observation_analyze = observation_actions.add_parser("analyze", help="analyze a verified committed snapshot outside the writer lock")
     observation_analyze.add_argument("store")
     observation_bridge = observation_actions.add_parser("bridge", help="replay a synthetic store through existing journal and network tracking engines")
@@ -577,6 +586,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .observation_changes import read_observation_changes
                 report = read_observation_changes(args.store,
                     after=None if args.after is None else read_study_json(args.after),limit=args.limit)
+            elif args.action == "serve":
+                from .observation_service import serve_observation_store
+                serve_observation_store(args.store,args.socket,checkpoint_key=args.checkpoint_key,
+                    checkpoint_every=args.checkpoint_every)
+                return 0
+            elif args.action == "rpc":
+                from .observation_service import call_observation_service
+                report = call_observation_service(args.socket,args.method,read_study_json(args.params))
             elif args.action == "analyze":
                 from .observation_analysis import analyze_observation_store
                 report = analyze_observation_store(args.store)
