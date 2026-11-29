@@ -5,7 +5,7 @@ import unittest
 from sociolab.events import ingest_records
 from sociolab.semantic_llm import _digest
 from sociolab.semantic_panel import (freeze_semantic_panel, start_semantic_panel,
-    append_semantic_wave, verify_semantic_panel)
+    append_semantic_wave, verify_semantic_panel, analyze_aligned_source_layers)
 from sociolab.semantic_multilayer import freeze_activity_links
 from sociolab.semantic_observations import project_reviewed_expressions, withdraw_reviewed_snapshot
 from test_semantic_actions import action, raw
@@ -200,3 +200,74 @@ class SemanticPanelTests(unittest.TestCase):
         rehash(plan,"plan_hash")
         with self.assertRaisesRegex(ValueError,"registration does not replay"):
             start_semantic_panel(self.dataset,self.store,plan)
+
+
+    def test_aligned_source_layers_preserve_prefix_units_and_missingness(self):
+        actors=["A","B","C"]
+        initial=[]
+        for layer in ("cooperation","trust","communication","conflict"):
+            initial.append(interval(raw("coverage-"+layer,"coverage.observed",
+                {"population":"team","layer":layer,"actors":actors,"status":"complete"},0),0,10))
+        initial.extend([
+            interval(raw("cooperation-AB","relation.observed",{"layer":"cooperation",
+                "source":"A","target":"B","directed":True,"strength":1},0),0,3),
+            interval(raw("trust-AC","relation.observed",{"layer":"trust",
+                "source":"A","target":"C","directed":False,"strength":1},0),0,10)])
+        dataset=ingest_records(self.dataset,initial,received_at=T1)
+        plan=self.freeze()
+        panel=self.append(dataset=dataset,plan=plan)
+        directions={"cooperation":True,"trust":False}
+        first=analyze_aligned_source_layers(dataset,self.store,plan,panel,state_directions=directions)
+        self.assertEqual(first["waves"][0]["measurements"]["cooperation"]["selected_total"],1)
+        self.assertEqual(first["waves"][0]["measurements"]["trust"]["selected_total"],2)
+        self.assertEqual(first["waves"][0]["measurements"]["communication"]["selected_total"],2)
+        self.assertEqual(first["waves"][0]["measurements"]["attendance"]["selected_total"],1)
+        self.assertEqual(first["waves"][0]["measurements"]["expression_topic:support"]["selected_total"],1)
+        self.assertEqual(first["pending_wave_ids"],["w2","w3"])
+        coverage=interval(raw("trust-coverage-partial","coverage.observed",
+            {"population":"team","layer":"trust","actors":actors,"status":"partial"},0),0,10)
+        coverage.update(fact_id="coverage-trust",supersedes="coverage-trust")
+        updated=ingest_records(dataset,[coverage,
+            raw("conflict-BA","interaction.observed",
+                {"actor":"B","target":"A","action":"conflict","topic":"meeting"},4),
+            raw("attendance-B-second","participation.observed",
+                {"actor":"B","activity":"workshop","role":"participant","status":"attended"},4)
+            ],received_at=T2)
+        second=self.append(panel,updated,wave_id="w2")
+        report=analyze_aligned_source_layers(updated,self.store,plan,second,state_directions=directions)
+        self.assertEqual(report["waves"][0],first["waves"][0])
+        m=report["waves"][1]["measurements"]
+        self.assertEqual(m["cooperation"]["selected_total"],0)
+        self.assertEqual(m["trust"]["status"],"INCOMPLETE_DECLARED_COVERAGE")
+        self.assertIsNone(m["trust"]["selected_total"])
+        self.assertEqual(m["communication"]["selected_total"],0)
+        self.assertEqual(m["conflict"]["selected_total"],1)
+        self.assertEqual(m["attendance"]["selected_total"],1)
+        self.assertEqual(m["expression_topic:support"]["status"],"SELECTED_CANDIDATES_ONLY")
+        tables={(x["left"],x["right"]):x for x in report["adjacent_changes"][0]["tables"]}
+        joint=tables["cooperation","attendance"]
+        self.assertEqual(joint["direction_counts"]["decreased"]["decreased"],1)
+        self.assertEqual(joint["direction_counts"]["same"]["increased"],1)
+        self.assertEqual(joint["direction_counts"]["same"]["same"],1)
+        self.assertEqual(tables["trust","conflict"]["left_missing_only"],3)
+        self.assertEqual(tables["trust","conflict"]["status"],"NO_KNOWN_OVERLAP")
+        self.assertEqual(tables["communication","conflict"]["direction_counts"]["decreased"]["increased"],1)
+        self.assertFalse(report["observations_admitted"])
+        self.assertFalse(report["causal_effect_identified"])
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        self.assertEqual(report,analyze_aligned_source_layers(updated,self.store,plan,second,
+            state_directions=directions))
+        with self.assertRaisesRegex(ValueError,"direction"):
+            analyze_aligned_source_layers(updated,self.store,plan,second,
+                state_directions={"cooperation":True})
+        # Fixed expression cohort can be narrower than native attendance;
+        # the aligned source profile must not quietly change denominators.
+        subset_settings={**self.settings,"actors":["A","B"]}
+        subset_plan=self.freeze(settings=subset_settings)
+        empty=start_semantic_panel(dataset,self.store,subset_plan)
+        subset=self.append(empty,dataset,plan=subset_plan)
+        withheld=analyze_aligned_source_layers(dataset,self.store,subset_plan,subset,
+            state_directions=directions)["waves"][0]["measurements"]
+        self.assertTrue(all(v["known_actors"]==0 and v["selected_total"] is None
+            for v in withheld.values()))
+
