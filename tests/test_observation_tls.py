@@ -265,6 +265,9 @@ class ObservationTLSTests(unittest.TestCase):
         self.stop(first)
         old=self.audit_records(self.audit_path)
         old_bytes=self.audit_path.read_bytes()
+        with self.assertRaises(FileExistsError):
+            service.serve_observation_store(self.path,self.address,tls_config=self.server_config)
+        self.assertEqual(self.audit_path.read_bytes(),old_bytes)
         self.assertEqual(old[-1]["status"],"CLOSED")
         self.assertEqual(old[-1]["incomplete_intents"],[])
         self.assertIn("FORBIDDEN",[r.get("error_code") for r in old])
@@ -296,6 +299,63 @@ class ObservationTLSTests(unittest.TestCase):
         for actor in ACTORS:
             self.assertNotIn(actor,json.dumps(old+new))
         self.assertNotIn("measurements",json.dumps(old+new))
+
+    def test_audit_write_failure_stops_owner_on_both_commit_boundaries(self):
+        request0=self.wave()[0]
+        for phase,expected_sequence in (("INTENT",0),("OUTCOME",1)):
+            with self.subTest(phase=phase):
+                self.audit_path=self.root/(phase.lower()+".jsonl")
+                self.server_config["audit_file"]=str(self.audit_path)
+                errors=Queue()
+                original=audit._Audit._append
+                def fail_write(log,kind,**fields):
+                    # Close the actual audit file at the selected boundary;
+                    # the original append must fail. Store I/O is untouched.
+                    if kind==phase and (fields.get("method")=="submit" or
+                            fields.get("receipt_status")=="APPLIED"):
+                        log.stream.close()
+                    return original(log,kind,**fields)
+                def run():
+                    try:
+                        service.serve_observation_store(self.path,self.address,
+                            tls_config=self.server_config)
+                    except BaseException as error:
+                        errors.put(error)
+                with patch.object(audit._Audit,"_append",fail_write):
+                    owner=Thread(target=run)
+                    owner.start()
+                    try:
+                        self.ready(owner.is_alive)
+                        with self.assertRaises(service.ObservationServiceError) as raised:
+                            self.call("publisher","submit",{"request":request0})
+                        self.assertEqual(raised.exception.code,"OWNER_FAILED")
+                    finally:
+                        owner.join(20)
+                        self.assertFalse(owner.is_alive())
+                error=errors.get(timeout=1)
+                self.assertIsInstance(error,RuntimeError)
+                self.assertIsInstance(error.__cause__,ValueError)
+                saved=store.inspect_observation_store(self.path)
+                self.assertEqual(saved["sequence"],expected_sequence)
+                records=[json.loads(line) for line in self.audit_path.read_text().splitlines()]
+                self.assertNotEqual(records[-1]["kind"],"STOP")
+                intents=[r for r in records if r["kind"]=="INTENT" and r["method"]=="submit"]
+                self.assertEqual(len(intents),expected_sequence)
+                if intents:
+                    self.assertFalse(any(r.get("intent")==intents[0]["sequence"] for r in records))
+        # The post-commit failure never rolls back or creates another commit.
+        self.audit_path=self.root/"recovery.jsonl"
+        self.server_config["audit_file"]=str(self.audit_path)
+        self.config.write_text(json.dumps(self.server_config))
+        child=self.start()
+        duplicate=self.call("publisher","submit",{"request":request0})
+        self.assertEqual(duplicate["receipt"]["status"],"DUPLICATE")
+        self.assertEqual(duplicate["receipt"]["sequence"],1)
+        self.stop(child)
+        records=self.audit_records(self.audit_path)
+        self.assertEqual(records[-1]["status"],"CLOSED")
+        self.assertEqual(records[-1]["incomplete_intents"],[])
+        self.assertEqual(store.inspect_observation_store(self.path)["sequence"],1)
 
     def test_missing_untrusted_wrong_hostname_and_plaintext_are_rejected(self):
         fingerprint=next(iter(self.server_config["permissions"]))
