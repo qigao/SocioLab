@@ -9,7 +9,6 @@ from queue import Queue
 import signal
 import subprocess
 import sys
-from time import monotonic, sleep
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import unittest
@@ -258,7 +257,7 @@ with a._ComputeProcess() as child:
 """
         owner=subprocess.Popen([sys.executable,"-c",code],stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,text=True)
-        pid=None
+        pidfd=None
         try:
             from select import select
             self.assertTrue(select([owner.stdout],[],[],15)[0])
@@ -266,27 +265,22 @@ with a._ComputeProcess() as child:
             self.assertTrue(line.strip().isdigit(),line)
             pid=int(line)
             self.assertNotEqual(pid,owner.pid)
-            os.kill(pid,signal.SIGSTOP)
+            # Use a process descriptor, never a subsequently recycled PID,
+            # for both the death observation and failure cleanup.
+            pidfd=os.pidfd_open(pid)
+            signal.pidfd_send_signal(pidfd,signal.SIGSTOP)
             owner.kill()
             owner.wait(timeout=10)
-            deadline=monotonic()+10
-            while monotonic()<deadline:
-                try:
-                    state=Path(f"/proc/{pid}/stat").read_text().rsplit(")",1)[1].split()[0]
-                except FileNotFoundError:
-                    break
-                if state in ("Z","X"):
-                    break
-                sleep(.02)
-            else:
-                self.fail("compute child still executing after owner death")
+            self.assertTrue(select([pidfd],[],[],10)[0],
+                "compute child still executing after owner death")
         finally:
             if owner.poll() is None:
                 owner.kill()
                 owner.wait(timeout=10)
-            if pid is not None:
+            if pidfd is not None:
                 try:
-                    os.kill(pid,signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                    if not select([pidfd],[],[],0)[0]:
+                        signal.pidfd_send_signal(pidfd,signal.SIGKILL)
+                finally:
+                    os.close(pidfd)
             owner.communicate(timeout=10)
