@@ -23,6 +23,7 @@ One strict UTF-8 JSON object terminated by LF per connection, one LF-terminated 
 | changes | after, limit | Canonical bounded page; after null starts at initialization |
 | next | cursor, wait_ms | Next committed event after exact cursor, or TIMEOUT |
 | analysis | cursor, wait_ms | Derived result for the latest committed cursor; TIMEOUT or SUPERSEDED if unavailable |
+| health | empty object | [Live aggregate resource/health sample](observation-service-health.md); no store replay |
 | shutdown | empty object | STOPPING, followed by graceful owner close |
 
 Cursor validation uses the retained exact committed events. Analysis also checks the current worker version, so a prior valid cursor is SUPERSEDED and a fabricated cursor is INVALID_CURSOR. No raw measurements or actor identifiers appear in successful aggregate output. A caller with socket access may submit synthetic source packets or request shutdown. Input error messages are private to that trusted environment.
