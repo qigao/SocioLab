@@ -28,8 +28,8 @@ The service runs in the foreground under a dedicated Linux service account. An o
 
 Extend the existing real IPC CLI lifecycle test: authenticated restart, admitted real long poll, SIGINT to owner PID, normal timeout delivery, process exit zero, socket removal and unchanged exact receipt/analysis. Extend existing real TLS rotation regression: reject old server under updated client CRL, SIGTERM first actual CLI owner, verify closed audit and no fabricated shutdown RPC, replace both server and publisher certificates with new trust bundles, reject revoked old publisher independently of the ACL, apply and retry through renewed credentials, retain old bytes and exact new START binding. Keep the original real shutdown RPC tests, parent-death and audit failure gates.
 
-Same existing native workflow; 525 planned methods and twelve core + four IPC + four mTLS workloads. No new runtime dependency, compatibility API, extra test method or CI file. No local complete native execution claimed; exact-head CI required.
+Same existing native workflow; [CI #32](https://github.com/qigao/SocioLab/actions/runs/46260680506) passed at `387354361bb0cb86b7cf38b670a5a5f61d2eb8ef`: 525 logged methods and twelve core + four IPC + four mTLS workloads. [Retained native workload evidence](experiments/2026-11-28-llm/native-run-32-observation-lifecycle-validation.json). No new runtime dependency, compatibility API, extra test method or CI file.
 
 ## Next
 
-R5q.7d: protected bounded audit archive/export and explicit retention policy, operational restart/failure evidence and deployment boundary. No public/WAN, multi-tenant, real human observation or scientific qualification.
+[R5q.7d](observation-audit-archive.md): protected bounded audit archive/export and explicit retention policy, operational restart/failure evidence and deployment boundary. No public/WAN, multi-tenant, real human observation or scientific qualification.
