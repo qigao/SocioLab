@@ -23,7 +23,7 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.groups={"groups":[{"group":"fictional-game-one","actors":["fictional-a","fictional-b"]},
             {"group":"fictional-game-two","actors":["fictional-a","fictional-b"]}]}
         self.review={"schema":source.SCHEMA,"doi":source.DOI,"version":source.VERSION,
-            "file_id":"12345","files":{},
+            "file_id":"12345","files":{},"peer_review":None,
             "fields":dict(zip(source.ROLES,self.header)),
             "arm":{"study":"fictional-study-one","condition":"fictional-dynamic"},
             "numeric":{role:{"unit":"fictional-correlation","minimum":"-1","maximum":"1","missing_tokens":["","NA"]}
@@ -50,7 +50,8 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
             writer.writerow(self.header)
             writer.writerows(self.rows)
         self.review["files"]={}
-        for name in source.FILES:
+        files=source.FILES if self.review["peer_review"] is None else (*source.FILES,source.PEER_FILE)
+        for name in files:
             raw=(self.root/name).read_bytes()
             self.review["files"][name]={"sha256":"sha256:"+sha256(raw).hexdigest(),"bytes":len(raw)}
         self.write_review()
@@ -69,6 +70,8 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.assertFalse(complete["source_identity_independently_verified"])
         self.assertFalse(complete["authorization_verified"])
         self.assertIsNone(complete["peer_exposure_coverage"])
+        self.assertIsNone(complete["peer_selection_coverage"])
+        self.assertEqual(complete["peer_review_status"],"NOT_REVIEWED")
         self.assertEqual([r["complete_scalar_groups"] for r in complete["round_coverage"]],[2]*20)
         # The same local actor keys are legitimately reused within distinct
         # declared groups. They are not inferred to be identical persons.
@@ -154,4 +157,106 @@ class AdaptiveTaskSourceTests(unittest.TestCase):
         self.rows[0][4]="21"
         self.write_package()
         with self.assertRaisesRegex(ValueError,"round must be"):
+            self.audit()
+
+
+    def test_reviewed_peer_stage_coverage_and_row_binding(self):
+        # Invented source column; not an inferred Dataverse field. The extract
+        # is a separate review artifact bound to the actual data-row ordinals.
+        self.header.append("fictional_peer_column")
+        for row in self.rows:
+            row.append("opaque-fixture-encoding")
+        self.review["peer_review"]={"stage":"CURRENT_ROUND_EXPOSURE",
+            "source_columns":["fictional_peer_column"],
+            "definition_ref":"fictional codebook current exposure"}
+        records=[]
+        for index,row in enumerate(self.rows,1):
+            gid,actor,round_text=row[2:5]
+            if gid=="fictional-game-two" and round_text=="2" and actor=="fictional-a":
+                records.append({"source_row":index,"status":"UNKNOWN","peers":None})
+            elif gid=="fictional-game-two" and round_text=="3" and actor=="fictional-a":
+                records.append({"source_row":index,"status":"PARTIAL","peers":["fictional-b"]})
+            elif gid=="fictional-game-two" and round_text=="4" and actor=="fictional-a":
+                continue
+            else:
+                records.append({"source_row":index,"status":"COMPLETE",
+                    "peers":["fictional-b"] if actor=="fictional-a" else []})
+        # A duplicate slot cannot supply observed exposure, even though both
+        # source rows have reviewed complete peer lists.
+        duplicate=self.rows[16][:]
+        self.assertEqual(duplicate[4],"5")
+        self.rows.append(duplicate)
+        records.append({"source_row":len(self.rows),"status":"COMPLETE","peers":["fictional-b"]})
+        # A separate missing extract remains at round 4.
+        # An unselected arm record is never a valid extraction target.
+        outside=duplicate[:]
+        outside[1]="fictional-solo"
+        self.rows.append(outside)
+        def save_extract(values):
+            (self.root/source.PEER_FILE).write_text(json.dumps({"rows":values}),encoding="utf-8")
+            self.write_package()
+        save_extract(records)
+        result=self.audit()
+        self.assertEqual(result["peer_review_status"],"DECLARED_EXTRACT_AUDITED")
+        self.assertIsNone(result["peer_selection_coverage"])
+        self.assertFalse(result["peer_encoding_independently_verified"])
+        self.assertFalse(result["empirical_admitted"])
+        exposure=result["peer_exposure_coverage"]
+        rounds=exposure["rounds"]
+        self.assertEqual(rounds[0]["complete_peer_slots"],4)
+        self.assertEqual(rounds[0]["known_empty_complete_slots"],2)
+        self.assertEqual(rounds[0]["known_positive_peer_choices"],2)
+        self.assertEqual(rounds[0]["scalar_and_peer_complete_groups"],2)
+        self.assertEqual(rounds[1]["unknown_peer_slots"],1)
+        self.assertEqual(rounds[2]["partial_peer_slots"],1)
+        self.assertEqual(rounds[2]["known_positive_peer_choices"],2)
+        self.assertEqual(rounds[3]["missing_peer_extract_slots"],1)
+        self.assertEqual(rounds[4]["duplicate_source_row_slots"],1)
+        self.assertEqual(rounds[4]["scalar_and_peer_complete_groups"],1)
+        self.assertEqual(exposure["complete_peer_groups_all_target_rounds"],0)
+        self.assertEqual(exposure["out_of_schedule_extract_rows"],0)
+        self.review["peer_review"]["stage"]="NEXT_ROUND_SELECTION"
+        self.review["peer_review"]["definition_ref"]="fictional codebook next selection"
+        self.write_review()
+        selected=self.audit()
+        self.assertIsNone(selected["peer_exposure_coverage"])
+        selection=selected["peer_selection_coverage"]
+        self.assertEqual(selection["meaning"],"DECLARED_NEXT_ROUND_SELECTION_NOT_REALIZED_EXPOSURE")
+        self.assertEqual(selection["rounds"][0]["stage_unavailable_slots"],4)
+        self.assertIsNone(selection["rounds"][0]["source_round"])
+        self.assertEqual(selection["rounds"][1]["source_round"],1)
+        self.assertEqual(selection["rounds"][1]["complete_peer_slots"],4)
+        self.assertEqual(selection["rounds"][2]["unknown_peer_slots"],1)
+        self.assertEqual(selection["rounds"][5]["duplicate_source_row_slots"],1)
+        self.assertEqual(selection["out_of_schedule_extract_rows"],4)
+        for report in (exposure,selection):
+            for row in report["rounds"]:
+                self.assertEqual(row["planned_actor_slots"],sum(row[key] for key in
+                    ("stage_unavailable_slots","missing_source_row_slots","duplicate_source_row_slots",
+                     "missing_peer_extract_slots","unknown_peer_slots","partial_peer_slots","complete_peer_slots")))
+        self.assertEqual(selected,self.audit())
+        serialized=json.dumps(selected)
+        for private in ("fictional-game-one","fictional-a","fictional-b","fictional_peer_column"):
+            self.assertNotIn(private,serialized)
+        for bad,message in (
+                ({**records[0],"peers":["fictional-a"]},"self or group-external"),
+                ({**records[0],"peers":["fictional-outside"]},"self or group-external"),
+                ({**records[0],"peers":["fictional-b","fictional-b"]},"duplicate"),
+                ({**records[0],"status":"UNKNOWN","peers":[]},"requires null"),
+                ({**records[0],"source_row":len(self.rows)},"distinct selected entry"),
+                ({**records[0],"source_row":records[1]["source_row"]},"distinct selected entry")):
+            with self.subTest(bad=bad):
+                save_extract([bad,*records[1:]])
+                with self.assertRaisesRegex(ValueError,message):
+                    self.audit()
+        save_extract(records)
+        self.review["peer_review"]["source_columns"]=["invented-unmapped-column"]
+        self.write_review()
+        with self.assertRaisesRegex(ValueError,"peer source columns do not match"):
+            self.audit()
+        self.review["peer_review"]["source_columns"]=["fictional_peer_column"]
+        self.write_review()
+        with (self.root/source.PEER_FILE).open("ab") as stream:
+            stream.write(b" ")
+        with self.assertRaisesRegex(ValueError,"fingerprint mismatch"):
             self.audit()
