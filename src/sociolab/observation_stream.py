@@ -16,7 +16,7 @@ from .observation_protocol import _time
 from .observation_point_index import _PointFactIndex
 from .relation_blocks import KIND
 
-SCHEMA="sociolab.observation-tracking-stream-receipt.v1"
+SCHEMA="sociolab.observation-tracking-stream-receipt.v2"
 POINT_KINDS={KIND,"membership.observed","coverage.observed"}
 
 
@@ -219,7 +219,7 @@ class _IncrementalProjection(bridge._Projection):
 
 
 def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None,checkpoint_every=8,
-        change_feed=None,emit_changes=False):
+        change_feed=None,emit_changes=False,analysis_worker=None):
     """Replay once, then emit one aggregate receipt per committed JSONL line.
 
     One process owns the original store lock until EOF. Prepare derived state
@@ -241,4 +241,4 @@ def consume_observation_tracking_stream(path,source,output,*,checkpoint_key=None
         raise ValueError("checkpoint interval requires a checkpoint key")
     return store.consume_observation_stream(path,source,output,
         _projection=projection,_timeline_cache=cache,_recovery=recovery,
-        _feed=change_feed,_emit_changes=emit_changes)
+        _feed=change_feed,_emit_changes=emit_changes,_analysis_worker=analysis_worker)
