@@ -4,7 +4,6 @@ All certificates are generated for this run in a temporary private directory.
 No production key, remote service, or mocked TLS handshake is involved.
 """
 from copy import deepcopy
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -27,61 +26,7 @@ from sociolab import observation_changes as changes
 from sociolab.observation_analysis import analyze_observation_store
 from test_observation_protocol import fixture, ACTORS
 from test_observation_store import request, when
-
-
-def _openssl(*args):
-    subprocess.run(["openssl",*map(str,args)],check=True,
-        stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
-
-
-def _authority(root,name):
-    cert,key=root/(name+".pem"),root/(name+".key")
-    _openssl("req","-x509","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
-        "-nodes","-days","2","-sha256","-subj","/CN="+name,
-        "-addext","basicConstraints=critical,CA:TRUE",
-        "-addext","keyUsage=critical,keyCertSign,cRLSign","-out",cert,"-keyout",key)
-    key.chmod(0o600)
-    return cert,key
-
-
-def _certificate(root,name,authority,serial,*,server=False):
-    cert,key,csr,ext=(root/(name+suffix) for suffix in (".pem",".key",".csr",".ext"))
-    _openssl("req","-new","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
-        "-nodes","-subj","/CN="+name,"-keyout",key,"-out",csr)
-    key.chmod(0o600)
-    ext.write_text("basicConstraints=critical,CA:FALSE\n"
-        "keyUsage=critical,digitalSignature\nextendedKeyUsage="+
-        ("serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n" if server else "clientAuth\n"))
-    ca,ca_key=authority
-    _openssl("x509","-req","-in",csr,"-CA",ca,"-CAkey",ca_key,
-        "-set_serial",serial,"-days","2","-sha256","-extfile",ext,"-out",cert)
-    return cert,key
-
-
-def _trust_bundle(root,name,authority,*,revoked=()):
-    directory=root/name
-    directory.mkdir()
-    ca,key=authority
-    index=directory/"index.txt"
-    index.write_text("")
-    (directory/"serial").write_text("1000\n")
-    (directory/"crlnumber").write_text("1000\n")
-    config=directory/"ca.cnf"
-    config.write_text("[ca]\ndefault_ca=issuer\n[issuer]\n"
-        f"database={index}\nprivate_key={key}\ncertificate={ca}\n"
-        f"new_certs_dir={directory}\nserial={directory/'serial'}\n"
-        f"crlnumber={directory/'crlnumber'}\ndefault_md=sha256\ndefault_crl_days=2\n")
-    for certificate in revoked:
-        _openssl("ca","-config",config,"-revoke",certificate,"-batch")
-    crl=directory/"issuer.crl"
-    _openssl("ca","-config",config,"-gencrl","-out",crl,"-batch")
-    bundle=directory/"trust.pem"
-    bundle.write_bytes(ca.read_bytes()+crl.read_bytes())
-    return bundle
-
-
-def _fingerprint(cert):
-    return sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+from observation_tls_fixture import _authority, _certificate, _trust_bundle, _fingerprint, issue_client
 
 
 @unittest.skipUnless(sys.platform=="linux","supervised TLS owner requires Linux")
@@ -105,11 +50,10 @@ class ObservationTLSTests(unittest.TestCase):
             ("unlisted",[]),
             ("untrusted",[]),
             ("replacement",[])),3):
-            cert,key=_certificate(root,name,other if name=="untrusted" else ca,serial)
-            clients[name]={"schema":service.TLS_CLIENT,"certificate":str(cert),
-                "private_key":str(key),"trust_bundle":str(trust),"server_hostname":"localhost"}
+            client=issue_client(root,name,other if name=="untrusted" else ca,serial,trust)
+            clients[name]=client
             if methods:
-                permissions[_fingerprint(cert)]=methods
+                permissions[_fingerprint(Path(client["certificate"]))]=methods
         cls.base_server_config={"schema":service.TLS_SERVER,"certificate":str(server_cert),
             "private_key":str(server_key),"trust_bundle":str(trust),"permissions":permissions}
         cls.clients=clients
