@@ -95,8 +95,14 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         self.submit(1)
         self.close(8)
         p=bridge._Projection()
+        def visit(state):
+            admitted=deepcopy(state["active"])
+            p.visit(state)
+            self.assertEqual(state["active"],admitted)
+            self.assertEqual([row["view_id"] for row in p.rows[-1]["waves"]],
+                [wave["wave_id"] for wave in self.f["protocol"]["waves"]])
         with _locked_store(self.path) as root:
-            store._load(root,visitor=p.visit)
+            state,_=store._load(root,visitor=visit)
         n=EventDataset.from_mapping(p.network_state["dataset"])
         b=p.behavior
         self.assertNotEqual(n.dataset_id,b.dataset_id)
@@ -106,6 +112,9 @@ class ObservationJournalBridgeTests(unittest.TestCase):
         self.assertEqual(len(relation),1)
         self.assertEqual(relation[0]["payload"]["actors"],ACTORS)
         self.assertEqual(blocks.counts(relation[0]["payload"]["rows"]),(12,4))
+        self.assertEqual(relation[0]["payload"]["rows"],self.p[0]["measurements"])
+        self.assertEqual(state["active"][("w0","relation")]["data"]["measurements"],
+            self.p[0]["measurements"])
         self.assertEqual(len(behavior),4)
         self.assertTrue(all(x["valid_interval"] is None and x["occurred_at"]==when(7)
             and x["recorded_at"]==when(8) for x in relation+behavior))
