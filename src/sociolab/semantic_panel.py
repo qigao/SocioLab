@@ -264,16 +264,39 @@ def append_semantic_wave(dataset, store, plan, panel, *, wave_id, activity_links
     return result
 
 
-def analyze_aligned_source_layers(dataset, store, plan, panel, *, state_directions):
-    """Describe aligned, distinct source measurements at saved wave prefixes.
+_DIRECTIONS=("decreased","same","increased")
 
-    This is an offline synthetic report, not a new panel, prediction feature
-    contract or an admission of independently authenticated observations.
-    """
+
+def _change_directions(before,after):
+    return [None if a is None or b is None else _DIRECTIONS[1+(b>a)-(b<a)]
+        for a,b in zip(before,after)]
+
+
+def _paired_direction_table(left,right,left_values,right_values):
+    counts={x:{y:0 for y in _DIRECTIONS} for x in _DIRECTIONS}
+    left_missing=right_missing=both_missing=0
+    for a,b in zip(left_values,right_values):
+        if a is None and b is None:
+            both_missing+=1
+        elif a is None:
+            left_missing+=1
+        elif b is None:
+            right_missing+=1
+        else:
+            counts[a][b]+=1
+    comparable=len(left_values)-left_missing-right_missing-both_missing
+    return {"left":left,"right":right,
+        "status":"COMPARABLE" if comparable else "NO_KNOWN_OVERLAP",
+        "comparable_actors":comparable,"left_missing_only":left_missing,
+        "right_missing_only":right_missing,"both_missing":both_missing,
+        "direction_counts":counts}
+
+
+def _aligned_source_layer_series(dataset,plan,saved,*,state_directions):
+    """Compute the public aggregate report and private fixed-cohort series once."""
     if (type(state_directions) is not dict or set(state_directions)!={"cooperation","trust"} or
             any(type(v) is not bool for v in state_directions.values())):
         raise ValueError("explicit cooperation and trust direction required")
-    saved=verify_semantic_panel(dataset,store,plan,panel)
     settings=plan["settings"]
     actors=settings["actors"]
     if len(actors)>1000:
@@ -288,8 +311,7 @@ def analyze_aligned_source_layers(dataset, store, plan, panel, *, state_directio
     for action in settings["actions"]:
         measures["expression_person:"+action]="selected_outgoing_person_expression_count"
         measures["expression_topic:"+action]="selected_outgoing_topic_expression_count"
-    directions=("decreased","same","increased")
-    waves,periods=[],[]
+    waves,periods,series=[],[],[]
     prior=None
     for wave in saved["waves"]:
         start,end=wave["window"]["start"],wave["window"]["end"]
@@ -357,36 +379,19 @@ def analyze_aligned_source_layers(dataset, store, plan, panel, *, state_directio
                 for name,unit in measures.items()}})
         if prior is not None:
             previous_wave,old=prior
-            changes={name:[None if a is None or b is None else
-                directions[1+(b>a)-(b<a)] for a,b in zip(old[name],values[name])]
-                for name in measures}
+            changes={name:_change_directions(old[name],values[name]) for name in measures}
             tables=[]
             names=list(measures)
             # Compare each source-network measurement with other distinct
             # layers; do not combine their strengths or units into one score.
             for i,left in enumerate(network_layers):
                 for right in names[i+1:]:
-                    counts={x:{y:0 for y in directions} for x in directions}
-                    left_missing=right_missing=both_missing=0
-                    for a,b in zip(changes[left],changes[right]):
-                        if a is None and b is None:
-                            both_missing+=1
-                        elif a is None:
-                            left_missing+=1
-                        elif b is None:
-                            right_missing+=1
-                        else:
-                            counts[a][b]+=1
-                    comparable=len(actors)-left_missing-right_missing-both_missing
-                    tables.append({"left":left,"right":right,
-                        "status":"COMPARABLE" if comparable else "NO_KNOWN_OVERLAP",
-                        "comparable_actors":comparable,"left_missing_only":left_missing,
-                        "right_missing_only":right_missing,"both_missing":both_missing,
-                        "direction_counts":counts})
+                    tables.append(_paired_direction_table(left,right,changes[left],changes[right]))
             periods.append({"from_wave_id":previous_wave["wave_id"],
                 "to_wave_id":wave["wave_id"],
                 "contiguous_windows":previous_wave["window"]["end"]==start,
                 "tables":tables})
+        series.append(values)
         prior=(wave,values)
     result={"schema":"sociolab.aligned-source-layer-analysis.v1","profile":"SYNTHETIC_RESEARCH_ONLY",
         "plan_hash":plan["plan_hash"],"panel_hash":saved["panel_hash"],
@@ -398,4 +403,11 @@ def analyze_aligned_source_layers(dataset, store, plan, panel, *, state_directio
         "observations_admitted":False,"future_prediction":False,
         "causal_effect_identified":False,"public_release_safe":False}
     result["result_hash"]=_digest(result)
+    return result,series
+
+
+def analyze_aligned_source_layers(dataset,store,plan,panel,*,state_directions):
+    """Describe distinct source measurements at verified saved wave prefixes."""
+    saved=verify_semantic_panel(dataset,store,plan,panel)
+    result,_=_aligned_source_layer_series(dataset,plan,saved,state_directions=state_directions)
     return result
