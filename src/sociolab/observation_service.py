@@ -14,7 +14,8 @@ import socketserver
 import ssl
 import stat
 import sys
-from threading import BoundedSemaphore, Event, Lock, Timer
+from threading import Event, Lock, Timer
+from time import monotonic
 
 from . import observation_store as store
 from .observation_audit import _Audit
@@ -29,7 +30,8 @@ REQUEST="sociolab.observation-service-request.v1"
 RESPONSE="sociolab.observation-service-response.v1"
 TLS_SERVER="sociolab.observation-tls-server.v2"
 TLS_CLIENT="sociolab.observation-tls-client.v2"
-METHODS=frozenset(("submit","head","changes","next","analysis","shutdown"))
+METHODS=frozenset(("submit","head","changes","next","analysis","health","shutdown"))
+HEALTH="sociolab.observation-service-health.v1"
 MAX_PRINCIPALS=128
 MAX_CLIENTS=16
 MAX_WAITERS=8
@@ -200,6 +202,34 @@ class _Handler(socketserver.StreamRequestHandler):
             return
 
 
+class _Capacity:
+    """Nonblocking bounded admission with one authoritative occupancy count."""
+    def __init__(self,limit):
+        self.limit=limit
+        self._lock=Lock()
+        self._in_use=0
+        self._rejected=0
+
+    def acquire(self):
+        with self._lock:
+            if self._in_use==self.limit:
+                self._rejected+=1
+                return False
+            self._in_use+=1
+            return True
+
+    def release(self):
+        with self._lock:
+            if self._in_use==0:
+                raise RuntimeError("unowned service capacity release")
+            self._in_use-=1
+
+    def status(self):
+        with self._lock:
+            return {"limit":self.limit,"in_use":self._in_use,
+                "rejected":self._rejected}
+
+
 class _Server(socketserver.ThreadingMixIn):
     daemon_threads=False
     block_on_close=True
@@ -210,8 +240,9 @@ class _Server(socketserver.ThreadingMixIn):
         self.feed=feed
         self.worker=worker
         self.owner=Lock()
-        self.clients=BoundedSemaphore(MAX_CLIENTS)
-        self.waiters=BoundedSemaphore(MAX_WAITERS)
+        self.clients=_Capacity(MAX_CLIENTS)
+        self.waiters=_Capacity(MAX_WAITERS)
+        self.started=monotonic()
         self.stop=Event()
         self.failure=None
         self.failure_lock=Lock()
@@ -232,7 +263,7 @@ class _Server(socketserver.ThreadingMixIn):
         self.fail(sys.exc_info()[1])
 
     def process_request(self,request,client_address):
-        if not self.clients.acquire(blocking=False):
+        if not self.clients.acquire():
             # Bound handler threads even when every client is stalled.
             self.shutdown_request(request)
             return
@@ -294,13 +325,29 @@ class _Server(socketserver.ThreadingMixIn):
 
     @contextmanager
     def _wait_slot(self):
-        if not self.waiters.acquire(blocking=False):
+        if not self.waiters.acquire():
             raise ObservationServiceError("BUSY","bounded long-poll capacity exhausted")
         try:
             self._running()
             yield
         finally:
             self.waiters.release()
+
+    def _health(self):
+        # These independently locked, inexpensive snapshots deliberately
+        # do not take the writer mutex or replay any observation history.
+        # They are not a cross-component atomic observation checkpoint.
+        import resource
+        usage=resource.getrusage(resource.RUSAGE_SELF)
+        return {"schema":HEALTH,"status":"RUNNING",
+            "transport":"IPC" if self.tls_context is None else "MTLS",
+            "uptime_seconds":monotonic()-self.started,
+            "connections":self.clients.status(),"long_polls":self.waiters.status(),
+            "feed":self.feed.resource_status(),
+            "analysis":self.worker.resource_status(),
+            "audit":None if self.audit is None else self.audit.resource_status(),
+            "owner_process":{"peak_rss_kib":usage.ru_maxrss,
+                "user_cpu_seconds":usage.ru_utime,"system_cpu_seconds":usage.ru_stime}}
 
     def dispatch(self,request,principal):
         _fields(request,("schema","method","params"))
@@ -364,6 +411,9 @@ class _Server(socketserver.ThreadingMixIn):
                     raise
                 except ValueError as error:
                     raise ObservationServiceError("INVALID_CURSOR",str(error)) from error
+        if method=="health":
+            _fields(params,())
+            return self._health()
         if method=="shutdown":
             _fields(params,())
             with self.owner:
