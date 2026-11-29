@@ -46,6 +46,7 @@ CASES={
     "actor-250":(250,4,"sparse",0,0),
     "actor-1000":(1000,4,"sparse",0,0),
     "actor-1000-partial":(1000,4,"sparse-partial",0,0),
+    "actor-1000-two-edge":(1000,4,"sparse-two",0,0),
 }
 BASE=datetime(2027,1,1,tzinfo=timezone.utc)
 TAIL=3
@@ -89,7 +90,7 @@ def _workload(case):
         relation=op.observation_packet_template(frozen,stream="relation",wave_id=wave["wave_id"])
         relation["actor_status"]=["PRESENT"]*n
         relation["source_revision"]=f"relation-{i}"
-        degree=n//2 if density=="dense" else 1
+        degree=n//2 if density=="dense" else 2 if density=="sparse-two" else 1
         # Ensure every row has exactly the declared number of off-diagonal
         # edges even when the rotating offset wraps across the diagonal.
         if density=="sparse-partial":
@@ -161,6 +162,10 @@ TARGETS=(
     ("timeline",store,"_report"),
     ("community_structure",timeline,"_structure_summary"),
     ("adjacent_community",timeline,"_community_changes"),
+    ("community_detection",timeline,"community_report"),
+    ("community_lineage",timeline,"compare_communities"),
+    ("component_structure",timeline,"_component_structure"),
+    ("exact_betweenness",timeline.nx,"betweenness_centrality"),
     ("indexed_journal_import",stream,"ingest_records"),
     ("bridge_journal_import",bridge,"ingest_records"),
     ("original_journal_import",network_tracking,"ingest_records"),
@@ -330,9 +335,9 @@ def benchmark_case(case):
                 "live_known_zero_counts":[w["explicit_zero_dyad_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
                 "live_endpoint_counts":[c["relation"]["transition_counts"]
                     for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
-                "live_structure_reasons":[wave["network_structure"]["reason"]
+                "live_structure_summaries":[wave["network_structure"]
                     for wave in rows[-1]["receipt"]["timeline"]["waves"]],
-                "live_adjacent_structure_status":[c["structure"]["status"]
+                "live_adjacent_structure_summaries":[c["structure"]
                     for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
                 "final_adjacent_tracking_reasons":[row["transition"]["views"][0]["comparison_reason"]
                     for row in oracle["adjacent_point_tracking"]],

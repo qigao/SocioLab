@@ -212,7 +212,7 @@ class ObservationStoreTests(unittest.TestCase):
         path=self.path/"00000002.json"
         saved=json.loads(path.read_text())
         old=deepcopy(saved)
-        old["schema"]="sociolab.observation-store-checkpoint.v1"
+        old["schema"]="sociolab.observation-store-checkpoint.v2"
         old["content_hash"]=_digest({k:v for k,v in old.items() if k!="content_hash"})
         path.write_text(json.dumps(old))
         with self.assertRaisesRegex(ValueError,"invalid observation checkpoint sequence or schema"):

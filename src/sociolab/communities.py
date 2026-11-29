@@ -132,13 +132,20 @@ def compare_communities(before_partition, after_partition, *, observable=None) -
     overlap_graph = nx.Graph()
     overlap_graph.add_nodes_from(("before", i) for i in range(len(before)))
     overlap_graph.add_nodes_from(("after", j) for j in range(len(after)))
-    overlaps = []
-    for i, old in enumerate(old_sets):
-        for j, new in enumerate(new_sets):
-            shared = old & new
-            if shared:
-                overlap_graph.add_edge(("before", i), ("after", j), weight=len(shared))
-                overlaps.append((i, j, shared))
+    # Every observable member belongs to exactly one community on each
+    # side. Materialize only nonempty intersections, in canonical order,
+    # instead of visiting the Cartesian product of communities.
+    old_owner = {actor: i for i, group in enumerate(old_sets) for actor in group}
+    new_owner = {actor: j for j, group in enumerate(new_sets) for actor in group}
+    shared_members = {}
+    for actor in observed:
+        key = (old_owner[actor], new_owner[actor])
+        shared_members.setdefault(key, set()).add(actor)
+    overlaps = [(i, j, shared_members[i, j]) for i, j in sorted(shared_members)]
+    for i, j, shared in overlaps:
+        overlap_graph.add_edge(("before", i), ("after", j), weight=len(shared))
+    # The same exact weighted matching objective and canonical graph
+    # ordering are retained; only construction of its sparse edges changes.
     matching = nx.max_weight_matching(overlap_graph, weight="weight", maxcardinality=False)
     pairs = []
     for a, b in matching:
@@ -148,6 +155,7 @@ def compare_communities(before_partition, after_partition, *, observable=None) -
     pairs.sort()
     old_labels = [f"c{i}" for i in range(len(before))]
     inherited = {j: old_labels[i] for i, j in pairs}
+    matched_before = {i for i, _ in pairs}
     new_labels = []
     next_label = len(before)
     for j in range(len(after)):
@@ -168,7 +176,7 @@ def compare_communities(before_partition, after_partition, *, observable=None) -
             "before_id": old_labels[i], "after_id": new_labels[j],
             "before_index": i, "after_index": j, "members": sorted(shared),
             "overlap_count": len(shared),
-            "jaccard": len(shared) / len(old_sets[i] | new_sets[j]),
+            "jaccard": len(shared) / (len(old_sets[i]) + len(new_sets[j]) - len(shared)),
             "retention": len(shared) / len(old_sets[i]),
             "contribution": len(shared) / len(new_sets[j]),
             "events": events or ["continuation"],
@@ -207,7 +215,7 @@ def compare_communities(before_partition, after_partition, *, observable=None) -
         "common_observable": sorted(observed), "entered": sorted(new_nodes - old_nodes),
         "left": sorted(old_nodes - new_nodes), "unobserved_common": sorted(common - observed),
         "lineage": lineage, "matches": matches,
-        "unmatched_before_ids": [old_labels[i] for i in range(len(before)) if i not in {p[0] for p in pairs}],
+        "unmatched_before_ids": [old_labels[i] for i in range(len(before)) if i not in matched_before],
         "unmatched_after_ids": [new_labels[j] for j in range(len(after)) if j not in inherited],
         "membership_stability": {
             "same_partition": (
