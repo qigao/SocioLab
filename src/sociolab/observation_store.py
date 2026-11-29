@@ -1,0 +1,266 @@
+"""Local append-only receipt versions for synthetic observation packets.
+
+Reuse the existing POSIX single-writer and immutable atomic-file commit
+primitives. Only the initial protocol and one request per checkpoint are
+retained; replay reconstructs current packet versions and aggregate reports.
+"""
+from copy import deepcopy
+import json
+from pathlib import Path
+import stat
+
+from . import observation_protocol as op
+from .observation_timeline import _timeline
+from .semantic_llm import _digest
+from .tracking_store import (_locked_store, _publish, _fsync_directory, _write_receipt,
+    _FINAL, _PENDING, MAX_LINE_CHARACTERS)
+from ._json import unique_object
+
+CHECKPOINT="sociolab.observation-store-checkpoint.v1"
+REQUEST="sociolab.observation-store-request.v1"
+RECEIPT="sociolab.observation-store-receipt.v1"
+MAX_REQUESTS=1024
+OPERATIONS=("submit","revise","retract","advance")
+
+
+def _private_root(root):
+    if stat.S_IMODE(root.stat().st_mode)&0o077:
+        raise ValueError("observation store directory must be private (no group/other permissions)")
+
+
+def _checkpoint(sequence,previous,frozen,request,report,slots,withdrawal):
+    value={"schema":CHECKPOINT,"sequence":sequence,"previous_checkpoint_hash":previous,
+        "frozen":deepcopy(frozen),"request":deepcopy(request),"timeline":report,
+        "slots":slots,"withdrawal_seen":withdrawal}
+    value["content_hash"]=_digest(value)
+    return value
+
+
+def _report(state,at):
+    frozen=state["frozen"]
+    protocol,spec=op._replay(frozen)
+    instant=op._time(at)
+    if not op._time(protocol["registered_at"])<=instant<op._time(protocol["retention_until"]):
+        raise ValueError("observation store instant outside declared retention window")
+    return _timeline(frozen,protocol,spec,instant,state["active"],state["withdrawal"],at)
+
+
+def _slots(state):
+    rows=[]
+    for key in sorted(state["heads"]):
+        active=state["active"].get(key)
+        rows.append({"wave_id":key[0],"stream":key[1],"version_count":state["counts"][key],
+            "status":"ACTIVE" if active is not None else "RETRACTED",
+            "active_packet_hash":None if active is None else active["hash"],
+            "latest_version_hash":state["heads"][key]})
+    return rows
+
+
+def _initial(frozen):
+    protocol,_=op._replay(frozen)
+    if protocol["origin"]!="synthetic":
+        raise ValueError("receipt store currently admits synthetic protocols only")
+    state={"frozen":deepcopy(frozen),"active":{},"heads":{},"counts":{},
+        "source_revisions":set(),"withdrawal":False,"requests":{}}
+    report=_report(state,protocol["registered_at"])
+    checkpoint=_checkpoint(0,None,state["frozen"],None,report,[],False)
+    state["head"]=checkpoint
+    return state
+
+
+def _request_fields(request):
+    op._fields(request,"schema request_id operation at packet predecessor review_ref","observation store request")
+    if request["schema"]!=REQUEST:
+        raise ValueError("unsupported observation store request schema")
+    op._id(request["request_id"],"request ID")
+    if request["operation"] not in OPERATIONS:
+        raise ValueError("unsupported observation store operation")
+    op._time(request["at"])
+    kind=request["operation"]
+    if kind in ("submit","revise"):
+        if type(request["packet"]) is not dict or request["packet"].get("received_at","missing") is not None:
+            raise ValueError("packet must have null receipt time; store assigns request time")
+    elif request["packet"] is not None:
+        raise ValueError("operation requires a null packet")
+    if kind in ("revise","retract"):
+        if type(request["predecessor"]) is not str:
+            raise ValueError("revision or retraction requires exact active predecessor hash")
+        ref=request["review_ref"]
+        if type(ref) is not str or not ref.startswith("synthetic-review:") or len(ref)<=len("synthetic-review:"):
+            raise ValueError("explicit synthetic review reference required")
+        op._text(ref,"review reference")
+    elif request["predecessor"] is not None or request["review_ref"] is not None:
+        raise ValueError("submit and advance require null predecessor and review reference")
+
+
+def _next(state,request):
+    _request_fields(request)
+    rid=request["request_id"]
+    if rid in state["requests"]:
+        raise ValueError("committed request ID cannot be appended again")
+    head=state["head"]
+    if head["sequence"]>=MAX_REQUESTS:
+        raise ValueError("observation store request budget exceeded")
+    at=request["at"]
+    if op._time(at)<=op._time(head["timeline"]["as_of"]):
+        raise ValueError("receipt/advance instant must strictly increase")
+    protocol,spec=op._replay(state["frozen"])
+    instant=op._time(at)
+    if instant>=op._time(protocol["retention_until"]):
+        raise ValueError("observation store instant outside declared retention window")
+    out={**state,"active":dict(state["active"]),"heads":dict(state["heads"]),
+        "counts":dict(state["counts"]),"source_revisions":set(state["source_revisions"]),
+        "requests":dict(state["requests"])}
+    kind=request["operation"]
+    predecessor=request["predecessor"]
+    key=None
+    if kind in ("revise","retract"):
+        matches=[k for k,p in state["active"].items() if p["hash"]==predecessor]
+        if len(matches)!=1:
+            raise ValueError("predecessor is not an exact current active packet")
+        key=matches[0]
+    if kind in ("submit","revise"):
+        raw=deepcopy(request["packet"])
+        raw["received_at"]=at
+        packet=op._packet(raw,protocol,spec,state["frozen"]["protocol_hash"],instant)
+        slot=(raw["wave_id"],raw["stream"])
+        if kind=="submit":
+            if slot in state["heads"]:
+                raise ValueError("wave stream already has a receipt history")
+            key=slot
+        elif slot!=key:
+            raise ValueError("replacement packet must keep its predecessor wave and stream")
+        revision=(raw["source_system"],raw["source_revision"])
+        if revision in state["source_revisions"]:
+            raise ValueError("source revision already used in receipt history")
+        out["source_revisions"].add(revision)
+        out["active"][key]=packet
+        out["heads"][key]=packet["hash"]
+        out["counts"][key]=out["counts"].get(key,0)+1
+        out["withdrawal"]|="WITHDRAWN" in raw["actor_status"]
+    elif kind=="retract":
+        del out["active"][key]
+        out["heads"][key]=_digest({"retracted":predecessor,"request":request})
+        out["counts"][key]+=1
+    report=_report(out,at)
+    checkpoint=_checkpoint(head["sequence"]+1,head["content_hash"],None,request,report,
+        _slots(out),out["withdrawal"])
+    out["head"]=checkpoint
+    out["requests"][rid]={"request_hash":_digest(request),"sequence":checkpoint["sequence"],
+        "checkpoint_hash":checkpoint["content_hash"]}
+    return out
+
+
+def _paths(root):
+    _private_root(root)
+    paths=[]
+    for path in root.iterdir():
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("observation store entries must be regular nonsymlink files")
+        if _FINAL.fullmatch(path.name):
+            paths.append(path)
+        elif path.name!=".writer.lock" and not _PENDING.fullmatch(path.name):
+            raise ValueError("unexpected observation store filename")
+    paths.sort()
+    if not paths or len(paths)>MAX_REQUESTS+1:
+        raise ValueError("observation store must have a bounded initial checkpoint and history")
+    return paths
+
+
+def _load(root,*,sequence=None):
+    if sequence is not None and (type(sequence) is not int or sequence<0):
+        raise ValueError("checkpoint sequence must be a nonnegative integer")
+    state=None
+    selected=None
+    for i,path in enumerate(_paths(root)):
+        if path.name!=f"{i:08d}.json":
+            raise ValueError("observation checkpoint sequence has a gap")
+        saved=op.read_study_json(path)
+        op._fields(saved,"schema sequence previous_checkpoint_hash frozen request timeline slots withdrawal_seen content_hash",
+            "observation checkpoint")
+        if saved["schema"]!=CHECKPOINT or type(saved["sequence"]) is not int or saved["sequence"]!=i:
+            raise ValueError("invalid observation checkpoint sequence or schema")
+        if saved["content_hash"]!=_digest({k:v for k,v in saved.items() if k!="content_hash"}):
+            raise ValueError("observation checkpoint digest mismatch")
+        state=_initial(saved["frozen"]) if i==0 else _next(state,saved["request"])
+        if state["head"]!=saved:
+            raise ValueError("observation checkpoint differs from exact receipt replay")
+        if i==sequence:
+            selected=saved
+    if sequence is not None and selected is None:
+        raise ValueError("requested observation checkpoint not found")
+    return state,selected if sequence is not None else state["head"]
+
+
+def _receipt(state,checkpoint,status):
+    request=checkpoint["request"]
+    timeline=checkpoint["timeline"]
+    return {"schema":RECEIPT,"status":status,"sequence":checkpoint["sequence"],
+        "head_sequence":state["head"]["sequence"],"checkpoint_hash":checkpoint["content_hash"],
+        "previous_checkpoint_hash":checkpoint["previous_checkpoint_hash"],
+        "protocol_hash":state["frozen"]["protocol_hash"],"as_of":timeline["as_of"],
+        "request_id":None if request is None else request["request_id"],
+        "operation":"initialize" if request is None else request["operation"],
+        "superseded_packet_hash":None if request is None else request["predecessor"],
+        "timeline":deepcopy(timeline),"slots":deepcopy(checkpoint["slots"]),
+        "withdrawal_seen":checkpoint["withdrawal_seen"],
+        "receipt_times_authenticated":False,"historical_reports_rewritten":False,
+        "review_authority_verified":False,"observations_admitted":False,
+        "contains_raw_measurements":False,"public_release_safe":False}
+
+
+def initialize_observation_store(path,frozen):
+    state=_initial(frozen)
+    with _locked_store(path,create=True) as root:
+        _private_root(root)
+        _publish(root,state["head"])
+        _fsync_directory(root.parent)
+    return _receipt(state,state["head"],"INITIALIZED")
+
+
+def inspect_observation_store(path,*,sequence=None):
+    """Replay all commits and return the requested historical/current summary."""
+    with _locked_store(path) as root:
+        state,checkpoint=_load(root,sequence=sequence)
+    return _receipt(state,checkpoint,"INSPECTED")
+
+
+def _commit(root,state,request):
+    _request_fields(request)
+    known=state["requests"].get(request["request_id"])
+    if known is not None:
+        if known["request_hash"]!=_digest(request):
+            raise ValueError("request ID reused with different content")
+        saved=op.read_study_json(root/f"{known['sequence']:08d}.json")
+        if saved["content_hash"]!=known["checkpoint_hash"]:
+            raise ValueError("duplicate request checkpoint binding mismatch")
+        return state,_receipt(state,saved,"DUPLICATE")
+    next_state=_next(state,request)
+    _publish(root,next_state["head"])
+    return next_state,_receipt(next_state,next_state["head"],"APPLIED")
+
+
+def consume_observation_stream(path,source,output):
+    """Commit one local receipt/control per JSONL line, acknowledge after publish.
+
+    EOF stops normally. An invalid line stops without committing that line;
+    earlier commits remain. Retry the identical request ID after output loss.
+    """
+    def invalid(_):
+        raise ValueError("nonfinite request JSON number")
+    processed=0
+    with _locked_store(path) as root:
+        state,_=_load(root)
+        while True:
+            line=source.readline(MAX_LINE_CHARACTERS+1)
+            if not line:
+                return processed
+            processed+=1
+            if len(line)>MAX_LINE_CHARACTERS:
+                raise ValueError("observation request exceeds line budget")
+            try:
+                request=json.loads(line,object_pairs_hook=unique_object,parse_constant=invalid)
+                state,receipt=_commit(root,state,request)
+            except ValueError as error:
+                raise ValueError(f"observation input line {processed}: {error}") from error
+            _write_receipt(output,receipt)
