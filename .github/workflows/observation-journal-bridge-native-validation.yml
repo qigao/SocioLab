@@ -538,6 +538,20 @@ jobs:
                           expected_joint["decreased"]["same"]=decreases
                           expected_joint["increased"]["same"]=n-decreases
                       assert table["counts"]==expected_joint
+                      states=("unchanged","additions_only","removals_only",
+                          "mixed_balanced","mixed_net_increase","mixed_net_decrease")
+                      expected_turnover={b:{state:0 for state in states}
+                          for b in ("decreased","same","increased")}
+                      expected_partner_changes={b:{"additions":0,"removals":0}
+                          for b in ("decreased","same","increased")}
+                      if not partial:
+                          # Rotating equal-degree partner sets lose one and
+                          # gain one known partner per actor and direction.
+                          for behavior,count in (("decreased",decreases),("increased",n-decreases)):
+                              expected_turnover[behavior]["mixed_balanced"]=count
+                              expected_partner_changes[behavior]={"additions":count,"removals":count}
+                      assert table["turnover_counts"]==expected_turnover
+                      assert table["partner_change_counts"]==expected_partner_changes
               comparison=("incomplete_before_or_after_coverage" if partial else
                           "analysis_budget_exceeded" if n>MAX_ANALYSIS_NODES or edges>MAX_ANALYSIS_EDGES else None)
               assert v["final_adjacent_tracking_reasons"]==[comparison]*(w-2)+["incomplete_before_or_after_coverage"]
