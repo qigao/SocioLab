@@ -10,7 +10,7 @@ from . import observation_store as store
 from . import observation_timeline as timeline
 from . import network_tracking as tracking
 from . import snapshots
-from .events import EventDataset, ingest_records
+from .events import EventDataset, ingest_records, _FixedRosterJournal
 from .semantic_llm import _digest
 from .observation_protocol import _time
 from .observation_point_index import _PointFactIndex
@@ -44,7 +44,8 @@ class _IncrementalProjection(bridge._Projection):
         self.index_lookups=0
         self.network_index=None
         self.behavior_index=None
-        self._network=None
+        self._network_admission=None
+        self._behavior_admission=None
         self.recovery=None
 
     def visit(self,state):
@@ -59,15 +60,15 @@ class _IncrementalProjection(bridge._Projection):
 
     def _initialize_network(self,dataset,registration):
         result=super()._initialize_network(dataset,registration)
-        self._network=dataset
+        self._network_admission=_FixedRosterJournal(dataset,POINT_KINDS)
         return result
 
     def _load_network(self):
         # This EventDataset is immutable and was admitted by the original
         # importer; no serialized caller state is accepted on this path.
-        if self._network is None:
+        if self._network_admission is None:
             raise RuntimeError("owned network journal is not initialized")
-        return self._network
+        return self._network_admission.dataset
 
     def _batches(self,n,b,network,behavior,checkpoint):
         return (bridge._batch_from_heads(self.network_index.heads,network,checkpoint),
@@ -76,7 +77,11 @@ class _IncrementalProjection(bridge._Projection):
     def _ingest_behavior(self,dataset,batch,at):
         if not batch:
             return dataset
-        updated=ingest_records(dataset,batch,received_at=at)
+        if self._behavior_admission is None:
+            updated=ingest_records(dataset,batch,received_at=at)
+            self._behavior_admission=_FixedRosterJournal(updated,{"actor.attribute.observed"})
+        else:
+            updated=self._behavior_admission.append(batch,received_at=at)
         self.behavior_index.append(updated.records[self.behavior_index.count:])
         return updated
 
@@ -105,7 +110,7 @@ class _IncrementalProjection(bridge._Projection):
             raise RuntimeError("point index and tracker cutoff differ")
         if not batch:
             return {"state":before,"transition":tracking._transition(before,before,_owned=True)}
-        updated=ingest_records(dataset,batch,received_at=at)
+        updated=self._network_admission.append(batch,received_at=at)
         records=updated.records
         tail=records[self.network_index.count:]
         dirty=self.network_index.append(tail)
@@ -129,7 +134,6 @@ class _IncrementalProjection(bridge._Projection):
                 views.append(_rebind(old,len(records),prefix))
                 self.rebindings+=1
         after=tracking._state(updated,deepcopy(registered),views,before["sequence"]+1,before["content_hash"])
-        self._network=updated
         return {"state":after,"transition":tracking._transition(before,after,_owned=True)}
 
     def restore(self,state,network_state,behavior,rows):
@@ -162,7 +166,8 @@ class _IncrementalProjection(bridge._Projection):
             if tracking._fingerprints(snapshot)!=view["fingerprints"]:
                 raise ValueError("cached snapshot fingerprints differ")
         self.network_state=network_state
-        self._network=network
+        self._network_admission=_FixedRosterJournal(network,POINT_KINDS)
+        self._behavior_admission=_FixedRosterJournal(behavior,{"actor.attribute.observed"})
         self.behavior=behavior
         self.rows=rows
         self.last=state

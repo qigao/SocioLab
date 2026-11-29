@@ -6,9 +6,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from sociolab.events import EventDataset, ingest_records, load_event_dataset, parse_time
+from sociolab import events
+from sociolab.events import EventDataset, ingest_records, load_event_dataset, parse_time, _FixedRosterJournal
 
 
 RECEIPT = "2026-11-27T10:00:00.000001Z"
@@ -292,6 +294,105 @@ class EventDatasetTest(unittest.TestCase):
         for value in (0, "2026-11-27", "2026-11-27T10:00:00", "2026-11-27T10:00:00+09:00", "2026-11-27T10:00:00.1234567Z", "2026-02-30T10:00:00Z"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_time(value, utc)
+
+
+class FixedRosterAdmissionTests(unittest.TestCase):
+    KINDS={"relation.observed", "membership.observed", "coverage.observed",
+           "actor.attribute.observed"}
+
+    def base(self):
+        return ingest_records(empty_dataset(), [entity_record("alice"), entity_record("bob")],
+                              received_at=RECEIPT)
+
+    def relation(self, rid="r1", *, strength=1, **kwargs):
+        return raw_record(rid, "relation.observed", {
+            "layer":"trust", "source":"alice", "target":"bob", "directed":True, "strength":strength,
+        }, **kwargs)
+
+    def test_tail_admission_matches_original_importer_and_exact_duplicate_semantics(self):
+        base=self.base()
+        owner=_FixedRosterJournal(base,self.KINDS)
+        original=base
+        first=self.relation()
+        revised=self.relation("r2",fact_id="r1",supersedes="r1",strength=0.0)
+        retract=raw_record("r3","relation.observed",None,fact_id="r1",
+                           supersedes="r2",operation="retract")
+        restored=self.relation("r4",fact_id="r1",supersedes="r3",strength=0)
+        coverage=raw_record("coverage","coverage.observed",{
+            "population":"cohort","layer":"trust","actors":["alice","bob"],"status":"complete"
+        },valid_interval=[0,1])
+        for batch in ([first,deepcopy(first),coverage],[revised,retract,restored],
+                      [first,restored]):
+            original=ingest_records(original,batch,received_at=LATER)
+            updated=owner.append(batch,received_at=LATER)
+            self.assertEqual(updated.to_dict(),original.to_dict())
+            self.assertEqual(updated.content_hash,original.content_hash)
+            self.assertEqual(EventDataset.from_mapping(updated.to_dict()),updated)
+        self.assertIs(owner.append([first,restored],received_at="2026-01-01T00:00:00Z"),updated)
+        self.assertEqual(updated.as_known()[-1]["record_id"],"r4")
+        self.assertEqual(len(base.records),2)
+        updated.records[-1]["payload"]["strength"]=100
+        self.assertEqual(owner.dataset.as_known()[-1]["payload"]["strength"],0)
+
+    def test_invalid_tail_matches_public_validation_and_is_atomic(self):
+        first=self.relation()
+        revision=self.relation("r2",fact_id="r1",supersedes="r1",strength=0)
+        base=ingest_records(self.base(),[first,revision],received_at=LATER)
+        staged=self.relation("staged",fact_id="new")
+        wrong_person=self.relation("bad-person")
+        wrong_person["payload"]["target"]="unknown"
+        self_tie=self.relation("self-tie")
+        self_tie["payload"]["target"]="alice"
+        duplicate=deepcopy(first)
+        duplicate["payload"]["strength"]=1.0
+        bads=[
+            self.relation("fork",fact_id="r1",supersedes="r1"),
+            self.relation("missing",fact_id="r1",supersedes="not-present"),
+            self.relation("second-root",fact_id="r1"),
+            self.relation("cross-fact",fact_id="other",supersedes="r2"),
+            self.relation("cross-source",fact_id="r1",supersedes="r2",system="other"),
+            raw_record("cross-kind","actor.attribute.observed",{"actor":"alice","name":"score","value":1},
+                       fact_id="r1",supersedes="r2"),
+            wrong_person,self_tie,duplicate,
+        ]
+        for bad in bads:
+            with self.subTest(record=bad["record_id"]):
+                owner=_FixedRosterJournal(base,self.KINDS)
+                with self.assertRaises(ValueError) as expected:
+                    ingest_records(base,[staged,bad],received_at=LATER)
+                with self.assertRaises(ValueError) as actual:
+                    owner.append([staged,bad],received_at=LATER)
+                self.assertEqual(str(actual.exception),str(expected.exception))
+                self.assertIs(owner.dataset,base)
+                self.assertEqual(owner.append([staged],received_at=LATER),
+                                 ingest_records(base,[staged],received_at=LATER))
+        owner=_FixedRosterJournal(base,self.KINDS)
+        with self.assertRaisesRegex(ValueError,"nondecreasing"):
+            owner.append([staged],received_at=RECEIPT)
+        self.assertIs(owner.dataset,base)
+
+    def test_restored_admission_validates_only_new_receipts_and_keeps_public_boundary(self):
+        batch=[self.relation(f"r{i}") for i in range(120)]
+        admitted=ingest_records(self.base(),batch,received_at=LATER)
+        owner=_FixedRosterJournal(EventDataset.from_mapping(admitted.to_dict()),self.KINDS)
+        fresh=self.relation("next",fact_id="r119",supersedes="r119",strength=0)
+        with patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as accepted, \
+                patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as full:
+            result=owner.append([batch[0],fresh],received_at=LATER)
+            self.assertEqual(accepted.call_count,1)
+            self.assertEqual(full.call_count,0)
+        self.assertEqual(result,ingest_records(admitted,[batch[0],fresh],received_at=LATER))
+        with patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as accepted:
+            EventDataset.from_mapping(result.to_dict())
+            self.assertEqual(accepted.call_count,len(result.records))
+        identity=raw_record("alias","identity.mapped",{"alias":"alice","canonical":"bob"})
+        for raw in (entity_record("carol"),identity):
+            with self.assertRaisesRegex(ValueError,"immutable roster"):
+                owner.append([raw],received_at=LATER)
+        with self.assertRaisesRegex(ValueError,"immutable initial person"):
+            _FixedRosterJournal(ingest_records(self.base(),[self.relation(),entity_record("carol")],
+                received_at=LATER),self.KINDS)
+        self.assertEqual(owner.dataset,result)
 
 
 if __name__ == "__main__":
