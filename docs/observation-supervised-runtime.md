@@ -26,7 +26,7 @@ Migrate the existing three worker regressions to the direct child/pipe implement
 
 Extend the existing mTLS stalled-handshake test so the original client stays connected until the total lifetime watchdog reclaims its slot. Extend malformed-frame rejection to deeply nested JSON. Add one actual drip-fed IPC incomplete-frame regression that proves a client cannot indefinitely occupy a slot by sending bytes below the idle-timeout interval.
 
-Run the existing native workflow: 518 planned test methods, twelve core workloads and four IPC service workloads. Preserve existing exact observation, analysis and receipt/storage parity gates. No duplicate CI file, runtime dependency or synthetic latency SLA. Native results for this change are pending.
+Run the existing native workflow: 518 planned test methods, twelve core workloads and four IPC service workloads. Preserve existing exact observation, analysis and receipt/storage parity gates. No duplicate CI file, runtime dependency or synthetic latency SLA. [Native CI #25](https://github.com/qigao/SocioLab/actions/runs/46252014615) passed at bfdfa992860c213cfcc15a0d00b26ba6b1895ddd: 523 test methods, twelve core and four IPC workloads, including the group-betweenness correction and all actual supervision/transport fault gates. See [retained native evidence](experiments/2026-11-28-llm/native-run-25-observation-supervision-validation.json).
 
 ## Next R5q.5b
 
