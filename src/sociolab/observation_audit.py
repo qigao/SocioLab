@@ -106,3 +106,37 @@ class _Audit:
                     incomplete_intents=sorted(self.open_requests))
         finally:
             self.stream.close()
+
+
+def _verify_closed_records(records):
+    """Verify the chain and intent/outcome pairing of a completed listener.
+
+    Shared native acceptance check for the actual retained audit records,
+    not a signature verifier or reconstruction of an interrupted log.
+    """
+    if (not 2<=len(records)<=2*MAX_AUDIT_REQUESTS+2 or
+            records[0]["kind"]!="START" or records[-1]["kind"]!="STOP"):
+        raise ValueError("audit does not have a bounded completed lifetime")
+    previous=None
+    intents={}
+    outcomes={}
+    for i,record in enumerate(records):
+        if (record["schema"]!=SCHEMA or type(record["sequence"]) is not int or
+                record["sequence"]!=i or record["previous_hash"]!=previous or
+                record["record_hash"]!=_digest({k:v for k,v in record.items() if k!="record_hash"})):
+            raise ValueError("audit record sequence or hash chain differs")
+        previous=record["record_hash"]
+        if 0<i<len(records)-1:
+            if record["kind"]=="INTENT":
+                intents[i]=record
+            elif record["kind"]=="OUTCOME":
+                ticket=record["intent"]
+                if type(ticket) is not int or ticket not in intents or ticket in outcomes:
+                    raise ValueError("audit outcome has no unique preceding intent")
+                outcomes[ticket]=record
+            else:
+                raise ValueError("unexpected audit record in listener lifetime")
+    if (len(intents)>MAX_AUDIT_REQUESTS or
+            records[-1]["incomplete_intents"]!=sorted(intents.keys()-outcomes.keys())):
+        raise ValueError("audit intent budget or incomplete intent summary differs")
+    return intents,outcomes
