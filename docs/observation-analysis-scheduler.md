@@ -12,7 +12,7 @@ The only structural enrichment implementation is the original timeline analysis 
 
 ## Owner-local worker
 
-The stream accepts an optional explicit ObservationAnalysisWorker alongside the existing ObservationChangeFeed. The writer starts it from the verified starting receipt, offers each APPLIED commit after publication and before acknowledgement, and never offers a duplicate receipt. The worker has one executing job and at most one pending latest job. New committed versions replace pending work and invalidate the older published result. The worker uses the existing timeline cache for unchanged wave partitions/centrality and unchanged adjacent lineage. No unbounded analysis queue or second authoritative log.
+The stream accepts an optional explicit ObservationAnalysisWorker alongside the existing ObservationChangeFeed. The writer starts it from the verified starting receipt, offers each APPLIED commit after publication and before acknowledgement, and never offers a duplicate receipt. The worker has one executing job and at most one pending latest job. New committed versions replace pending work and invalidate the older published result. The worker uses the existing timeline cache for unchanged wave partitions/centrality and unchanged adjacent lineage. In [R5q.3](observation-process-analysis.md), that cache and computation move to one spawned compute process; the parent thread coordinates tasks only. No unbounded analysis queue or second authoritative log.
 
 A result is published only if its cursor still equals the latest offered committed cursor. A consumer requests that exact cursor with wait_for(cursor, timeout). Superseded cursors raise AnalysisSuperseded; forged/future cursors are rejected; a pending computation can time out. Results returned to consumers are copies, not mutable worker state. Withdrawal immediately invalidates the previous current result at the offer boundary and causes the new result to withhold analysis. A running NetworkX operation is not forcibly interrupted; superseded output is discarded, and the latest task runs next.
 
@@ -35,7 +35,7 @@ The explicit query command captures a fully verified current store snapshot unde
 python -m sociolab observation analyze private-store
 ```
 
-The returned cursor identifies the captured commit, not necessarily the latest commit at query completion. The offline command cannot capture a snapshot while the existing long-lived writer holds its exclusive lock. Live consumers use the owner-local worker. The worker is a Python thread; it avoids synchronous graph waits but does not guarantee simultaneous CPU execution or parallel throughput under the GIL. No external transport, remote authentication or durable result queue is introduced in this step.
+The returned cursor identifies the captured commit, not necessarily the latest commit at query completion. The offline command cannot capture a snapshot while the existing long-lived writer holds its exclusive lock. Live consumers use the owner-local worker. The original R5q.1 thread-only compute implementation is replaced by the [R5q.3 spawned process](observation-process-analysis.md). The [private Unix-domain service](observation-local-service.md) uses this same worker. No remote authentication or durable analysis result queue is introduced.
 
 ## Format and migration
 
