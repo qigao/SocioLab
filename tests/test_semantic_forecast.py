@@ -304,3 +304,64 @@ class SemanticForecastTests(unittest.TestCase):
             sf.evaluate_semantic_forecasts(dataset,self.store,self.panel_plan,final,self.plan,[
                 {"panel":panel,"forecast":first,"target_cutoff":len(target4.records)},
                 {"panel":alternate,"forecast":second,"target_cutoff":len(final.records)}])
+
+
+    def test_regularized_same_columns_rank_deficiency_and_no_refit(self):
+        from sklearn.linear_model import Ridge,Lasso,ElasticNet
+        from sklearn.preprocessing import StandardScaler
+        import numpy as np
+        algorithms=["elastic_net","ridge","lasso"]
+        # Insult has zero selected expression counts in this fixture, so
+        # the full OLS design is rank deficient. Regularization is explicit,
+        # not a fallback for that model.
+        plan=self.freeze(action="insult",regularized_algorithms=algorithms)
+        self.assertEqual(plan["regularized_algorithms"],["ridge","lasso","elastic_net"])
+        dataset,panel,outcomes=self.history()
+        forecast=sf.issue_semantic_forecast(dataset,self.store,self.panel_plan,panel,
+            outcomes,plan,fold_id="w4")
+        base="language_network_ols"
+        self.assertEqual(forecast["models"][base]["reason"],"rank_deficient_training_design")
+        # Independent direct upstream pipeline on the hand-specified fixture.
+        # Wave 1: no insults, no coattendance; wave 2: A and B attend together.
+        x=np.array([[1,0,0],[2,0,0],[4,0,0],[2,0,1],[3,0,1],[1,0,0]],dtype=float)
+        y=np.array([2,3,1,3,4,2],dtype=float)
+        last=np.array([[3,0,0],[4,0,0],[2,0,0]],dtype=float)
+        scaler=StandardScaler().fit(x)
+        classes={"sklearn.linear_model.Ridge":Ridge,"sklearn.linear_model.Lasso":Lasso,
+            "sklearn.linear_model.ElasticNet":ElasticNet}
+        for name,spec in plan["candidate_models"].items():
+            self.assertEqual(spec["baseline"],base)
+            self.assertEqual(plan["model_features"][name],plan["model_features"][base])
+            self.assertEqual(forecast["input"]["training_feature_hashes"][name],
+                forecast["input"]["training_feature_hashes"][base])
+            self.assertEqual(forecast["input"]["forecast_feature_hashes"][name],
+                forecast["input"]["forecast_feature_hashes"][base])
+            model=forecast["models"][name]
+            self.assertEqual(model["status"],"OK")
+            direct=classes[spec["algorithm"]](**spec["parameters"]).fit(scaler.transform(x),y)
+            np.testing.assert_allclose(model["raw_predictions"],direct.predict(scaler.transform(last)),
+                rtol=0,atol=1e-10)
+        target=ingest_records(outcomes,batch(3),received_at=T4)
+        with (patch.object(Ridge,"fit",side_effect=AssertionError("scoring must not fit")),
+                patch.object(Lasso,"fit",side_effect=AssertionError("scoring must not fit")),
+                patch.object(ElasticNet,"fit",side_effect=AssertionError("scoring must not fit")),
+                patch.object(StandardScaler,"fit",side_effect=AssertionError("scoring must not fit"))):
+            score=sf.score_semantic_forecast(dataset,self.store,self.panel_plan,panel,target,
+                plan,forecast,target_cutoff=len(target.records))
+        self.assertTrue(all(score["models"][name]["n_evaluated"]==3 for name in plan["candidate_models"]))
+        forged=deepcopy(forecast)
+        name=next(iter(plan["candidate_models"]))
+        forged["models"][name]["raw_predictions"][0]+=1
+        rehash(forged,"forecast_hash")
+        with self.assertRaisesRegex(ValueError,"saved predictions"):
+            sf.score_semantic_forecast(dataset,self.store,self.panel_plan,panel,target,
+                plan,forged,target_cutoff=len(target.records))
+        dataset,panel,outcomes=self.history(incomplete=True)
+        unavailable=sf.issue_semantic_forecast(dataset,self.store,self.panel_plan,panel,
+            outcomes,plan,fold_id="w4")
+        for name in plan["candidate_models"]:
+            self.assertEqual(unavailable["models"][name]["reason"],"missing_required_feature")
+            self.assertIsNone(unavailable["models"][name]["raw_predictions"])
+        for bad in (["ridge","ridge"],["random_forest"],"ridge"):
+            with self.assertRaisesRegex(ValueError,"registered regularized"):
+                self.freeze(regularized_algorithms=bad)
