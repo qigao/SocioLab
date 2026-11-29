@@ -117,6 +117,11 @@ def _body(record):
 def _batch(dataset,desired,checkpoint):
     """Retain source fact identity and exact predecessor even after retraction."""
     latest={_key(record):record for record in dataset.records}
+    return _batch_from_heads(latest,desired,checkpoint)
+
+
+def _batch_from_heads(latest,desired,checkpoint):
+    """Share canonical diff ordering with the owned effective-head index."""
     targets={_key(record):record for record in desired}
     if len(targets)!=len(desired):
         raise RuntimeError("duplicate derived observation fact")
@@ -171,21 +176,25 @@ def _snapshot_summary(view):
         "coverage_fingerprint":view["fingerprints"]["coverage"]}
 
 
-def _verify_projection(state,network_state,behavior_dataset):
+def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
     """Cross-check the existing materializer against independent packet counts."""
     timeline=state["head"]["timeline"]
     protocol=state["frozen"]["protocol"]
     actors=protocol["actors"]
-    network=EventDataset.from_mapping(network_state["dataset"])
-    active=network.as_known()
-    outcome=behavior_dataset.as_known()
+    if lookup is None:
+        network=EventDataset.from_mapping(network_state["dataset"])
+        active=network.as_known()
+        outcome=behavior_dataset.as_known()
+        def lookup(kind,at):
+            records=active if kind=="relation.observed" else outcome
+            return [r for r in records if r["kind"]==kind and op._time(r["occurred_at"])==at]
     rows=[]
     for view,wave,report in zip(network_state["views"],protocol["waves"],timeline["preflight"]["waves"]):
         snapshot=NetworkSnapshot.from_mapping(view["snapshot"])
         value=snapshot.to_dict()
         at=op._time(wave["observed_at"])
-        relations=[r for r in active if r["kind"]=="relation.observed" and op._time(r["occurred_at"])==at]
-        measures=[r for r in outcome if r["kind"]=="actor.attribute.observed" and op._time(r["occurred_at"])==at]
+        relations=lookup("relation.observed",at)
+        measures=lookup("actor.attribute.observed",at)
         available=report["receipt_window_closed"] and not state["withdrawal"]
         rc,bc=(report["stream_coverage"][s] for s in op.STREAMS)
         positives=sum(r["payload"]["strength"]==1 for r in relations)
@@ -257,6 +266,15 @@ class _Projection:
     def _apply_network(self,dataset,batch,at):
         return apply_network_tracking_batch(self.network_state,batch,received_at=at)
 
+    def _batches(self,n,b,network,behavior,checkpoint):
+        return _batch(n,network,checkpoint),_batch(b,behavior,checkpoint)
+
+    def _ingest_behavior(self,dataset,batch,at):
+        return ingest_records(dataset,batch,received_at=at)
+
+    def _verify(self,state):
+        return _verify_projection(state,self.network_state,self.behavior)
+
     def visit(self,state):
         checkpoint=state["head"]
         frozen=state["frozen"]
@@ -272,8 +290,7 @@ class _Projection:
         else:
             n=EventDataset.from_mapping(self.network_state["dataset"])
             b=self.behavior
-        nb=_batch(n,network,checkpoint)
-        bb=_batch(b,behavior,checkpoint)
+        nb,bb=self._batches(n,b,network,behavior,checkpoint)
         if len(n.records)+len(b.records)+len(nb)+len(bb)>MAX_DERIVED_RECORDS:
             raise ValueError("journal bridge derived receipt budget exceeded")
         transition=None
@@ -287,9 +304,9 @@ class _Projection:
             result=self._apply_network(n,nb,at)
             self.network_state=result["state"]
             transition=_transition_summary(result["transition"])
-        self.behavior=ingest_records(b,bb,received_at=at)
+        self.behavior=self._ingest_behavior(b,bb,at)
         # Keep raw values inside the bridge only.
-        waves=_verify_projection(state,self.network_state,self.behavior)
+        waves=self._verify(state)
         self.rows.append({"receipt_sequence":checkpoint["sequence"],"receipt_checkpoint_hash":checkpoint["content_hash"],
             "as_of":at,"operation":"initialize" if checkpoint["request"] is None else checkpoint["request"]["operation"],
             "network_knowledge_cutoff":self.network_state["knowledge_cutoff"],
