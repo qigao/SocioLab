@@ -8,13 +8,13 @@
 
 The existing serve and rpc commands and Python service entry points select private Unix IPC when no TLS configuration is supplied, or TLS over TCP when an explicit configuration is supplied. There is no plaintext TCP listener, TLS downgrade, alternate store, graph engine, request protocol or compatibility reader. The same dispatcher, six methods, exact committed cursors, single durable writer, change feed and isolated compute process are used. The listener selection is transport-specific; all mutations and analysis results follow the original owner contract.
 
-The TLS listener binds an explicit IPv4 address and port 1..65535, without automatic public binding. The client connects to host:port and verifies the explicitly configured expected DNS name or IP against the server certificate SAN. Python's standard SSLContext/OpenSSL provides encryption and mutual authentication; minimum TLS version is 1.3 on both sides, client certificates are required, each side trusts only the configured CA file, and common-name fallback is disabled on the client. Server TLS session tickets are disabled. There is no option to disable verification.
+The TLS listener binds an explicit IPv4 address and port 1..65535, without automatic public binding. The client connects to host:port and verifies the explicitly configured expected DNS name or IP against the server certificate SAN. Python's standard SSLContext/OpenSSL provides encryption and mutual authentication; minimum TLS version is 1.3 on both sides, client certificates are required, each side trusts only its explicitly configured CA/CRL trust bundle, and common-name fallback is disabled on the client. Server TLS session tickets are disabled. There is no option to disable verification.
 
 ## Authorization
 
 In addition to CA-chain validation, the server computes the SHA-256 digest of the authenticated client's leaf certificate DER bytes and admits only explicitly listed method names for that certificate. A trusted but unlisted certificate and an unauthorized method both return FORBIDDEN without reaching the mutation, query or long-poll operation. No wildcard, default role, inherited privileges, identity inferred from a certificate CN, or in-band grant changes. At most 128 principals. Permissions can be independently limited to submit; head/changes/next/analysis; or shutdown, or any explicitly authorized subset. All successful outputs remain aggregate synthetic observations. This is per-method authorization for one store, not per-actor, per-tenant or multi-store authorization.
 
-Certificate/key/CA paths are required; each configured private key must be a regular nonsymlink file owned by the effective user with no group/other mode permissions. The configured files and directories must be protected by the operator. Key files must be loadable without interactive passphrase prompts. The trust and permission configuration is fixed at service startup; rotate certificates or change permissions by explicit controlled restart. A new leaf certificate has a new fingerprint and requires an explicit grant. There is no automatic revocation service, OCSP/CRL policy, key distribution or external identity provider in this stage.
+Certificate/key/CA-and-CRL trust bundle paths are required; each configured private key must be a regular nonsymlink file owned by the effective user with no group/other mode permissions. The configured files and directories must be protected by the operator. Key files must be loadable without interactive passphrase prompts. The trust and permission configuration is fixed at service startup; rotate certificates, update CRLs or change permissions by explicit controlled restart. A new leaf certificate has a new fingerprint and requires an explicit grant. [R5q.5b](observation-audit-credentials.md) directly replaces TLS configuration v1 with v2, requires chain CRL verification in both peers, and requires a fresh durable operation audit file per TLS listener. There is no automatic CRL fetching, OCSP service, key distribution or external identity provider.
 
 ### Server configuration
 
@@ -22,10 +22,11 @@ Example server.json (replace the fingerprint placeholder with the exact 64-chara
 
 ```json
 {
-  "schema": "sociolab.observation-tls-server.v1",
+  "schema": "sociolab.observation-tls-server.v2",
   "certificate": "/private/pki/server.pem",
   "private_key": "/private/pki/server.key",
-  "ca": "/private/pki/client-ca.pem",
+  "trust_bundle": "/private/pki/client-ca-and-crls.pem",
+  "audit_file": "/private/audit/listener-0001.jsonl",
   "permissions": {
     "<client-leaf-sha256-hex>": ["head", "changes", "next", "analysis"]
   }
@@ -38,10 +39,10 @@ Provision a separately authorized shutdown principal if remote graceful shutdown
 
 ```json
 {
-  "schema": "sociolab.observation-tls-client.v1",
+  "schema": "sociolab.observation-tls-client.v2",
   "certificate": "/private/pki/reader.pem",
   "private_key": "/private/pki/reader.key",
-  "ca": "/private/pki/server-ca.pem",
+  "trust_bundle": "/private/pki/server-ca-and-crls.pem",
   "server_hostname": "observation.example.internal"
 }
 ```
