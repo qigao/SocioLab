@@ -10,6 +10,9 @@ from copy import deepcopy
 from pathlib import Path
 from random import Random
 from statistics import mean, stdev
+import subprocess
+import sys
+from time import monotonic, sleep
 from tempfile import TemporaryDirectory
 import json
 import unittest
@@ -23,7 +26,9 @@ from sociolab.semantic_forecast import (freeze_semantic_forecast_plan, issue_sem
     evaluate_semantic_forecasts, score_semantic_forecast)
 from sociolab import observation_protocol as op, observation_store as receipts
 from sociolab.forecast_replication import freeze_forecast_replication, evaluate_forecast_replication
-from sociolab.observation_alignment import BINDING
+from sociolab.observation_alignment import BINDING, CrossStoreAlignmentConsumer
+from sociolab.observation_service import call_observation_service
+from sociolab import semantic_panel as semantic
 from sociolab.observation_changes import CURSOR
 from test_observation_protocol import protocol as observation_protocol, ACTORS as OBS_ACTORS, relation_rows
 from test_observation_store import request, stream
@@ -272,6 +277,43 @@ class ForecastControlTests(unittest.TestCase):
             return p
         def ordinal(i,a):
             return 1+(ACTORS.index(a)+i)%5
+
+        # The original stopped-store control is the exact reference for a
+        # second copy with an actual running, exclusively locked IPC owner.
+        live_path=Path(temp.name)/"live"
+        address=Path(temp.name)/"live.sock"
+        receipts.initialize_observation_store(live_path,frozen)
+        child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
+            str(live_path),str(address)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        def cleanup():
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+        self.addCleanup(cleanup)
+        def call(method,params):
+            return call_observation_service(address,method,params)
+        deadline=monotonic()+15
+        while monotonic()<deadline and child.poll() is None:
+            try:
+                call("head",{})
+                break
+            except (FileNotFoundError,ConnectionRefusedError):
+                sleep(.01)
+        else:
+            self.fail("live forecast service did not become ready")
+        with self.assertRaisesRegex(ValueError,"already in use"):
+            receipts.inspect_observation_store(live_path)
+        consumer=CrossStoreAlignmentConsumer(live_path,address,self.panel_plan,binding)
+        def commit_both(*requests):
+            count,rows=stream(path,*requests)
+            actual=[call("submit",{"request":q})["receipt"] for q in requests]
+            self.assertEqual([cursor(row) for row in actual],[cursor(row) for row in rows])
+            return count,rows
+        live_manifests=[]
         initial={}
         plans={}
         journals={}
@@ -309,7 +351,7 @@ class ForecastControlTests(unittest.TestCase):
                 for a in pattern[i]}
             relation=packet(i,"relation",relation_rows(edges))
             behavior=packet(i,"behavior",[ordinal(i,a) for a in mapped])
-            _,rows=stream(path,request(f"rel-{i}","submit",utc(10*i+.1),relation),
+            _,rows=commit_both(request(f"rel-{i}","submit",utc(10*i+.1),relation),
                 request(f"beh-{i}","submit",utc(10*i+.2),behavior),
                 request(f"close-{i}","advance",utc(10*i+1)))
             pins.append(cursor(rows[-1]))
@@ -339,6 +381,35 @@ class ForecastControlTests(unittest.TestCase):
                 for got,want in zip(model["coefficients"],(1,1,2,1,1,effect)):
                     self.assertAlmostEqual(got,want,places=9)
                 manifests[effect].append({"panel":panel,"forecast":forecast,"target_cutoff":None})
+            if i==4:
+                # Sample the newer actual head while the prior semantic
+                # origin is still supplied. The consumer must not backdate it.
+                earlier_dataset,earlier_store,earlier_panel=self.history[3]
+                late_consumer=CrossStoreAlignmentConsumer(live_path,address,self.panel_plan,binding)
+                with self.assertRaisesRegex(ValueError,"issuance head is unavailable"):
+                    issue_semantic_forecast(earlier_dataset,earlier_store,self.panel_plan,earlier_panel,
+                        history_outcomes[2],plans[2],fold_id="w5",
+                        r5_consumer=late_consumer,r5_cursors=pins[:4])
+            with (patch.object(receipts,"_read_checkpoint",wraps=receipts._read_checkpoint) as reads,
+                    patch.object(semantic,"build_multilayer_frame",wraps=semantic.build_multilayer_frame) as frames,
+                    patch.object(semantic,"materialize_snapshot",wraps=semantic.materialize_snapshot) as layers):
+                live=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
+                    fold_id=SCHEDULE[i+1]["wave_id"],r5_consumer=consumer,r5_cursors=pins)
+                self.assertEqual(live,manifests[2][-1]["forecast"])
+                # Startup verifies initial checkpoint and all committed rows;
+                # a normal later issuance reads only the three new receipts.
+                expected_reads=pins[-1]["sequence"]+1 if i==3 else 4 if i==4 else 3
+                expected_frames=i+1 if i==3 else 1
+                self.assertEqual((reads.call_count,frames.call_count,layers.call_count),
+                    (expected_reads,expected_frames,4*expected_frames))
+                again=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
+                    fold_id=SCHEDULE[i+1]["wave_id"],r5_consumer=consumer,r5_cursors=pins)
+                self.assertEqual(again,live)
+                self.assertEqual((reads.call_count,frames.call_count,layers.call_count),
+                    (expected_reads,expected_frames,4*expected_frames))
+            live_manifests.append({"panel":panel,"forecast":live,"target_cutoff":None})
+            if i==5:
+                history_outcomes_at_last_origin=journals[2]
             if i==3:
                 history_outcomes=deepcopy(journals)
                 # Qualify the other two allowed point measures on the same
@@ -358,9 +429,12 @@ class ForecastControlTests(unittest.TestCase):
                 predecessor=next(slot["active_packet_hash"] for slot in rows[-1]["slots"]
                     if slot["wave_id"]=="r3" and slot["stream"]=="relation")
                 revised={**relation,"source_revision":"relation-3-late"}
-                _,[late]=stream(path,request("late-3","revise",utc(32),revised,
+                _,[late]=commit_both(request("late-3","revise",utc(32),revised,
                     predecessor=predecessor,review="synthetic-review:late-control"))
                 alternate_pin=cursor(late)
+                with self.assertRaisesRegex(ValueError,"previously pinned"):
+                    issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],plans[2],
+                        fold_id="w5",r5_consumer=consumer,r5_cursors=pins[:3]+[alternate_pin])
                 missing=issue_semantic_forecast(dataset,store,self.panel_plan,panel,journals[2],
                     plans[2],fold_id="w5",r5_path=path,r5_cursors=pins[:3]+[alternate_pin])
                 for name in ("r5_ols","language_network_r5_ols","language_network_source_r5_ols"):
@@ -377,6 +451,9 @@ class ForecastControlTests(unittest.TestCase):
                     journals[2],plans[2],fold_id="w6",r5_path=path,
                     r5_cursors=pins[:3]+[alternate_pin]+pins[4:])
         dataset,store,_=self.history[-1]
+        for live,offline in zip(live_manifests,manifests[2]):
+            live["target_cutoff"]=offline["target_cutoff"]
+        self.assertEqual(live_manifests,manifests[2])
         with patch("numpy.linalg.lstsq",side_effect=AssertionError("scoring must not fit")):
             for effect in values:
                 report=evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[effect],
@@ -410,7 +487,42 @@ class ForecastControlTests(unittest.TestCase):
                     r5_path=path)
         withdrawn=packet(6,"behavior",[None,2,2,2])
         withdrawn["actor_status"][0]="WITHDRAWN"
-        stream(path,request("withdraw","submit",utc(60.1),withdrawn))
+        # The live forecast artifacts must replay against the very same
+        # formerly-running store before any later withdrawal.
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+        self.assertEqual(evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+            plans[2],live_manifests,r5_path=live_path),
+            evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
+                plans[2],manifests[2],r5_path=path))
+        # Restart the same immutable store to exercise the live withdrawal
+        # barrier before another prediction can be fitted.
+        child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
+            str(live_path),str(address)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        deadline=monotonic()+15
+        while monotonic()<deadline and child.poll() is None:
+            try:
+                call("head",{})
+                break
+            except (FileNotFoundError,ConnectionRefusedError):
+                sleep(.01)
+        else:
+            self.fail("live forecast service did not restart")
+        commit_both(request("withdraw","submit",utc(60.1),withdrawn))
+        # Reuse the last valid origin's outcome prefix rather than accidentally
+        # asking the issue API to consume its already revealed target.
+        last_dataset,last_store,last_panel=self.history[5]
+        last_history=history_outcomes_at_last_origin
+        with patch("numpy.linalg.lstsq",side_effect=AssertionError("withdrawal must prevent fitting")):
+            with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+                issue_semantic_forecast(last_dataset,last_store,self.panel_plan,last_panel,last_history,plans[2],
+                    fold_id="w7",r5_consumer=consumer,r5_cursors=pins)
+        self.assertFalse(consumer._analysis_cache.entries)
+        self.assertTrue(all(point[:2]==(None,None) for point in consumer._selected.values()))
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             evaluate_semantic_forecasts(dataset,store,self.panel_plan,journals[2],
                 plans[2],manifests[2],r5_path=path)
