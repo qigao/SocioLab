@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from . import observation_protocol as op
 from . import observation_store as store
+from . import relation_blocks as blocks
 from .events import EventDataset, ingest_records
 from .network_tracking import initialize_network_tracking, apply_network_tracking_batch
 from .temporal_tracking import initialize_temporal_tracking, advance_temporal_tracking, _format_time
@@ -85,15 +86,11 @@ def _desired(state):
         network.append(_fact(_system(ph),wid+":coverage","coverage.observed",at,
             {"population":POPULATION,"layer":LAYER,"actors":actors,"status":status},
             coverage_revision,interval))
-        if relation is not None and relation["on_time"]:
+        if relation is not None and relation["on_time"] and relation_coverage["known"]:
             raw=relation["data"]
-            for i,row in enumerate(raw["measurements"]):
-                for j,value in enumerate(row):
-                    if value is not None:
-                        network.append(_fact(raw["source_system"],
-                            wid+":relation:"+actors[i]+":"+actors[j],"relation.observed",at,
-                            {"layer":LAYER,"source":actors[i],"target":actors[j],"directed":True,
-                                "strength":value},relation["hash"]))
+            network.append(_fact(raw["source_system"],wid+":relation-block",blocks.KIND,at,
+                {"layer":LAYER,"actors":actors,"rows":blocks.pack_rows(raw["measurements"])},
+                relation["hash"]))
         if behavior_packet is not None and behavior_packet["on_time"]:
             raw=behavior_packet["data"]
             name=protocol["behavior"]["specification"]["behavior"]["variable"]
@@ -184,22 +181,25 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         active=network.as_known()
         outcome=behavior_dataset.as_known()
         def lookup(kind,at):
-            records=active if kind=="relation.observed" else outcome
+            records=active if kind==blocks.KIND else outcome
             return [r for r in records if r["kind"]==kind and op._time(r["occurred_at"])==at]
     rows=[]
     for view,wave,report in zip(network_state["views"],protocol["waves"],timeline["preflight"]["waves"]):
         value=view["snapshot"]
         at=op._time(wave["observed_at"])
-        relations=lookup("relation.observed",at)
+        relations=lookup(blocks.KIND,at)
         measures=lookup("actor.attribute.observed",at)
         available=report["receipt_window_closed"] and not state["withdrawal"]
         rc,bc=(report["stream_coverage"][s] for s in op.STREAMS)
-        positives=sum(r["payload"]["strength"]==1 for r in relations)
-        zeros=sum(r["payload"]["strength"]==0 for r in relations)
+        if len(relations)>1:
+            raise RuntimeError("one relation block per observation point required")
+        block=relations[0]["payload"] if relations else None
+        known,positives=blocks.counts(block) if block is not None else (0,0)
+        zeros=known-positives
         complete=bool(available and rc["status"]=="ON_TIME" and
             rc["present_actors"]==len(actors) and rc["unknown"]==0 and
             not report["actor_status_disagreement_count"])
-        if (len(relations)!=(rc["known"] if available else 0) or
+        if (known!=(rc["known"] if available else 0) or
                 positives!=(rc["observed_positive"] or 0 if available else 0) or
                 zeros!=(rc["observed_zero"] or 0 if available else 0) or
                 len(measures)!=(bc["known"] if available else 0) or
@@ -211,17 +211,25 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
         # private structures are never emitted in the returned report.
         if available:
             rel=state["active"].get((wave["wave_id"],"relation"))
-            expected={(actors[i],actors[j]):x for i,row in enumerate(rel["data"]["measurements"])
-                for j,x in enumerate(row) if x is not None} if rel is not None and rel["on_time"] else {}
-            actual={(r["payload"]["source"],r["payload"]["target"]):r["payload"]["strength"] for r in relations}
+            matrix=rel["data"]["measurements"] if rel is not None and rel["on_time"] else None
+            expected_edges={(actors[i],actors[j]) for i,row in enumerate(matrix)
+                for j,x in enumerate(row) if x==1} if matrix is not None else set()
+            if block is not None:
+                if matrix is None or block["actors"]!=actors:
+                    raise RuntimeError("relation block roster or source packet differs")
+                for packed,row in zip(block["rows"],matrix):
+                    expected_known=sum(1<<j for j,x in enumerate(row) if x is not None)
+                    if (blocks.known_mask(packed)!=expected_known or
+                            packed["positive"]!=[j for j,x in enumerate(row) if x==1]):
+                        raise RuntimeError("relation block differs from source packet")
             packet=state["active"].get((wave["wave_id"],"behavior"))
             expected_behavior={a:x for a,x in zip(actors,packet["data"]["measurements"])
                 if x is not None} if packet is not None and packet["on_time"] else {}
             actual_behavior={r["payload"]["actor"]:r["payload"]["value"] for r in measures}
-            if (actual!=expected or actual_behavior!=expected_behavior or
-                    {(e["source"],e["target"]) for e in value["edges"]}!={p for p,x in expected.items() if x==1}):
+            if (actual_behavior!=expected_behavior or
+                    {(e["source"],e["target"]) for e in value["edges"]}!=expected_edges):
                 raise RuntimeError("projected relation or ordinal values differ from source packet")
-        rows.append({**_snapshot_summary(view),"known_dyad_count":len(relations),
+        rows.append({**_snapshot_summary(view),"known_dyad_count":known,
             "explicit_zero_dyad_count":zeros,"known_behavior_count":len(measures)})
     return rows
 
