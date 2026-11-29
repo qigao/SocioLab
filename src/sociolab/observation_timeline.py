@@ -17,8 +17,8 @@ from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 ENDPOINT_SCHEMA="sociolab.observation-endpoint-timeline.v1"
-SCHEMA="sociolab.observation-timeline.v4"
-ADVANCE="sociolab.observation-timeline-advance.v4"
+SCHEMA="sociolab.observation-timeline.v5"
+ADVANCE="sociolab.observation-timeline-advance.v5"
 MAX_COMMUNITY_NODES=1000
 MAX_COMMUNITY_EDGES=2000
 MAX_CENTRALITY_WORK=2_000_000
@@ -188,12 +188,12 @@ def _structure_summary(actors,wave,coverage,conflict):
 
 def _community_changes(actors,before,after,top_before,top_after):
     if before is None or after is None:
-        return {"status":"NOT_RUN","reason":"adjacent_complete_structure_required"}
+        return {"status":"NOT_RUN","reason":"adjacent_complete_structure_required"},None
     lineage=compare_communities(before,after,observable=actors)
     splits={x["before_index"] for x in lineage["lineage"] if "split" in x["events"]}
     merges={x["after_index"] for x in lineage["lineage"] if "merge" in x["events"]}
     centrality_comparable=top_before is not None and top_after is not None
-    return {"status":"OK","reason":None,
+    summary={"status":"OK","reason":None,
         "same_partition":lineage["membership_stability"]["same_partition"],
         "matched_member_fraction":lineage["membership_stability"]["matched_member_fraction"],
         "split_source_community_count":len(splits),"merge_destination_community_count":len(merges),
@@ -205,6 +205,71 @@ def _community_changes(actors,before,after,top_before,top_after):
         "positive_maximum_betweenness_set_entered_count":len(top_after-top_before) if centrality_comparable else None,
         "positive_maximum_betweenness_set_left_count":len(top_before-top_after) if centrality_comparable else None,
         "meaning":"PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE"}
+    # The original lineage already contains the nonempty membership
+    # intersections. Identify reciprocal strict local maxima independently
+    # of the display matching; tied maxima never become migration evidence.
+    old_candidates={}
+    new_candidates={}
+    def offer(candidates,group,other,weight):
+        prior=candidates.get(group)
+        if prior is None or weight>prior[0]:
+            candidates[group]=(weight,[other])
+        elif weight==prior[0]:
+            prior[1].append(other)
+    for cell in lineage["lineage"]:
+        i,j=cell["before_index"],cell["after_index"]
+        offer(old_candidates,i,j,cell["overlap_count"])
+        offer(new_candidates,j,i,cell["overlap_count"])
+    anchors={i:js[0] for i,(_,js) in old_candidates.items()
+        if len(js)==1 and new_candidates[js[0]][1]==[i]}
+    anchored_after=set(anchors.values())
+    membership={}
+    for cell in lineage["lineage"]:
+        i,j=cell["before_index"],cell["after_index"]
+        split,merge=i in splits,j in merges
+        event=("split_and_merge" if split and merge else
+            "split_only" if split else "merge_only" if merge else "same_member_set")
+        if event=="same_member_set":
+            alignment="same_member_set"
+        elif len(old_candidates[i][1])>1 or len(new_candidates[j][1])>1:
+            alignment="tied_largest_overlap"
+        elif anchors.get(i)==j:
+            alignment="reciprocal_anchor"
+        elif i in anchors and j in anchored_after:
+            alignment="between_distinct_anchors"
+        else:
+            alignment="unresolved_correspondence"
+        for actor in cell["members"]:
+            membership[actor]=(event,alignment)
+    # Private actor-aligned categories stay inside the compute cache.
+    return summary,tuple(membership[actor] for actor in actors)
+
+
+def _joint_community_behavior(membership,old_behavior,new_behavior):
+    """Cross-tab observed ordinal direction with label-invariant membership."""
+    n=len(old_behavior)
+    known=sum(a is not None and b is not None for a,b in zip(old_behavior,new_behavior))
+    meaning="PARTITION_MEMBERSHIP_AND_ORDINAL_ENDPOINT_ASSOCIATION_NOT_CAUSAL_OR_PREDICTIVE"
+    if membership is None:
+        return {"status":"NOT_RUN","reason":"adjacent_complete_structure_required",
+            "actor_count":n,"comparable_actors":0,"community_unavailable_only":known,
+            "behavior_missing_only":0,"both_missing":n-known,
+            "lineage_counts":None,"alignment_counts":None,"meaning":meaning}
+    directions=("decreased","same","increased")
+    events=("same_member_set","split_only","merge_only","split_and_merge")
+    alignments=("same_member_set","reciprocal_anchor","between_distinct_anchors",
+        "tied_largest_overlap","unresolved_correspondence")
+    lineage_counts={b:{state:0 for state in events} for b in directions}
+    alignment_counts={b:{state:0 for state in alignments} for b in directions}
+    for (event,alignment),a,b in zip(membership,old_behavior,new_behavior):
+        if a is not None and b is not None:
+            direction=directions[1+(b>a)-(b<a)]
+            lineage_counts[direction][event]+=1
+            alignment_counts[direction][alignment]+=1
+    return {"status":"COMPARABLE" if known else "NO_KNOWN_OVERLAP","reason":None,
+        "actor_count":n,"comparable_actors":known,"community_unavailable_only":0,
+        "behavior_missing_only":n-known,"both_missing":0,
+        "lineage_counts":lineage_counts,"alignment_counts":alignment_counts,"meaning":meaning}
 
 
 def observation_endpoint_timeline(frozen,packets,*,as_of):
@@ -311,7 +376,8 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
             "maximum_centrality_work_units":MAX_CENTRALITY_WORK,
             "centrality_work_formula":"nodes*(nodes+edges)",
             "joint_degree_behavior_mode":"COMPLETE_INCIDENT_DYADS_AT_BOTH_ADJACENT_ENDPOINTS",
-            "partner_turnover_mode":"OBSERVED_ABSENT_PRESENT_AND_PRESENT_ABSENT_ENDPOINTS"}
+            "partner_turnover_mode":"OBSERVED_ABSENT_PRESENT_AND_PRESENT_ABSENT_ENDPOINTS",
+            "community_behavior_alignment":"RECIPROCAL_STRICT_LOCAL_OVERLAP_MAXIMA_NOT_GLOBAL_IDENTITIES"}
     if result["analysis_status"]=="WITHHELD":
         if cache is not None:
             cache.entries.clear()
@@ -341,10 +407,16 @@ def _analyze_timeline(endpoints,protocol,selected,*,cache=None):
             def pair_result():
                 return _community_changes(actors,before,after,top_before,top_after)
             signature=(result["protocol_hash"],before,after,top_before,top_after)
-            pair["structure"]=pair_result() if cache is None else cache.remember(
+            structure,membership=pair_result() if cache is None else cache.remember(
                 ("lineage",old_id,wid),signature,pair_result)
+            pair["structure"]=structure
             old_relation,old_behavior,old_conflict=joint_inputs[old_id]
             new_relation,new_behavior,new_conflict=joint_inputs[wid]
+            def community_behavior_result():
+                return _joint_community_behavior(membership,old_behavior,new_behavior)
+            signature=(result["protocol_hash"],membership,old_behavior,new_behavior)
+            pair["joint_community_behavior"]=community_behavior_result() if cache is None else cache.remember(
+                ("joint_community_behavior",old_id,wid),signature,community_behavior_result)
             def joint_result():
                 return _joint_degree_behavior_changes(old_relation,new_relation,
                     old_behavior,new_behavior,bool(old_conflict or new_conflict))
