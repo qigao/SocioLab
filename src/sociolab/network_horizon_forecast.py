@@ -21,7 +21,9 @@ PLAN="sociolab.network-horizon-forecast-plan.v2"
 FORECAST="sociolab.network-horizon-forecast.v2"
 SCORE="sociolab.network-horizon-forecast-score.v2"
 EVALUATION="sociolab.network-horizon-forecast-evaluation.v2"
-LIVE_REPORT="sociolab.network-horizon-live-report.v1"
+LIVE_REPORT="sociolab.network-horizon-live-report.v2"
+MONITOR_PLAN="sociolab.network-horizon-monitor-plan.v1"
+MONITOR_REPORT="sociolab.network-horizon-monitor-report.v1"
 STATES=("absent","present")
 ALL_STATES=(*STATES,"unknown")
 MODEL_FEATURES={
@@ -389,6 +391,167 @@ def evaluate_network_forecasts(path,plan,folds):
     return result
 
 
+
+def freeze_network_monitor_plan(plan,*,reference_origins,rolling_origins,
+        brier_increase,coverage_drop,transition_rate_change):
+    """Register chronological windows and descriptive effect-size gates."""
+    _verify_plan(plan)
+    if (type(reference_origins) is not int or type(rolling_origins) is not int or
+            min(reference_origins,rolling_origins)<2 or
+            reference_origins+rolling_origins>len(plan["folds"])):
+        raise ValueError("at least two origins per nonoverlapping reference and rolling window required")
+    thresholds={"brier_increase":brier_increase,"coverage_drop":coverage_drop,
+        "transition_rate_change":transition_rate_change}
+    if any(type(value) not in (int,float) or not 0<value<=1 for value in thresholds.values()):
+        raise ValueError("explicit monitoring thresholds in (0,1] required")
+    result={"schema":MONITOR_PLAN,"profile":"SYNTHETIC_RESEARCH_ONLY",
+        "forecast_plan_hash":plan["plan_hash"],"reference_origins":reference_origins,
+        "rolling_origins":rolling_origins,"thresholds":thresholds,
+        "window_policy":"FIXED_FIRST_ORIGINS_VS_LATER_CONTIGUOUS_ROLLING_ORIGINS",
+        "risk_policy":"FULL_ORIGIN_COVERAGE_AND_COMPLETE_MATCHED_BRIER_FOR_ERROR_SIGNAL",
+        "qualification_status":"NOT_ESTABLISHED"}
+    result["plan_hash"]=_digest(result)
+    return result
+
+
+def _verify_monitor_plan(plan,monitor_plan):
+    if type(monitor_plan) is not dict or monitor_plan.get("schema")!=MONITOR_PLAN:
+        raise ValueError("invalid network monitor plan")
+    if monitor_plan!=freeze_network_monitor_plan(plan,
+            reference_origins=monitor_plan["reference_origins"],
+            rolling_origins=monitor_plan["rolling_origins"],**monitor_plan["thresholds"]):
+        raise ValueError("network monitor plan does not replay exactly")
+
+
+def _ratio(n,d):
+    return n/d if d else None
+
+
+def _monitor_window(plan,selected,scores,h,start,end):
+    """Summarize exactly the matured scheduled origin interval.
+
+    Observation counts are independent of issuance: an absent forecast
+    cannot remove a real closed endpoint pair from the coverage denominator.
+    """
+    counts={a:{b:0 for b in ALL_STATES} for a in ALL_STATES}
+    rows=[]
+    evidence=[]
+    for fold in plan["folds"][start:end]:
+        origin=fold["origin_wave_id"]
+        i=fold["history_wave_count"]-1
+        before,source_meta=selected[i][0],selected[i][2]
+        after,target_meta=selected[i+h][0],selected[i+h][2]
+        score=scores.get((origin,h))
+        table=(_counts(before,after,len(before.masks)*(len(before.masks)-1))
+            if score is None else score["transition_counts"])
+        for a in ALL_STATES:
+            for b in ALL_STATES:
+                counts[a][b]+=table[a][b]
+        evidence.append({"origin_wave_id":origin,"origin_cursor":source_meta["cursor"],
+            "target_cursor":target_meta["cursor"],
+            "score_hash":None if score is None else _digest(score)})
+        if score is not None:
+            rows.append((origin,score))
+    n=end-start
+    universe=sum(sum(row.values()) for row in counts.values())
+    known=sum(sum(counts[a].values()) for a in STATES)
+    target_known=sum(counts[a][b] for a in STATES for b in STATES)
+    all_issued=len(rows)==n
+    # Preserve conditional origin-known Brier, but gate drift on a fully
+    # observed origin universe and complete risk in both windows.
+    summary=_summarize_horizon(h,rows) if all_issued else None
+    models={}
+    for name in MODELS:
+        model_rows=[row["models"][name] for _,row in rows]
+        planned=sum(row["n_planned"] for row in model_rows)
+        scored=sum(row["n_scored"] for row in model_rows)
+        models[name]={"n_issued_origin_known_dyads":planned,"n_scored_dyads":scored,
+            "n_unknown_required_feature":sum(row["n_unknown_required_feature"] for row in model_rows),
+            "n_unsupported_stratum":sum(row["n_unsupported_stratum"] for row in model_rows),
+            "issued_risk_score_coverage":_ratio(scored,planned),
+            "brier_complete_origin_known":None if summary is None else summary["models"][name]["brier_complete"]}
+    return {"origin_count":n,"issued_origin_count":len(rows),
+        "missed_origin_count":n-len(rows),"issuance_coverage":len(rows)/n,
+        "evidence":evidence,"n_universe_dyads":universe,"n_origin_known_dyads":known,
+        "n_target_known_on_origin_risk":target_known,
+        "origin_coverage":_ratio(known,universe),
+        "target_coverage_on_origin_risk":_ratio(target_known,known),
+        "transition_counts":counts,
+        "observed_formations":counts["absent"]["present"],
+        "observed_dissolutions":counts["present"]["absent"],
+        "formation_rate_complete":(_ratio(counts["absent"]["present"],sum(counts["absent"].values()))
+            if known==universe and not counts["absent"]["unknown"] else None),
+        "dissolution_rate_complete":(_ratio(counts["present"]["absent"],sum(counts["present"].values()))
+            if known==universe and not counts["present"]["unknown"] else None),
+        "models":models,"paired_brier_differences":None if summary is None else summary["paired_brier_differences"]}
+
+
+def _monitor_signal(a,b,threshold,direction):
+    if a is None or b is None:
+        return {"reference":a,"rolling":b,"delta":None,"status":"NOT_ESTIMABLE"}
+    delta=b-a
+    change={"increase":delta,"decrease":-delta,"absolute":abs(delta)}[direction]
+    return {"reference":a,"rolling":b,"delta":delta,
+        "status":"THRESHOLD_CROSSED" if change>=threshold else "WITHIN_THRESHOLD"}
+
+
+def _compare_monitor_windows(reference,rolling,thresholds):
+    a,b=reference,rolling
+    coverage={name:_monitor_signal(a[name],b[name],thresholds["coverage_drop"],"decrease")
+        for name in ("issuance_coverage","origin_coverage","target_coverage_on_origin_risk")}
+    structural={name:_monitor_signal(a[name],b[name],thresholds["transition_rate_change"],"absolute")
+        for name in ("formation_rate_complete","dissolution_rate_complete")}
+    models={}
+    pairs={}
+    for name in MODELS:
+        # Do not compare errors over a changing observed origin risk set,
+        # or favorable issued-only coverage when a planned origin was missed.
+        error_values=[w["models"][name]["brier_complete_origin_known"]
+            if w["origin_coverage"]==1 else None for w in (a,b)]
+        score_coverage=[w["models"][name]["issued_risk_score_coverage"]
+            if not w["missed_origin_count"] else None for w in (a,b)]
+        models[name]={"brier_increase":_monitor_signal(*error_values,thresholds["brier_increase"],"increase"),
+            "score_coverage_drop":_monitor_signal(*score_coverage,thresholds["coverage_drop"],"decrease")}
+    for candidate,baseline in COMPARISONS:
+        key=candidate+"_minus_"+baseline
+        values=[w["paired_brier_differences"][key]
+            if w["origin_coverage"]==1 and w["paired_brier_differences"] is not None else None
+            for w in (a,b)]
+        pairs[key]=_monitor_signal(*values,thresholds["brier_increase"],"increase")
+    return {"coverage":coverage,"observed_structure":structural,"models":models,
+        "paired_relative_error_increase":pairs}
+
+
+def _monitor_report(plan,monitor,selected,scores,pin_count,cache):
+    """Only newly matured windows perform arithmetic; old pins never change."""
+    horizons=[]
+    reference_n=monitor["reference_origins"]
+    rolling_n=monitor["rolling_origins"]
+    for h in plan["horizons"]:
+        mature=sum(fold["history_wave_count"]-1+h<pin_count for fold in plan["folds"])
+        def window(start,end):
+            key=(h,start,end)
+            if key not in cache:
+                cache[key]=_monitor_window(plan,selected,scores,h,start,end)
+            return cache[key]
+        reference=window(0,reference_n) if mature>=reference_n else None
+        comparisons=[]
+        for end in range(reference_n+rolling_n,mature+1):
+            rolling=window(end-rolling_n,end)
+            comparisons.append({"rolling":rolling,
+                "signals":_compare_monitor_windows(reference,rolling,monitor["thresholds"])})
+        horizons.append({"horizon":h,"matured_origin_count":mature,
+            "status":"READY" if comparisons else "WARMUP",
+            "reference":reference,"comparisons":comparisons})
+    result={"schema":MONITOR_REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
+        "monitor_plan_hash":monitor["plan_hash"],"forecast_plan_hash":plan["plan_hash"],
+        "thresholds":monitor["thresholds"],"horizons":horizons,
+        "thresholds_are_statistical_tests":False,"automatic_model_update":False,
+        "qualification_status":"NOT_ESTABLISHED"}
+    result["result_hash"]=_digest(result)
+    return result
+
+
 class NetworkForecastConsumer(_LiveObservationReader):
     """Caller-driven online issuance and per-horizon scoring over R5 receipts.
 
@@ -397,12 +560,16 @@ class NetworkForecastConsumer(_LiveObservationReader):
     origin cannot be reconstructed as an online issuance. All state is local,
     bounded by the frozen schedule; no new worker, journal or persistent model.
     """
-    def __init__(self,path,address,plan,*,tls_config=None):
+    def __init__(self,path,address,plan,*,monitor_plan=None,tls_config=None):
         _verify_plan(plan)
+        if monitor_plan is not None:
+            _verify_monitor_plan(plan,monitor_plan)
         super().__init__(path,address,tls_config=tls_config)
         self._plan=deepcopy(plan)
         self._forecasts={}
         self._scores={}
+        self._monitor_plan=deepcopy(monitor_plan)
+        self._monitor_cache={}
 
     def refresh(self,*,cursors):
         plan=self._plan
@@ -416,6 +583,7 @@ class NetworkForecastConsumer(_LiveObservationReader):
         if self._state["withdrawal"]:
             self._forecasts.clear()
             self._scores.clear()
+            self._monitor_cache.clear()
             raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
         selected={i:(point[0],point[2]) for i,point in self._selected.items()}
         forecasts=dict(self._forecasts)
@@ -474,9 +642,11 @@ class NetworkForecastConsumer(_LiveObservationReader):
                 "missed_issuance_count":sum(f["status"]=="MISSED_ISSUANCE" for f in folds),
                 "matured_summary":summary,
                 "complete_schedule_summary":summary if len(matured)==len(folds) else None})
+        monitoring=None if self._monitor_plan is None else _monitor_report(plan,self._monitor_plan,
+            self._selected,self._scores,pin_count,self._monitor_cache)
         result={"schema":LIVE_REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
             "plan_hash":plan["plan_hash"],"sampled_head":current,"sampled_as_of":as_of,
-            "pinned_wave_count":pin_count,"folds":folds,"horizons":horizons,
+            "pinned_wave_count":pin_count,"folds":folds,"horizons":horizons,"monitoring":monitoring,
             "qualification_status":"NOT_ESTABLISHED","empirical_accuracy_established":False,
             "probability_calibration_established":False,"causal_effect_identified":False}
         result["result_hash"]=_digest(result)
