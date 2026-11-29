@@ -29,16 +29,16 @@ study = freeze_semantic_forecast_plan(
     action="support", initial_history_waves=4,
     source_feature=registered_source_feature,
     r5_feature=registered_r5_feature,
-    regularized_algorithms=["ridge", "lasso", "elastic_net"],
+    candidate_algorithms=["ridge", "lasso", "elastic_net"],
 )
 ```
 
-The existing issue, score and evaluation calls remain the single pipeline. Plan, artifact, score and evaluation now use v4; old schemas are historical evidence, not accepted inputs. The optional algorithm selection defaults to no regularized candidates, an explicit scope decision rather than fallback from a failed fit.
+The existing issue, score and evaluation calls remain the single pipeline. [R6e.3b](observation-nonlinear-forecast.md) expands candidate_algorithms to include bounded nonlinear models and moves plan, artifact, score and evaluation to v5; old schemas are historical evidence, not accepted inputs. The optional algorithm selection defaults to no regularized candidates, an explicit scope decision rather than fallback from a failed fit.
 
 ## Native acceptance
 
-Extend the real R5 positive/negative controls to compare the three candidates to the identical full OLS bundle over all three future origins. Retain the original OLS exact-law checks and all historical cursor, late-revision, future-head, and withdrawal gates. Check identical training/origin matrix hashes, complete twelve-prediction coverage, and matched metric differences. One substantive new test uses the rank-deficient real semantic-panel fixture, verifies actual upstream Ridge/Lasso/ElasticNet predictions against a hand-specified feature matrix and upstream scaler/estimators, checks missing-feature exclusion, forged saved predictions, frozen candidate selection and no-refit scoring. Preserve all prior regressions and twenty original workloads: 532 planned methods. No extra CI file, source store, RPC or predictor owner. Exact-head CI pending; no full local native run, empirical performance or calibration claimed.
+Extend the real R5 positive/negative controls to compare the three candidates to the identical full OLS bundle over all three future origins. Retain the original OLS exact-law checks and all historical cursor, late-revision, future-head, and withdrawal gates. Check identical training/origin matrix hashes, complete twelve-prediction coverage, and matched metric differences. One substantive new test uses the rank-deficient real semantic-panel fixture, verifies actual upstream Ridge/Lasso/ElasticNet predictions against a hand-specified feature matrix and upstream scaler/estimators, checks missing-feature exclusion, forged saved predictions, frozen candidate selection and no-refit scoring. Preserve all prior regressions and twenty original workloads: [Native CI #42](https://github.com/qigao/SocioLab/actions/runs/46272522185) passed at exact head `a64e29ebfceeffeb2645484d7b6efcfc9b26328f`: 532 methods and twenty workloads. [Actual regularized control evidence](experiments/2026-11-28-llm/native-run-42-regularized-forecast-validation.json). No empirical performance or calibration claimed.
 
 ## Next R6e.3b
 
-Add fixed, bounded upstream nonlinear candidate algorithms (gradient boosting and random forest) with a safe non-executable numeric prediction artifact and explicit no-refit scoring validation. Do not deserialize pickle or treat arbitrary learned executable objects as study artifacts. Separately establish genuinely independent empirical data and evaluation, uncertainty and calibration where justified. The present regularized comparison is point prediction on synthetic data only.
+[R6e.3b](observation-nonlinear-forecast.md) adds fixed, bounded upstream nonlinear candidate algorithms with a non-executable numeric prediction artifact and explicit no-refit scoring validation. Do not deserialize pickle or treat arbitrary learned executable objects as study artifacts. Separately establish genuinely independent empirical data and evaluation, uncertainty and calibration where justified. The present regularized comparison is point prediction on synthetic data only.
