@@ -22,6 +22,34 @@ from test_observation_store import request, stream
 
 @unittest.skipUnless(os.name=="posix","shared receipt store requires POSIX flock")
 class NetworkHorizonForecastTests(unittest.TestCase):
+    def _serve(self,live_path,address):
+        child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
+            str(live_path),str(address)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        def cleanup():
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+        self.addCleanup(cleanup)
+        def call(method,params):
+            return call_observation_service(address,method,params)
+        deadline=monotonic()+15
+        while monotonic()<deadline and child.poll() is None:
+            try:
+                call("head",{})
+                break
+            except (FileNotFoundError,ConnectionRefusedError):
+                sleep(.01)
+        else:
+            if child.poll() is not None:
+                out,err=child.communicate()
+                self.fail(f"live network service exited {child.returncode}: {out!r} {err!r}")
+            self.fail("live network forecast service readiness deadline exceeded")
+        return child,call
+
     def test_direct_horizon_controls_coverage_exact_receipts_and_withdrawal(self):
         temp=TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -45,28 +73,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         live_path=Path(temp.name)/"live"
         address=Path(temp.name)/"live.sock"
         receipts.initialize_observation_store(live_path,frozen)
-        child=subprocess.Popen([sys.executable,"-m","sociolab","observation","serve",
-            str(live_path),str(address)],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-        def cleanup():
-            if child.poll() is None:
-                child.terminate()
-            try:
-                child.communicate(timeout=15)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.communicate()
-        self.addCleanup(cleanup)
-        def call(method,params):
-            return call_observation_service(address,method,params)
-        deadline=monotonic()+15
-        while monotonic()<deadline and child.poll() is None:
-            try:
-                call("head",{})
-                break
-            except (FileNotFoundError,ConnectionRefusedError):
-                sleep(.01)
-        else:
-            self.fail("live network forecast service did not become ready")
+        child,call=self._serve(live_path,address)
         with self.assertRaisesRegex(ValueError,"already in use"):
             receipts.inspect_observation_store(live_path)
         consumer=network.NetworkForecastConsumer(live_path,address,plan)
@@ -331,3 +338,164 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         self.assertEqual(score["n_scored"],score["n_planned"]-score["n_unknown_required_feature"])
         self.assertIsNone(score["brier_complete"])
         print("NETWORK_STRUCTURAL_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
+
+
+    def test_online_monitor_separates_structural_change_error_missing_target_and_issuance(self):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"monitor"
+        address=Path(temp.name)/"monitor.sock"
+        spec=protocol()
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(8)]
+        frozen=op.freeze_observation_protocol(spec)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=3,horizons=[1,2])
+        settings={"reference_origins":2,"rolling_origins":2,"brier_increase":.2,
+            "coverage_drop":.04,"transition_rate_change":.2}
+        monitor=network.freeze_network_monitor_plan(plan,**settings)
+        for invalid in ({"reference_origins":1},{"rolling_origins":4},{"coverage_drop":0},
+                {"brier_increase":float("nan")},{"transition_rate_change":True}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                network.freeze_network_monitor_plan(plan,**{**settings,**invalid})
+        receipts.initialize_observation_store(path,frozen)
+        child,call=self._serve(path,address)
+        tampered=deepcopy(monitor)
+        tampered["thresholds"]["coverage_drop"]=.3
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            network.NetworkForecastConsumer(path,address,plan,monitor_plan=tampered)
+        warm=network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor)
+        # The same eight-wave service admits an extra origin for horizon 1
+        # alone, exercising a second overlapping rolling window without
+        # relaxing the existing bridge capacity.
+        single_plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=3,horizons=[1])
+        single_monitor=network.freeze_network_monitor_plan(single_plan,**settings)
+        single=network.NetworkForecastConsumer(path,address,single_plan,monitor_plan=single_monitor)
+        pins=[]
+        a={(0,1),(1,2),(2,3),(3,0)}
+        b={(0,2),(1,3),(2,0),(3,1)}
+        # The outcome generator is independent: stable network A, switch to B,
+        # then lose exactly one target measurement. The four actors persist.
+        for i in range(8):
+            packets=[]
+            unknown=[(0,2)] if i==7 else []
+            for kind,values in (("relation",relation_rows(a if i<6 else b,unknown=unknown)),
+                    ("behavior",[1,2,4,5])):
+                packet=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+                packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+                packets.append(packet)
+            for q in (request(f"rel-{i}","submit",at(7*(i+1),.5),packets[0]),
+                    request(f"beh-{i}","submit",at(7*(i+1),1),packets[1]),
+                    request(f"close-{i}","advance",at(7*(i+1),2))):
+                closed=call("submit",{"request":q})["receipt"]
+            pins.append({"schema":CURSOR,**{k:closed[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            with patch.object(network,"_monitor_window",wraps=network._monitor_window) as work:
+                live=warm.refresh(cursors=pins[:])
+            self.assertEqual(work.call_count,(0,0,0,0,1,1,1,1)[i])
+            with patch.object(network,"_monitor_window",wraps=network._monitor_window) as work:
+                single_live=single.refresh(cursors=pins[:])
+            self.assertEqual(work.call_count,(0,0,0,0,1,0,1,1)[i])
+            single_horizon=single_live["monitoring"]["horizons"][0]
+            monitored=live["monitoring"]
+            one,two=monitored["horizons"]
+            if i<6:
+                self.assertEqual(one["status"],"WARMUP")
+                self.assertEqual(two["status"],"WARMUP")
+            if i==3:
+                # Cold startup misses the first planned issuance, but the
+                # original observation pair still belongs to its reference.
+                cold=network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor)
+            if i>=3:
+                cold_report=cold.refresh(cursors=pins[:])["monitoring"]
+            if i==6:
+                self.assertEqual(one["status"],"READY")
+                self.assertEqual(two["status"],"WARMUP")
+                first=deepcopy(one["comparisons"][0])
+                reference=one["reference"]
+                rolling=first["rolling"]
+                self.assertEqual((reference["n_universe_dyads"],reference["issued_origin_count"]),(24,2))
+                self.assertEqual(reference["models"]["persistence"]["brier_complete_origin_known"],0)
+                self.assertAlmostEqual(rolling["models"]["persistence"]["brier_complete_origin_known"],1/3)
+                self.assertEqual(rolling["formation_rate_complete"],.25)
+                self.assertEqual(rolling["dissolution_rate_complete"],.5)
+                self.assertEqual(first["signals"]["models"]["persistence"]["brier_increase"]["status"],
+                    "THRESHOLD_CROSSED")
+                self.assertEqual(first["signals"]["observed_structure"]["formation_rate_complete"]["status"],
+                    "THRESHOLD_CROSSED")
+                self.assertEqual(first["signals"]["coverage"]["target_coverage_on_origin_risk"]["status"],
+                    "WITHIN_THRESHOLD")
+                self.assertEqual(first["signals"]["paired_relative_error_increase"][
+                    "direct_transition_frequency_minus_persistence"]["status"],"WITHIN_THRESHOLD")
+                missed=cold_report["horizons"][0]
+                self.assertEqual(missed["reference"]["missed_origin_count"],1)
+                self.assertEqual(missed["reference"]["transition_counts"],reference["transition_counts"])
+                self.assertEqual(missed["comparisons"][0]["signals"]["models"]["persistence"][
+                    "brier_increase"]["status"],"NOT_ESTIMABLE")
+                self.assertEqual(missed["comparisons"][0]["signals"]["observed_structure"],
+                    first["signals"]["observed_structure"])
+            if i>=6:
+                self.assertEqual(one["comparisons"][0],first)
+                self.assertEqual(single_horizon["comparisons"][0],first)
+            if i==7:
+                self.assertEqual(two["status"],"READY")
+        self.assertEqual(len(one["comparisons"]),1)
+        self.assertEqual(len(two["comparisons"]),1)
+        self.assertEqual(len(single_horizon["comparisons"]),2)
+        # Horizon 1 on the single-horizon schedule advances to a second
+        # window; that window includes the incomplete last target.
+        second=single_horizon["comparisons"][1]
+        self.assertEqual(second["rolling"]["n_target_known_on_origin_risk"],23)
+        self.assertEqual(second["signals"]["coverage"]["target_coverage_on_origin_risk"]["status"],
+            "THRESHOLD_CROSSED")
+        self.assertEqual(second["signals"]["models"]["persistence"]["brier_increase"]["status"],
+            "NOT_ESTIMABLE")
+        partial=two["comparisons"][0]
+        self.assertEqual(partial["rolling"]["n_target_known_on_origin_risk"],23)
+        self.assertAlmostEqual(partial["rolling"]["target_coverage_on_origin_risk"],23/24)
+        self.assertIsNone(partial["rolling"]["formation_rate_complete"])
+        self.assertEqual(partial["rolling"]["dissolution_rate_complete"],1)
+        self.assertEqual(partial["rolling"]["observed_formations"],7)
+        self.assertEqual(partial["rolling"]["observed_dissolutions"],8)
+        self.assertEqual(partial["signals"]["coverage"]["target_coverage_on_origin_risk"]["status"],
+            "THRESHOLD_CROSSED")
+        self.assertEqual(partial["signals"]["models"]["persistence"]["score_coverage_drop"]["status"],
+            "THRESHOLD_CROSSED")
+        self.assertEqual(partial["signals"]["models"]["persistence"]["brier_increase"]["status"],
+            "NOT_ESTIMABLE")
+        self.assertEqual(partial["signals"]["observed_structure"]["formation_rate_complete"]["status"],
+            "NOT_ESTIMABLE")
+        self.assertFalse(monitored["thresholds_are_statistical_tests"])
+        self.assertFalse(monitored["automatic_model_update"])
+        self.assertEqual(monitored["result_hash"],_digest({k:v for k,v in monitored.items() if k!="result_hash"}))
+        saved=deepcopy(live)
+        live["monitoring"]["horizons"][0]["reference"]["origin_count"]=100
+        with patch.object(network,"_monitor_window",side_effect=AssertionError("repeated monitor window")):
+            self.assertEqual(warm.refresh(cursors=pins[:]),saved)
+            self.assertEqual(single.refresh(cursors=pins[:]),single_live)
+        revised={**packets[0],"source_revision":"relation-7-late","measurements":relation_rows(b)}
+        predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
+            if slot["wave_id"]=="w7" and slot["stream"]=="relation")
+        call("submit",{"request":request("late","revise",at(65),revised,
+            predecessor=predecessor,review="synthetic-review:late-control")})
+        with patch.object(network,"_monitor_window",side_effect=AssertionError("late monitor recompute")):
+            self.assertEqual(warm.refresh(cursors=pins[:])["monitoring"],saved["monitoring"])
+            self.assertEqual(single.refresh(cursors=pins[:])["monitoring"],single_live["monitoring"])
+        withdrawn={**packets[1],"source_revision":"behavior-7-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
+            if slot["wave_id"]=="w7" and slot["stream"]=="behavior")
+        call("submit",{"request":request("withdraw","revise",at(66),withdrawn,
+            predecessor=predecessor,review="synthetic-review:withdrawal")})
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            warm.refresh(cursors=pins[:])
+        self.assertFalse(warm._monitor_cache)
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            single.refresh(cursors=pins[:])
+        self.assertFalse(single._monitor_cache)
+        print("NETWORK_MONITOR_CONTROL_JSON="+json.dumps({
+            "monitor_hash":saved["monitoring"]["result_hash"],
+            "first_rolling_one":first["signals"],"last_rolling_two":partial["signals"]},sort_keys=True),flush=True)
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))

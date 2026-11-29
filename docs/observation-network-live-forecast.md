@@ -101,14 +101,12 @@ counts. A real later revision reads one receipt without refit or rescore;
 reject pin rewind/replacement, detect a cold missed issuance, verify
 returned-artifact ownership, refuse and clear derived state on withdrawal.
 Preserve the independently generated structural-law test and existing native
-workflow and workloads. These counts are assertions, not measurements until
-exact-head CI completes. Full checkout/local native run unavailable here
+workflow and workloads. [Native CI #55](https://github.com/qigao/SocioLab/actions/runs/46290536739) completed successfully at exact head `9ddbdc62799493f8b835db2c0ec65374b6fd6888`; the assertions passed. Full checkout/local native run unavailable here
 because GitHub clone DNS fails; no new test methods, no installer/consumer
 projects and no merge claimed.
 
 ## Next
 
-R6f.4: frozen rolling error/coverage monitoring and drift qualification over
-the online per-horizon scores, keeping incomplete/missed origins visible.
+[R6f.4a](observation-network-forecast-monitor.md) adds frozen rolling error, coverage and observed structure-change monitoring to the live report; statistical drift qualification remains separate.
 Separately define degree/community estimands and validate larger independent
 synthetic designs before empirical admission or model updating.
