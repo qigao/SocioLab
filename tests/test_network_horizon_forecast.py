@@ -62,7 +62,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     {"absent":.5,"present":0.0})
                 self.assertEqual(direct[1]["probability_present"]["direct_transition_frequency"],
                     {"absent":0.0,"present":1.0})
-                self.assertEqual(direct[0]["origin_risk_counts"],{"absent":8,"present":4})
+                self.assertEqual(direct[0]["model_origin_risk_counts"]["persistence"],{"absent":8,"present":4})
                 forecasts.append(forecast)
             if i==3:
                 with self.assertRaisesRegex(ValueError,"actual origin head"):
@@ -120,8 +120,9 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             0:(empty,None),1:(empty,None),2:(current,None)})[1]
         self.assertIsNone(missing_support["probability_present"]["direct_transition_frequency"]["present"])
         score=network._score_model(missing_support["probability_present"]["direct_transition_frequency"],
-            network._counts(current,current,12),missing_support["origin_risk_counts"])
+            network._counts(current,current,12),missing_support["model_origin_risk_counts"]["direct_transition_frequency"])
         self.assertEqual(score["strata"]["present"]["n_missing_prediction"],4)
+        self.assertEqual(score["n_unsupported_stratum"],4)
         self.assertIsNone(score["brier_complete"])
         print("NETWORK_HORIZON_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
         withdrawn={**behavior,"source_revision":"behavior-6-withdrawn",
@@ -216,4 +217,16 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 masks=list(groups.values())
                 self.assertEqual(sum(x.bit_count() for x in masks),known_none.masks[i][0].bit_count())
                 self.assertEqual(sum(masks),known_none.masks[i][0])
+        # The very same origin-known risk set includes unknown features.
+        # Even if a later target is fully observed, a missing required
+        # feature cannot produce a probability or a complete comparison.
+        name="direct_shared_neighbor_frequency"
+        risk=network._partition_risk(strata[name],network.STRATA[name])
+        probabilities={key:None if "unknown" in key.split("|") else .5 for key in risk}
+        table=network._stratified_counts(strata[name],previous,network.STRATA[name])
+        score=network._score_model(probabilities,table,risk)
+        self.assertEqual(score["n_planned"],11)
+        self.assertGreater(score["n_unknown_required_feature"],0)
+        self.assertEqual(score["n_scored"],score["n_planned"]-score["n_unknown_required_feature"])
+        self.assertIsNone(score["brier_complete"])
         print("NETWORK_STRUCTURAL_CONTROL_JSON="+json.dumps(report,sort_keys=True),flush=True)
