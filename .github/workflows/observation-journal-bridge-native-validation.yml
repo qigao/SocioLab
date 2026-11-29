@@ -22,6 +22,7 @@ on:
       - feat/observation-process-analysis
       - feat/observation-mtls-service
       - feat/observation-supervised-runtime
+      - feat/observation-audit-credentials
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -606,52 +607,98 @@ jobs:
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])
           PY
-      - name: Measure private socket service with isolated compute
+      - name: Measure matched private IPC and audited mTLS workloads
         shell: bash
         run: |
           set -euo pipefail
           python -m sociolab.observation_service_benchmark > validation-results/observation-service-benchmark.json
+          python - <<'PY' > validation-results/observation-mtls-benchmark.json
+          import json
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from observation_tls_fixture import benchmark_credentials
+          from sociolab.observation_service_benchmark import benchmark_service
+          with TemporaryDirectory(prefix="sl-benchmark-pki-") as tmp:
+              server,clients=benchmark_credentials(Path(tmp))
+              report=benchmark_service(tls_server=server,tls_clients=clients)
+              print(json.dumps(report,sort_keys=True,allow_nan=False,indent=2))
+          PY
           python - <<'PY'
           import json
           from pathlib import Path
-          from sociolab.observation_service_benchmark import CASES, SCHEMA, SUBSCRIBERS
+          from sociolab.observation_service_benchmark import CASES, SCHEMA, SUBSCRIBERS, TLS_PHASES
+          from sociolab.observation_service import METHODS
           from sociolab.semantic_llm import _digest
           root=Path("validation-results")
-          report=json.loads((root/"observation-service-benchmark.json").read_text())
+          ipc=json.loads((root/"observation-service-benchmark.json").read_text())
+          tls=json.loads((root/"observation-mtls-benchmark.json").read_text())
           core=json.loads((root/"observation-scaling-benchmark.json").read_text())
-          assert report["schema"]==SCHEMA and report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
-          assert report["analysis_execution"]=="spawned_process" and report["transport"]=="AF_UNIX"
-          assert [row["case"] for row in report["rows"]]==list(CASES)
           prior={row["case"]:row for row in core["rows"]}
-          for row in report["rows"]:
-              c,v,t=row["configuration"],row["correctness"],row["timing"]
-              old=prior[row["case"]]
-              expected=old["correctness"]
-              assert c["actors"]==old["configuration"]["actors"]
-              assert c["waves"]==old["configuration"]["waves"]
-              assert c["graph"]==old["configuration"]["graph"]
-              assert c["live_requests"]==old["configuration"]["live_requests"]
-              assert c["tail_requests"]==old["configuration"]["uncheckpointed_tail"]
-              assert c["subscribers"]==SUBSCRIBERS
-              assert v["live_and_offline_events_equal"] and v["analysis_bound_to_live_commit"] and v["all_subscribers_received_all_events"]
-              assert v["final_checkpoint_hash"]==expected["head_checkpoint_hash"]
-              assert v["final_network_state_hash"]==expected["network_state_hash"]
-              assert v["final_behavior_journal_hash"]==expected["behavior_journal_hash"]
-              for field in ("live_edge_counts","live_known_dyad_counts","live_structure_summaries","live_adjacent_structure_summaries"):
-                  assert v[field]==expected[field]
-              assert v["receipt_bytes"]==old["storage"]["receipt_bytes"]
-              assert v["receipt_files"]==old["storage"]["receipt_files"]
-              for field,count in (("live_submit_ack_ns",c["live_requests"]),
-                                  ("tail_submit_ack_ns",c["tail_requests"]),
-                                  ("submit_start_to_event_received_ns",SUBSCRIBERS*(c["live_requests"]+c["tail_requests"]))):
-                  summary=t[field]
-                  assert summary["calls"]==count
-                  assert 0<=summary["median_ns"]<=summary["max_ns"]
-                  assert 0<=summary["p95_ns"]<=summary["max_ns"]
-              assert row["checkpoint_bytes"]>0
-              print("OBSERVATION_SERVICE_BENCHMARK_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
-          print("OBSERVATION_SERVICE_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True))
-          print("OBSERVATION_SERVICE_BENCHMARK_RESULT_HASH="+report["result_hash"])
+          matched={row["case"]:row for row in ipc["rows"]}
+          assert ipc["runtime"]==tls["runtime"]
+          for report,transport,prefix in ((ipc,"AF_UNIX","OBSERVATION_SERVICE_BENCHMARK"),
+                                          (tls,"mTLS_TCP_LOOPBACK","OBSERVATION_MTLS_BENCHMARK")):
+              assert report["schema"]==SCHEMA and report["result_hash"]==_digest({k:v for k,v in report.items() if k!="result_hash"})
+              assert report["analysis_execution"]=="spawned_process" and report["transport"]==transport
+              assert [row["case"] for row in report["rows"]]==list(CASES)
+              for row in report["rows"]:
+                  c,v,t=row["configuration"],row["correctness"],row["timing"]
+                  old=prior[row["case"]]
+                  expected=old["correctness"]
+                  assert c["actors"]==old["configuration"]["actors"]
+                  assert c["waves"]==old["configuration"]["waves"]
+                  assert c["graph"]==old["configuration"]["graph"]
+                  assert c["live_requests"]==old["configuration"]["live_requests"]
+                  assert c["tail_requests"]==old["configuration"]["uncheckpointed_tail"]
+                  assert c["subscribers"]==SUBSCRIBERS
+                  assert v["live_and_offline_events_equal"] and v["analysis_bound_to_live_commit"] and v["all_subscribers_received_all_events"]
+                  assert v["final_checkpoint_hash"]==expected["head_checkpoint_hash"]
+                  assert v["final_network_state_hash"]==expected["network_state_hash"]
+                  assert v["final_behavior_journal_hash"]==expected["behavior_journal_hash"]
+                  for field in ("live_edge_counts","live_known_dyad_counts","live_structure_summaries","live_adjacent_structure_summaries"):
+                      assert v[field]==expected[field]
+                  assert v["receipt_bytes"]==old["storage"]["receipt_bytes"]
+                  assert v["receipt_files"]==old["storage"]["receipt_files"]
+                  assert len(v["event_hashes"])==c["live_requests"]+c["tail_requests"]
+                  def distribution(summary,count):
+                      assert summary["calls"]==count
+                      assert 0<=summary["median_ns"]<=summary["max_ns"]
+                      assert 0<=summary["p95_ns"]<=summary["max_ns"]
+                      assert summary["total_ns"]>=summary["max_ns"]
+                  for field,count in (("live_submit_ack_ns",c["live_requests"]),
+                                      ("tail_submit_ack_ns",c["tail_requests"]),
+                                      ("submit_start_to_event_received_ns",SUBSCRIBERS*(c["live_requests"]+c["tail_requests"]))):
+                      distribution(t[field],count)
+                  outcomes=t["rpc_outcomes"]
+                  assert set(outcomes)==METHODS
+                  assert outcomes["submit"]=={"OK":c["live_requests"]+c["tail_requests"]+1}
+                  assert outcomes["next"]["OK"]==SUBSCRIBERS*(c["live_requests"]+c["tail_requests"])
+                  assert outcomes["analysis"]["OK"]==3
+                  assert outcomes["shutdown"]=={"OK":1}
+                  assert all(set(codes)<={"OK","TIMEOUT"} for codes in outcomes.values())
+                  assert row["checkpoint_bytes"]>0
+                  if transport=="AF_UNIX":
+                      assert row["audit"] is None and t["tls_phases_by_method"]=={}
+                  else:
+                      previous=matched[row["case"]]
+                      assert c==previous["configuration"]
+                      assert v==previous["correctness"]
+                      phases=t["tls_phases_by_method"]
+                      assert set(phases)==METHODS
+                      total=0
+                      for method,codes in outcomes.items():
+                          count=sum(codes.values())
+                          total+=count
+                          assert set(phases[method])==set(TLS_PHASES)
+                          for phase in TLS_PHASES:
+                              distribution(phases[method][phase],count)
+                      audit=row["audit"]
+                      assert audit["intents"]==audit["outcomes"]==total
+                      assert audit["records"]==2*total+2 and audit["bytes"]>0
+                      assert audit["chain_verified"] and audit["all_client_outcomes_matched"] and audit["submit_receipts_matched"]
+                  print(prefix+"_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
+              print(prefix+"_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True))
+              print(prefix+"_RESULT_HASH="+report["result_hash"])
           PY
       - name: Retain native validation logs
         if: always()
