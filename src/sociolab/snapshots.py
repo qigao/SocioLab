@@ -598,15 +598,19 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
 
 def _snapshot_prefix(dataset: EventDataset, records, cutoff: int):
     """Canonical metadata for one complete receipt prefix, reusable by views."""
-    prefix = [r for r in records if r["ingest_seq"] <= cutoff]
-    prefix_dataset = dataset.to_dict()
-    prefix_dataset["records"] = prefix
+    prefix = list(records[:cutoff])
+    if cutoff == len(records):
+        dataset_hash = dataset.content_hash
+    else:
+        prefix_dataset = dataset.to_dict()
+        prefix_dataset["records"] = prefix
+        dataset_hash = content_hash(prefix_dataset)
     history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
                 "source_system": r["source"]["system"], "operation": r["operation"],
                 "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
     metadata = {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
                 "source_revision": dataset.source_revision, "clock": dataset.clock,
-                "content_hash": content_hash(prefix_dataset), "known_records_hash": content_hash(prefix)}
+                "content_hash": dataset_hash, "known_records_hash": content_hash(prefix)}
     return metadata, history
 
 
