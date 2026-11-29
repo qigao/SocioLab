@@ -1,6 +1,7 @@
 """Actual NumPy retrospective sensitivity controls with authored review alternatives."""
 from copy import deepcopy
 from datetime import datetime,timedelta,timezone
+import json
 import unittest
 
 from sociolab import semantic_forecast_sensitivity as fs
@@ -138,6 +139,7 @@ class ForecastSensitivityTests(unittest.TestCase):
         self.assertEqual(relative["directions"],{"review_a":"BETTER_THAN_OWN","review_b":"WORSE_THAN_OWN"})
         self.assertFalse(relative["same_direction"])
         self.assertGreater(result["paired"][name]["clipped_prediction_difference"]["changed_actor_forecast_count"],0)
+        print("REVIEW_FORECAST_SENSITIVITY_JSON="+json.dumps(result,sort_keys=True),flush=True)
 
     def test_matched_baselines_and_outcome_evidence(self):
         for fold in self.result["folds"]:
@@ -244,7 +246,7 @@ class ForecastSensitivityTests(unittest.TestCase):
         old=next(r for r in full.records if r["record_id"]=="y-4-A")
         row={k:v for k,v in old.items() if k not in ("ingest_seq","recorded_at")}
         row.update(record_id="y-4-A-later",supersedes="y-4-A",
-            payload={**row["payload"],"value":90},source={**row["source"],"revision":"2"})
+            payload={**row["payload"],"value":90},source={**row["source"],"record_id":"y-4-A-later","revision":"2"})
         later=ingest_records(full,[row],received_at=utc(60))
         self.assertEqual(self.result,self.evaluate(outcomes=later))
 
@@ -256,3 +258,36 @@ class ForecastSensitivityTests(unittest.TestCase):
         self.assertEqual(r["observation_status"],"NOT_ADMITTED")
         self.assertEqual(r["qualification_status"],"NOT_ESTABLISHED")
         self.assertEqual(r["result_hash"],_digest({k:v for k,v in r.items() if k!="result_hash"}))
+
+    def test_target_fact_ancestry_cannot_be_relabelled_after_origin(self):
+        original=self.prefixes[2]
+        old=raw("unrelated-prior","actor.attribute.observed",
+            {"actor":"A","name":"unrelated","value":1},WINDOWS[2]["end"])
+        old["source"]["system"]=SOURCE["system"]
+        history=ingest_records(original,[old],received_at=utc(30))
+        revised=raw("relabelled-target","actor.attribute.observed",
+            {"actor":"A","name":SOURCE["attribute"],"value":10},WINDOWS[3]["end"])
+        revised.update(fact_id="unrelated-prior",supersedes="unrelated-prior")
+        revised["source"].update(system=SOURCE["system"],revision="2")
+        batch=[revised]
+        for record in self.prefixes[3].records[len(original.records):]:
+            if record["payload"]["actor"]!="A":
+                batch.append({k:v for k,v in record.items() if k not in ("ingest_seq","recorded_at")})
+        later=ingest_records(history,batch,received_at=utc(40))
+        fold={**self.plan["folds"][0],"history_cutoff":len(history.records),"target_cutoff":len(later.records)}
+        ctx=fs.sf._outcome_context(self.feature[0],later,self.plan["actors"],SOURCE,
+            fold["history_cutoff"],fold["origin_as_of"],self.feature[-1]["journal_cutoff"])
+        with self.assertRaisesRegex(ValueError,"first received"):
+            fs._target(self.feature[0],later,self.plan,fold,ctx,self.feature[-1]["journal_cutoff"])
+
+    def test_ambiguous_target_measurement_rejected(self):
+        full=self.prefixes[3]
+        extra=raw("duplicate-target","actor.attribute.observed",
+            {"actor":"A","name":SOURCE["attribute"],"value":10},WINDOWS[3]["end"])
+        extra["source"]["system"]=SOURCE["system"]
+        later=ingest_records(full,[extra],received_at=utc(40))
+        fold={**self.plan["folds"][0],"target_cutoff":len(later.records)}
+        ctx=fs.sf._outcome_context(self.feature[0],later,self.plan["actors"],SOURCE,
+            fold["history_cutoff"],fold["origin_as_of"],self.feature[-1]["journal_cutoff"])
+        with self.assertRaisesRegex(ValueError,"exactly one"):
+            fs._target(self.feature[0],later,self.plan,fold,ctx,self.feature[-1]["journal_cutoff"])
