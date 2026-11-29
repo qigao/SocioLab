@@ -132,6 +132,34 @@ class SemanticForecastTests(unittest.TestCase):
         self.assertEqual(score["models"]["language_network_ols"]["n_evaluated"],0)
         self.assertIsNone(score["models"]["language_network_ols"]["clipped"])
 
+        # No cooperation coverage has been declared in this fixture.
+        # The requested source models are unavailable, not a zero feature
+        # or an automatic substitution by the simpler model.
+        source_feature={"layer":"cooperation","state_directions":{"cooperation":True,"trust":False}}
+        plan=self.freeze(source_feature=source_feature)
+        forecast=sf.issue_semantic_forecast(dataset,self.store,self.panel_plan,panel,outcomes,
+            plan,fold_id="w4")
+        self.assertIsNotNone(forecast["input"]["aligned_source_result_hash"])
+        for name in ("source_ols","language_network_source_ols"):
+            self.assertEqual(forecast["models"][name]["reason"],"missing_required_feature")
+            self.assertIsNone(forecast["models"][name]["raw_predictions"])
+        self.assertEqual(forecast["models"]["persistence"]["status"],"OK")
+        with patch("numpy.linalg.lstsq",side_effect=AssertionError("scoring must not fit")):
+            scored=sf.score_semantic_forecast(dataset,self.store,self.panel_plan,panel,target,
+                plan,forecast,target_cutoff=len(target.records))
+        self.assertEqual(scored["models"]["source_ols"]["n_evaluated"],0)
+        self.assertIsNone(scored["models"]["source_ols"]["clipped"])
+        forged=deepcopy(forecast)
+        forged["input"]["aligned_source_result_hash"]="sha256:"+"0"*64
+        rehash(forged,"forecast_hash")
+        with self.assertRaisesRegex(ValueError,"input does not replay"):
+            sf.score_semantic_forecast(dataset,self.store,self.panel_plan,panel,target,
+                plan,forged,target_cutoff=len(target.records))
+        with self.assertRaisesRegex(ValueError,"source layer"):
+            self.freeze(source_feature={**source_feature,"layer":"unregistered"})
+        with self.assertRaisesRegex(ValueError,"direction"):
+            self.freeze(source_feature={**source_feature,"state_directions":{"cooperation":True}})
+
     def test_missing_and_ambiguous_behavior_are_rejected(self):
         dataset,panel,outcomes = self.history()
         missing = ingest_records(outcomes,[{**observation("withdraw","C",7,2),
