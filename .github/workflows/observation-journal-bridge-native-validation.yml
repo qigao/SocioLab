@@ -16,6 +16,7 @@ on:
       - feat/observation-sparse-relation-blocks
       - feat/observation-sparse-ingress
       - feat/observation-large-sparse-validation
+      - feat/observation-large-structure-analysis
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -396,6 +397,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest discover -s tests -p test_observation_changes.py -v 2>&1 | tee validation-results/observation-changes.log
+          python -m unittest discover -s tests -p test_observation_analysis.py -v 2>&1 | tee validation-results/observation-analysis.log
           python -m sociolab observation store-init "$RUNNER_TEMP/observation-changes" validation-results/fictional-frozen.json > validation-results/changes-initial.json
           python -m sociolab observation stream "$RUNNER_TEMP/observation-changes" --emit-changes < "$RUNNER_TEMP/observation-requests.jsonl" > validation-results/changes-live.jsonl
           python -m sociolab observation changes "$RUNNER_TEMP/observation-changes" --limit 5 > validation-results/changes-page-1.json
@@ -441,9 +443,9 @@ jobs:
           from math import gcd, isclose, isfinite
           from sociolab.network_tracking import MAX_ANALYSIS_NODES, MAX_ANALYSIS_EDGES
           from sociolab.observation_timeline import MAX_COMMUNITY_NODES, MAX_COMMUNITY_EDGES, MAX_CENTRALITY_WORK
-          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-16-observation-large-sparse-metrics.json").read_text())
-          assert baseline["head_sha"]=="fd2c99546a85906e149bd64be2ae979788d52de4"
-          assert baseline["run_id"]==46241069864 and baseline["core_tests"]==488
+          baseline=json.loads(Path("docs/experiments/2026-11-28-llm/native-run-17-observation-large-structure-metrics.json").read_text())
+          assert baseline["head_sha"]=="45777abf5f6827a79d3bbcefc7ea1c5e24c66e12"
+          assert baseline["run_id"]==46242820768 and baseline["core_tests"]==505
           previous={r["case"]:r for r in baseline["rows"]}
           for row in report["rows"]:
               c=row["configuration"]
@@ -457,6 +459,7 @@ jobs:
               assert c["dyad_universe_per_wave"]==dyads and c["observed_dyads_per_wave"]==known
               assert v["all_live_and_retry_bridge_rows_match_full_replay"]
               assert v["all_live_events_match_offline_events"]
+              assert v["analysis_bound_to_live_commit"]
               assert v["event_count"]==c["live_requests"]+c["uncheckpointed_tail"]+1
               assert v["consumer_events"]==c["live_requests"]
               assert v["live_known_dyad_counts"]==[known]*w
@@ -544,10 +547,16 @@ jobs:
               assert work["tail_restart"]["dirty_point_records_selected"]==n+1
               assert work["recovery"]["receipt_checkpoints_replayed"]==3
               calls=row["timing"]["live"]["calls"]
-              assert calls["community_detection"]["calls"]==(w if reason is None else 0)
-              assert calls["community_lineage"]["calls"]==(w-1 if reason is None else 0)
-              assert calls["component_structure"]["calls"]==(w if reason is None else 0)
-              assert calls["exact_betweenness"]["calls"]==(w if exact else 0)
+              structural_metrics=("community_detection","community_lineage","component_structure",
+                                  "exact_betweenness","community_structure","adjacent_community")
+              for phase in ("initialize","live","clean_restart","authoritative_tail_append",
+                            "authenticated_tail_restart","offline_change_page"):
+                  assert all(row["timing"][phase]["calls"][key]["calls"]==0 for key in structural_metrics)
+              derived=row["timing"]["explicit_analysis"]["calls"]
+              assert derived["community_detection"]["calls"]==(w if reason is None else 0)
+              assert derived["community_lineage"]["calls"]==(w-1 if reason is None else 0)
+              assert derived["component_structure"]["calls"]==(w if reason is None else 0)
+              assert derived["exact_betweenness"]["calls"]==(w if exact else 0)
               assert calls["serialized_snapshot_admission"]["calls"]==0
               assert calls["journal_validation"]["calls"]==4
               assert calls["incremental_journal_admission"]["calls"]==2*w
@@ -565,32 +574,31 @@ jobs:
               assert storage["relation_measurement_bytes"]>0
               if c["predeadline_revisions"]==0:
                   assert storage["positive_indices"]==storage["relation_packets"]*edges
-              # The analysis-bearing store schema changes intentionally.
-              # Preserve measured observation semantics and actual work,
-              # not obsolete checkpoint or derived journal identities.
-              old=previous.get(row["case"])
-              if old is not None:
-                  assert c==old["configuration"]
-                  changed={"head_checkpoint_hash","network_state_hash","behavior_journal_hash",
-                           "live_structure_reasons","live_adjacent_structure_status"}
-                  assert {k:v[k] for k in old["correctness"] if k not in changed}=={
-                      k:x for k,x in old["correctness"].items() if k not in changed}
-                  assert work==old["work"]
-                  assert {k:x for k,x in storage.items() if k not in {"receipt_bytes","checkpoint_bytes"}}=={
-                      k:x for k,x in old["storage"].items() if k not in {"receipt_bytes","checkpoint_bytes"}}
-              print("OBSERVATION_LARGE_STRUCTURE_JSON="+json.dumps({
+              # Only the endpoint/analysis report separation changes identities
+              # and cache work. All measured structural summaries remain equal.
+              old=previous[row["case"]]
+              assert c==old["configuration"]
+              changed={"head_checkpoint_hash","network_state_hash","behavior_journal_hash"}
+              assert {k:v[k] for k in old["correctness"] if k not in changed}=={
+                  k:x for k,x in old["correctness"].items() if k not in changed}
+              for phase in ("live","clean_restart","tail_restart"):
+                  assert {k:x for k,x in work[phase].items() if not k.startswith("timeline_cache_")}=={
+                      k:x for k,x in old["work"][phase].items() if not k.startswith("timeline_cache_")}
+              assert work["recovery"]==old["work"]["recovery"]
+              assert {k:x for k,x in storage.items() if k not in {"receipt_bytes","checkpoint_bytes"}}=={
+                  k:x for k,x in old["storage"].items() if k not in {"receipt_bytes","checkpoint_bytes"}}
+              print("OBSERVATION_ANALYSIS_SEPARATION_JSON="+json.dumps({
                   "case":row["case"],"actors":n,"known_dyads_per_wave":known,
-                  "unknown_dyads_per_wave":dyads-known,"positive_edges_per_wave":edges,
                   "community_status":"OK" if reason is None else "NOT_RUN",
                   "centrality_status":"OK" if exact else "NOT_RUN",
-                  "analysis_reason":reason,"centrality_work_units":centrality_work,
-                  "community_detection_ns":calls["community_detection"]["total_ns"],
-                  "community_lineage_ns":calls["community_lineage"]["total_ns"],
-                  "exact_betweenness_ns":calls["exact_betweenness"]["total_ns"],
+                  "live_structural_calls":sum(calls[key]["calls"] for key in structural_metrics),
+                  "explicit_community_detection_ns":derived["community_detection"]["total_ns"],
+                  "explicit_exact_betweenness_ns":derived["exact_betweenness"]["total_ns"],
+                  "previous_live_ns":old["live_wall_ns"],
+                  "current_live_ns":row["timing"]["live"]["wall_ns"],
+                  "explicit_analysis_ns":row["timing"]["explicit_analysis"]["wall_ns"],
                   "checkpoint_bytes":storage["checkpoint_bytes"],"receipt_bytes":storage["receipt_bytes"],
-                  "live_ns":row["timing"]["live"]["wall_ns"],
-                  "replay_ns":row["timing"]["full_bridge_replay"]["wall_ns"],
-                  "semantic_parity_verified":True},sort_keys=True))
+                  "same_structural_and_observation_semantics":True},sort_keys=True))
               print("OBSERVATION_BENCHMARK_CASE_JSON="+json.dumps(row,sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RUNTIME_JSON="+json.dumps(report["runtime"],sort_keys=True,allow_nan=False))
           print("OBSERVATION_BENCHMARK_RESULT_HASH="+report["result_hash"])
