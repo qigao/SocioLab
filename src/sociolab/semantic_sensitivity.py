@@ -8,8 +8,6 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from math import isfinite
 
-import networkx as nx
-
 from . import semantic_study as ss
 from . import semantic_admission as ad
 from .changes import _structure
@@ -18,7 +16,7 @@ from .events import parse_time
 from .semantic_actions import ACTIONS
 from .semantic_llm import _digest
 from .semantic_multilayer_structure import _ids, _cohort, _expression_graph, _topic_profile, _centrality
-from .semantic_observations import _dataset_binding, _interaction_key
+from .semantic_observations import _dataset_binding, _interaction_key, _key
 
 PLAN = "sociolab.review-sensitivity-plan.v1"
 RESULT = "sociolab.review-network-sensitivity.v1"
@@ -102,7 +100,7 @@ def _prepare(dataset,cases,study_plan,review_bundles,*,as_of,windows,settings):
             if topic_catalog.setdefault(key,value)!=value:
                 raise ValueError("inconsistent topic catalog across sensitivity cases")
         target=context["entries"][-1]
-        source_key=tuple(_interaction_key(journal_records[target["interaction_record_id"]]))
+        source_key=_key(_interaction_key(journal_records[target["interaction_record_id"]]))
         if source_key in seen:
             raise ValueError("duplicate source interaction fact in sensitivity study")
         seen.add(source_key)
