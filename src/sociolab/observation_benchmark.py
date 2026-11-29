@@ -33,7 +33,7 @@ from . import relation_blocks as blocks
 from .semantic_llm import _digest
 
 SCHEMA="sociolab.observation-scaling-benchmark.v1"
-# Separate dimensions; all dyads explicitly observed, even in sparse graphs.
+# Fully observed and sparse partial-coverage workloads are distinct.
 CASES={
     "baseline":(4,4,"sparse",0,0),
     "actor-12":(12,4,"sparse",0,0),
@@ -43,6 +43,9 @@ CASES={
     "receipt-history":(4,4,"sparse",32,16),
     "actor-50":(50,4,"sparse",0,0),
     "actor-100":(100,4,"sparse",0,0),
+    "actor-250":(250,4,"sparse",0,0),
+    "actor-1000":(1000,4,"sparse",0,0),
+    "actor-1000-partial":(1000,4,"sparse-partial",0,0),
 }
 BASE=datetime(2027,1,1,tzinfo=timezone.utc)
 TAIL=3
@@ -86,13 +89,21 @@ def _workload(case):
         relation=op.observation_packet_template(frozen,stream="relation",wave_id=wave["wave_id"])
         relation["actor_status"]=["PRESENT"]*n
         relation["source_revision"]=f"relation-{i}"
-        degree=1 if density=="sparse" else n//2
+        degree=n//2 if density=="dense" else 1
         # Ensure every row has exactly the declared number of off-diagonal
         # edges even when the rotating offset wraps across the diagonal.
-        offsets=[x for x in ((i+j)%n for j in range(1,n+1)) if x][:degree]
-        universe=(1<<n)-1
-        relation["measurements"]=[{"known":blocks.known_runs(universe ^ (1<<a)),
-            "positive":sorted((a+offset)%n for offset in offsets)} for a in range(n)]
+        if density=="sparse-partial":
+            # Three rotating measured targets, with the middle one positive.
+            # Every other off-diagonal dyad is unknown, not absent.
+            observed_offsets=(i+1,i+2,i+3)
+            relation["measurements"]=[{"known":blocks.known_runs(sum(
+                1<<((a+offset)%n) for offset in observed_offsets)),
+                "positive":[(a+i+2)%n]} for a in range(n)]
+        else:
+            offsets=[x for x in ((i+j)%n for j in range(1,n+1)) if x][:degree]
+            universe=(1<<n)-1
+            relation["measurements"]=[{"known":blocks.known_runs(universe ^ (1<<a)),
+                "positive":sorted((a+offset)%n for offset in offsets)} for a in range(n)]
         received=_at(day,3600)
         requests.append(_request(f"relation-{i}","submit",received,relation))
         if i==0:
@@ -306,7 +317,8 @@ def benchmark_case(case):
         return {"case":case,"configuration":{"actors":n,"waves":waves,"graph":density,
                 "predeadline_revisions":revisions,"clock_only_advances":advances,
                 "uncheckpointed_tail":len(tail),"live_requests":len(requests),
-                "complete_observed_dyads_per_wave":n*(n-1)},
+                "dyad_universe_per_wave":n*(n-1),
+                "observed_dyads_per_wave":3*n if density=="sparse-partial" else n*(n-1)},
             "correctness":{"all_live_and_retry_bridge_rows_match_full_replay":True,
                 "all_live_events_match_offline_events":True,"consumer_events":len(feed.delivered),
                 "event_count":len(events),"head_sequence":oracle["head_sequence"],
@@ -318,6 +330,15 @@ def benchmark_case(case):
                 "live_known_zero_counts":[w["explicit_zero_dyad_count"] for w in rows[-1]["bridge_checkpoint"]["waves"]],
                 "live_endpoint_counts":[c["relation"]["transition_counts"]
                     for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
+                "live_structure_reasons":[wave["network_structure"]["reason"]
+                    for wave in rows[-1]["receipt"]["timeline"]["waves"]],
+                "live_adjacent_structure_status":[c["structure"]["status"]
+                    for c in rows[-1]["receipt"]["timeline"]["adjacent_changes"]],
+                "final_adjacent_tracking_reasons":[row["transition"]["views"][0]["comparison_reason"]
+                    for row in oracle["adjacent_point_tracking"]],
+                "final_source_time_probes":[{"probe":row["probe"],
+                    "edge_count":row["snapshot"]["edge_count"],
+                    "complete":row["snapshot"]["complete"]} for row in oracle["source_time_probes"]],
                 "final_edge_counts":[w["edge_count"] for w in final["waves"]],
                 "final_known_dyad_counts":[w["known_dyad_count"] for w in final["waves"]],
                 "final_known_behavior_counts":[w["known_behavior_count"] for w in final["waves"]]},
