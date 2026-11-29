@@ -206,6 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest discover -s tests -p test_observation_timeline.py -v 2>&1 | tee validation-results/observation-timeline.log
+          python -m unittest discover -s tests -p test_partial_changes.py -v 2>&1 | tee validation-results/partial-endpoint-changes.log
       - name: Exercise invented end-to-end observation checkpoints
         shell: bash
         run: |
