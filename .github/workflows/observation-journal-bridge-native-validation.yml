@@ -20,6 +20,7 @@ on:
       - feat/observation-analysis-scheduler
       - feat/observation-local-service
       - feat/observation-process-analysis
+      - feat/observation-mtls-service
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
