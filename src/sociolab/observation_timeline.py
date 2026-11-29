@@ -115,6 +115,10 @@ def _community_changes(actors,before,after,top_before,top_after):
 def observation_timeline(frozen,packets,*,as_of):
     """Build aggregate wave timeline only from available closed synthetic packets."""
     protocol,spec,instant,selected,withdrawal=op._collect_packets(frozen,packets,as_of)
+    return _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of)
+
+
+def _timeline(frozen,protocol,spec,instant,selected,withdrawal,as_of):
     preflight=op._preflight(frozen,protocol,spec,instant,selected,withdrawal,as_of)
     result={"schema":SCHEMA,"protocol_hash":frozen["protocol_hash"],"as_of":as_of,
         "preflight":preflight,"analysis_status":"OK","analysis_reason":None,
