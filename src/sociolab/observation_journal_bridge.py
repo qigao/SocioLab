@@ -166,9 +166,15 @@ def _limits(protocol):
 def _snapshot_summary(view):
     snapshot=NetworkSnapshot.from_mapping(view["snapshot"])
     value=snapshot.to_dict()
-    return {"view_id":view["view_id"],"snapshot_hash":snapshot.content_hash,
-        "source_time":value["view"]["at"],"complete":snapshot.coverage_complete,
-        "registered_person_count":len(snapshot.persons),"edge_count":len(value["edges"]),
+    return _snapshot_summary_value(view,value)
+
+
+def _snapshot_summary_value(view,value):
+    # Value is already validated by the caller, or created by the owned
+    # stream. The summary neither mutates nor exports its private records.
+    return {"view_id":view["view_id"],"snapshot_hash":value["content_hash"],
+        "source_time":value["view"]["at"],"complete":value["coverage"]["complete"],
+        "registered_person_count":len(value["persons"]),"edge_count":len(value["edges"]),
         "unknown_membership_count":len(value["population"]["unknown"]),
         "coverage_actor_counts":{k:list(value["coverage"]["actors"].values()).count(k)
             for k in ("complete","partial","unobserved")},
@@ -176,7 +182,7 @@ def _snapshot_summary(view):
         "coverage_fingerprint":view["fingerprints"]["coverage"]}
 
 
-def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
+def _verify_projection(state,network_state,behavior_dataset,*,lookup=None,_owned=False):
     """Cross-check the existing materializer against independent packet counts."""
     timeline=state["head"]["timeline"]
     protocol=state["frozen"]["protocol"]
@@ -190,8 +196,9 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
             return [r for r in records if r["kind"]==kind and op._time(r["occurred_at"])==at]
     rows=[]
     for view,wave,report in zip(network_state["views"],protocol["waves"],timeline["preflight"]["waves"]):
-        snapshot=NetworkSnapshot.from_mapping(view["snapshot"])
-        value=snapshot.to_dict()
+        # Keep independent packet checks on every wave. Only the private
+        # stream may reuse a snapshot validated at creation or restoration.
+        value=view["snapshot"] if _owned else NetworkSnapshot.from_mapping(view["snapshot"]).to_dict()
         at=op._time(wave["observed_at"])
         relations=lookup("relation.observed",at)
         measures=lookup("actor.attribute.observed",at)
@@ -206,8 +213,8 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
                 positives!=(rc["observed_positive"] or 0 if available else 0) or
                 zeros!=(rc["observed_zero"] or 0 if available else 0) or
                 len(measures)!=(bc["known"] if available else 0) or
-                snapshot.coverage_complete!=complete or
-                list(snapshot.persons)!=(actors if available else []) or
+                value["coverage"]["complete"]!=complete or
+                value["persons"]!=(actors if available else []) or
                 len(value["edges"])!=positives):
             raise RuntimeError("event bridge disagrees with original packet coverage")
         # Compare actual identity/value content, not just totals. These
@@ -224,7 +231,7 @@ def _verify_projection(state,network_state,behavior_dataset,*,lookup=None):
             if (actual!=expected or actual_behavior!=expected_behavior or
                     {(e["source"],e["target"]) for e in value["edges"]}!={p for p,x in expected.items() if x==1}):
                 raise RuntimeError("projected relation or ordinal values differ from source packet")
-        rows.append({**_snapshot_summary(view),"known_dyad_count":len(relations),
+        rows.append({**_snapshot_summary_value(view,value),"known_dyad_count":len(relations),
             "explicit_zero_dyad_count":zeros,"known_behavior_count":len(measures)})
     return rows
 
@@ -263,6 +270,12 @@ class _Projection:
         self.rows=[]
         self.last=None
 
+    def _load_network(self):
+        return EventDataset.from_mapping(self.network_state["dataset"])
+
+    def _initialize_network(self,dataset,registration):
+        return initialize_network_tracking(dataset,registration)
+
     def _apply_network(self,dataset,batch,at):
         return apply_network_tracking_batch(self.network_state,batch,received_at=at)
 
@@ -288,7 +301,7 @@ class _Projection:
             n=_empty(protocol,frozen["protocol_hash"],"relation")
             b=_empty(protocol,frozen["protocol_hash"],"behavior")
         else:
-            n=EventDataset.from_mapping(self.network_state["dataset"])
+            n=self._load_network()
             b=self.behavior
         nb,bb=self._batches(n,b,network,behavior,checkpoint)
         if len(n.records)+len(b.records)+len(nb)+len(bb)>MAX_DERIVED_RECORDS:
@@ -299,7 +312,7 @@ class _Projection:
             registration={"schema":"sociolab.network-tracking-spec.v1",
                 "views":[{"view_id":w["wave_id"],"view":_view(w["observed_at"]),
                     "analysis":deepcopy(ANALYSIS)} for w in protocol["waves"]]}
-            self.network_state=initialize_network_tracking(n,registration)
+            self.network_state=self._initialize_network(n,registration)
         else:
             result=self._apply_network(n,nb,at)
             self.network_state=result["state"]
