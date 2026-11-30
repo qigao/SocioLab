@@ -74,6 +74,82 @@ separately; interactive browser execution and full native suite
 have not been performed locally (GitHub DNS unavailable; NDlib not
 installed in the local container). Exact-head native CI required.
 
-Next: S1d.2 live delivery to the same observer interface and
-phenomenon discovery, followed by on-demand analysis. Keep the
-separate earlier model-evaluation removal audit active.
+## S1d.2 — Live delivery and observed phenomena
+
+The new branch starts at S1d.1 [#150](https://github.com/qigao/SocioLab/pull/150)
+exact HEAD `a31775d498cb7993b3ba3a806c549ffc2f146f76`.
+S1b/S1c/S1d.1 corresponding native workflow runs remain unobserved;
+their acceptance is still required.
+
+### Live observation
+
+The existing society owner publishes its complete current journal as
+UTF-8 JSON by writing a temporary file in the same directory and
+atomically replacing the watched file. The owner retains its own
+private content bodies and audit. The observer never writes that
+journal, starts a policy, or changes the society.
+
+```sh
+python -m sociolab society serve society.json --port 8765
+# Open http://127.0.0.1:8765/ in the local browser.
+```
+
+The standard-library HTTP server binds only IPv4 loopback. Its
+read-only root page contains the same workbench as the offline
+export. Browser polling once per second is caller-driven live
+delivery, not WebSocket/SSE push. The browser asks for the suffix
+after its exact retained frame count and last journal hash.
+Unchanged files reuse the validated observer/report cache; accepted
+new rounds materialize only new frames. The source file is reread
+and hashed to detect new publications; a changed full journal still
+requires original EventDataset admission and prefix verification.
+The server does not implement another event store.
+
+A failed journal admission or mismatched anchor returns HTTP 409,
+never a falsely successful stale report. The page visibly stops
+updates on error and can be reloaded after repair. The user can
+follow the latest tick or inspect/replay earlier history while new
+frames append. No CORS, external host binding, external frontend
+dependency, authentication service or internet-facing deployment.
+The private simulation report remains accessible to processes on
+the same machine; use only authorized fictional research data.
+
+### Phenomenon observation
+
+Each new frame records upstream NetworkX connected components,
+bridge ties, articulation points and isolated people in the
+cooperation graph. Across adjacent ticks, record component split
+and merge membership sets (including both when they coexist),
+changes in isolation and articulation, per-person declared behavior
+changes and simultaneous changes in behavior and cooperation degree.
+Record the exact distribution of behavior levels and sum/count
+of absolute differences over all unordered actor pairs. Compare
+that distance on the same fixed roster to describe increasing or
+decreasing observed dispersion.
+
+These are factual descriptions of the committed fictional trace,
+not classifications of human motivations, detected causal effects,
+inferred social communities or predictions. Articulation is a
+connectivity property, not a measure of a person's authority.
+The original event and snapshot evidence stays attached to the
+frame. Optional community/semantic/network analysis remains
+available after a researcher selects a phenomenon of interest.
+
+### Acceptance
+
+Extend the existing four-person, two-organizer, three-round fixture.
+Expected component counts 4/3/3/1, simultaneous split/merge at
+tick 2, articulation C and three bridge ties at tick 3. Explicitly
+vary D's own declared behavior in the controlled fixture to exercise
+dispersion sums 0/0/3/0 and reconvergence; this is not a required
+outcome of the general engine. Test the actual loopback HTTP server
+using atomic publication, unchanged frame cache, skipped-tick catchup,
+wrong anchors, incorrect host/cross-site rejection, partial tail and
+rollback rejection, and later valid suffix equality to offline replay.
+No new dependencies or workflows. Embedded JavaScript syntax checked
+but browser execution and native suite are not locally verified.
+
+Next: S1e — researcher-selected observed phenomena, exact evidence
+slices and repeatable agent scenario experiments. No automatic
+prediction evaluation. The pre-R7 model-evaluation removal audit
+remains outstanding.
