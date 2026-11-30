@@ -76,6 +76,14 @@ def verify(directory):
                 require(type(value) is str and len(value)==71 and value.startswith("sha256:"),
                     "missing inference evidence fingerprint")
             receipts.append(usage)
+        decisions=frame["institution_decisions"]
+        require([d["organizer"] for d in decisions]==orgs,
+            "missing or duplicate observed institutional decisions")
+        require([{k:v for k,v in d.items() if k!="evidence_record_id"} for d in decisions]==audit["institution_decisions"],
+            "institutional decisions do not bind committed records")
+        require(audit["public_context"]==config["public_agenda"][tick-1] and
+            (frame["public_context"]["description"] if frame["public_context"] is not None else None)==audit["public_context"],
+            "public agenda does not bind the committed round")
         for p in frame["institutional"]:
             require(0<=p["resource_used"]<=p["resource_budget"] and
                 len(p["attended"])<=p["capacity"],"committed institutional limits violated")
@@ -92,6 +100,9 @@ def verify(directory):
         "individual_behavior":{a:[next(p["behavior"] for p in f["personal"] if p["actor"]==a)
             for f in frames] for a in people},
         "held_activities":[sum(p["status"]=="held" for p in f["institutional"]) for f in frames],
+        "offered_activities":[sum(d["action"]=="offer" for d in f["institution_decisions"]) for f in frames],
+        "declined_institutions":[sum(d["action"]=="decline" for d in f["institution_decisions"]) for f in frames],
+        "memory_ticks":config["memory_ticks"],"public_agenda":config["public_agenda"],
         "delivered_messages":[len(r["decision_audit"]["delivered_messages"]) for r in rounds],
         "blocked_messages":[len(r["decision_audit"]["blocked_messages"]) for r in rounds],
         "model_evaluation_required":False,"causal_effect_identified":False}
