@@ -237,6 +237,7 @@ def _speech_entries(records):
     by_id={r["record_id"]:r for r in records}
     contents={r["record_id"] for r in records if r["kind"]=="content.observed"}
     bound=set()
+    interactions=set()
     entries=[]
     for record in records:
         if record["kind"]!="speech_act.observed":
@@ -248,6 +249,9 @@ def _speech_entries(records):
         bound.add(content_id)
         payload=by_id[content_id]["payload"]
         interaction=by_id[payload["interaction_record_id"]]
+        if interaction["record_id"] in interactions:
+            raise ValueError("ambiguous fictional message content binding")
+        interactions.add(interaction["record_id"])
         action=interaction["payload"]
         entries.append({"speech_act_record_id":record["record_id"],
             "interaction_record_id":interaction["record_id"],"content_record_id":content_id,
