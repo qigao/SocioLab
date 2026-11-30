@@ -33,6 +33,8 @@ _RECORD_FIELDS = frozenset({
 })
 _SOURCE_FIELDS = frozenset({"system", "record_id", "revision", "evidence_ref"})
 _ORIGINS = frozenset({"synthetic", "external_observation", "simulation_export"})
+SPEECH_ACTS = frozenset({"statement", "proposal", "accept", "reject", "counterproposal", "conflict"})
+RESPONSE_ACTS = frozenset({"accept", "reject", "counterproposal"})
 _PAYLOAD_FIELDS = {
     "entity.observed": {"entity_id", "entity_type"},
     "identity.mapped": {"alias", "canonical"},
@@ -51,6 +53,7 @@ _PAYLOAD_FIELDS = {
     blocks.KIND: {"layer", "actors", "rows"},
     "coverage.observed": {"population", "layer", "actors", "status"},
     "content.observed": CONTENT_FIELDS,
+    "speech_act.observed": {"content_record_id", "act", "reply_to"},
     "annotation.recorded": ANNOTATION_FIELDS,
 }
 _UTC_PATTERN = re.compile(
@@ -217,6 +220,13 @@ def _validate_payload(kind: str, payload: object) -> None:
                 raise ValueError("coverage actor IDs must be unique")
         case "content.observed":
             validate_content_payload(payload)
+        case "speech_act.observed":
+            _text(payload["content_record_id"], "speech act content record")
+            _choice(payload["act"], SPEECH_ACTS, "speech act")
+            if payload["act"] in RESPONSE_ACTS:
+                _text(payload["reply_to"], "prior proposal speech act")
+            elif payload["reply_to"] is not None:
+                raise ValueError("nonresponse speech act cannot reference a prior proposal")
         case "annotation.recorded":
             validate_annotation_payload(payload)
 
@@ -239,7 +249,7 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
         if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed",
-                "institution.decision.observed", "society.context.observed", blocks.KIND}:
+                "institution.decision.observed", "society.context.observed", "speech_act.observed", blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -304,7 +314,7 @@ def _entity_state(active: tuple[dict[str, object], ...]) -> tuple[dict[str, str]
     return dict(sorted(entities.items())), dict(sorted(resolved.items()))
 
 
-def _validate_historical_links(record: dict[str, object], records_by_id: dict[str, dict[str, object]]) -> None:
+def _validate_historical_links(record: dict[str, object], records_by_id: dict[str, dict[str, object]], clock) -> None:
     """Bind to exact earlier assertions, including now-stale historical parents."""
     def target(record_id: str, kind: str) -> dict[str, object]:
         if record_id not in records_by_id:
@@ -319,6 +329,30 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         interaction = target(payload["interaction_record_id"], "interaction.observed")
         if interaction["action"] not in {"utterance", "reply"}:
             raise ValueError("content must target an utterance or reply interaction")
+    elif record["kind"] == "speech_act.observed":
+        content_id = payload["content_record_id"]
+        content = target(content_id, "content.observed")
+        interaction_id = content["interaction_record_id"]
+        interaction = target(interaction_id, "interaction.observed")
+        at = parse_time(record["occurred_at"], clock)
+        if any(parse_time(records_by_id[key]["occurred_at"], clock) != at
+               for key in (content_id, interaction_id)):
+            raise ValueError("speech act must bind content and interaction from its own occurrence")
+        response = payload["act"] in RESPONSE_ACTS
+        if interaction["action"] != ("reply" if response else "utterance"):
+            raise ValueError("speech act must match its explicit utterance or reply action")
+        if response:
+            prior_id = payload["reply_to"]
+            prior = target(prior_id, "speech_act.observed")
+            if prior["act"] not in {"proposal", "counterproposal"} or parse_time(
+                    records_by_id[prior_id]["occurred_at"], clock) >= at:
+                raise ValueError("response must reference an earlier proposal or counterproposal")
+            prior_content = target(prior["content_record_id"], "content.observed")
+            prior_interaction = target(prior_content["interaction_record_id"], "interaction.observed")
+            if (interaction["actor"] != prior_interaction["target"] or
+                    interaction["target"] != prior_interaction["actor"] or
+                    interaction["topic"] != prior_interaction["topic"]):
+                raise ValueError("response must reverse the proposal endpoints and preserve its topic")
     elif record["kind"] == "annotation.recorded":
         content = target(payload["target_record_id"], "content.observed")
         if (payload["target_content_revision"] != content["content_revision"]
@@ -404,7 +438,7 @@ def _accept_receipt(record, clock, expected_seq, previous_receipt, records_by_id
         if latest[key]["record_id"] != predecessor_id:
             raise ValueError("revision branch: supersedes must reference the current head")
     if record["operation"] == "assert":
-        _validate_historical_links(record, records_by_id)
+        _validate_historical_links(record, records_by_id, clock)
     records_by_id[record_id] = record
     latest[key] = record
     if record["kind"] == "entity.observed" and predecessor_id is None:

@@ -43,11 +43,12 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <label for="actor">Focus</label><select id="actor"></select><span id="scenario-control" hidden><label for="scenario-focus">Detail scenario</label> <select id="scenario-focus"></select></span><span id="live-controls" hidden><label><input id="follow" type="checkbox" checked> Follow latest</label> <span id="live-status" role="status"></span></span></section>
 <div class="layout">
 <section class="panel wide" id="scenario-panel" hidden><h2>Aligned scenario observations</h2><p class="muted">Each fictional run starts from the same committed history. No ranking or causal effect estimate.</p><div class="scenario-grid" id="scenario-grid"></div></section>
-<section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="communication">Communication events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
+<section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="trust">Declared trust ties</option><option value="communication">Communication events</option><option value="conflict">Explicit conflict events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
+<section class="panel wide"><h2>Dialogue and negotiation</h2><p class="muted">Explicit declared speech acts, not inferred sentiment. Message bodies remain private.</p><div class="scroll"><table><thead><tr><th>Sender → recipient</th><th>Speech act</th><th>Topic</th><th>Reply to</th><th>Source evidence</th></tr></thead><tbody id="dialogue"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </div><p id="source" class="muted"></p>
 </main>
@@ -94,8 +95,8 @@ function drawGraph(frame){
  const g=frame.graphs[layer.value];
  drawNetwork($("graph"),frame,"detail-arrow");
  $("metrics").replaceChildren();metric("People",g.persons.length);metric("Edges",g.edges.length);metric("Activities",g.activities.length);
- const d=frame.relation_changes;
- $("changes").textContent=d?"Cooperation state since previous tick: +"+d.added.length+" / −"+d.removed.length+" / reweighted "+d.reweighted.length:"Initial cooperation state.";
+ const persistent=layer.value==="relation"||layer.value==="trust", d=layer.value==="trust"?frame.trust_changes:frame.relation_changes;
+ $("changes").textContent=persistent?(d?(layer.value==="trust"?"Declared trust":"Cooperation")+" state since previous tick: +"+d.added.length+" / −"+d.removed.length+" / reweighted "+d.reweighted.length:"Initial relationship state."):"Events in this observation window only.";
  $("graph-status").textContent=g.status==="NO_WINDOW"?"No interaction window exists at tick zero.":(g.coverage_complete?"Complete declared coverage":"Incomplete coverage")+" · stable actor layout · event edges are not persistent ties";
 }
 function drawTrajectory(frame){
@@ -177,6 +178,11 @@ function involves(event,name,events){
  if(payload.interaction_record_id){const parent=events.find(e=>e.record_id===payload.interaction_record_id);return !!parent&&(parent.payload.actor===name||parent.payload.target===name)}
  return false;
 }
+function showDialogue(frame){
+ const body=$("dialogue");body.replaceChildren();
+ for(const m of frame.speech_acts)tableRow(body,[m.sender+" → "+m.target,m.act,m.topic??"—",m.reply_to??"—",m.speech_act_record_id]);
+ if(!frame.speech_acts.length)tableRow(body,["—","No delivered speech acts","—","—","—"]);
+}
 function showEvents(frame){
  const body=$("events");body.replaceChildren();
  const selected=frame.events.filter(e=>filter.value==="all"||involves(e,actor.value,frame.events));
@@ -198,7 +204,7 @@ function drawScenarios(){
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
-function render(){const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
+function render(){const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}

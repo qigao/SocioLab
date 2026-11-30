@@ -13,9 +13,9 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v3"
+SCHEMA="sociolab.agent-society-observation.v4"
 MAX_TICKS=256
-LAYERS=("relation","communication","interactions","participation")
+LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
 
 def _graph(snapshot,actors):
@@ -96,10 +96,12 @@ def _frame(dataset,tick,records,previous):
         raise ValueError("society observer requires one decision per participating institution and exact offered activities")
     graphs={key:_graph(observed[key],actors) for key in LAYERS}
     current=graphs["relation"]
-    if not current["coverage_complete"]:
-        raise ValueError("fictional society cooperation observation is incomplete")
+    if not current["coverage_complete"] or not graphs["trust"]["coverage_complete"]:
+        raise ValueError("fictional society relationship observation is incomplete")
     changes=None if previous is None else _edge_changes(
         previous["graphs"]["relation"]["edges"],current["edges"],directed=False)
+    trust_changes=None if previous is None else _edge_changes(
+        previous["graphs"]["trust"]["edges"],graphs["trust"]["edges"],directed=True)
     degree={actor:0 for actor in actors}
     for edge in current["edges"]:
         degree[edge["source"]]+=1
@@ -107,7 +109,8 @@ def _frame(dataset,tick,records,previous):
     personal=[{"actor":a,"behavior":observed["behavior"][a],"goal":observed["goals"][a],
         "cooperation_degree":degree[a]} for a in actors]
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
-        "graphs":graphs,"relation_changes":changes,"personal":personal,
+        "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
+        "speech_acts":observed["speech_acts"],
         "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous),
         "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
