@@ -447,9 +447,8 @@ class AgentSocietyTest(unittest.TestCase):
         def offer(kind,invited,capacity,budget):
             return {"activity_type":kind,"invited":invited,"capacity":capacity,
                 "resource_budget":budget,"resource_per_attendee":2}
-        seen_prefixes={}
         def workshop(dataset,tick):
-            seen_prefixes[tick]=dataset.content_hash
+            self.assertEqual(dataset.content_hash,journal.content_hash)
             prior=society.observe_society(dataset,tick-1)
             self.assertEqual(prior["tick"],tick-1)
             if tick==1:
@@ -458,6 +457,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return offer("joint-task",list(actors),4,4)
             return offer("community-meeting",["A","C","D"],3,6)
         def community(dataset,tick):
+            self.assertEqual(dataset.content_hash,journal.content_hash)
             if tick==1:
                 return offer("community-room",["A","D"],2,4)
             if tick==2:
@@ -541,6 +541,7 @@ class AgentSocietyTest(unittest.TestCase):
         observed=[{p["organizer"]:p for p in snap["institutional"]} for snap in snapshots]
         self.assertEqual(observed[1]["community"]["status"],"cancelled")
         self.assertEqual(observed[2]["community"]["status"],"held")
+        self.assertEqual(observed[2]["workshop"]["activity_type"],"joint-task")
         self.assertEqual(observed[2]["workshop"]["resource_used"],4)
         self.assertEqual(observed[2]["workshop"]["resource_remaining"],0)
         self.assertEqual(len(snapshots[2]["participation"].activities),2)
@@ -581,6 +582,9 @@ class AgentSocietyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"invitation"):
             society.advance_society(journal,{"none":lambda dataset,tick:None},forged,bodies=bodies,received_at=LATER)
         self.assertEqual(journal.content_hash,before)
+        with self.assertRaisesRegex(ValueError,"resource budget"):
+            society.advance_society(journal,{"bad":lambda dataset,tick:offer("invalid",["A"],1,-1)},
+                policies,bodies=bodies,received_at=LATER)
         corrupt=dict(bodies)
         corrupt[next(iter(corrupt))]="different message"
         with self.assertRaisesRegex(ValueError,"exact content binding"):
