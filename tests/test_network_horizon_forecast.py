@@ -24,6 +24,7 @@ from sociolab import network_recovery_calibration as recovery_calibration
 from sociolab import network_model_lifecycle as lifecycle
 from sociolab import network_lifecycle_checkpoint as persistent
 from sociolab import network_window_supervisor as windows
+from sociolab import network_protocol_renewal as renewal
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -2471,6 +2472,121 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             ("w7",1),("w7",2),("w7",3)})
         second.close()
         self.assertEqual(new.window_phase,"CLOSED")
+        # A separate registered successor extends the research sequence
+        # beyond the real 16-wave bridge limit, without merging sources.
+        coordinated.close()
+        successor_spec=protocol()
+        successor_spec["study_id"]="voluntary-task-renewal"
+        successor_spec["registered_at"]=at(113)
+        successor_spec["authorization"]["decision_at"]=at(113)
+        successor_spec["authorization"]["decision_ref"]="synthetic:renewal"
+        successor_spec["retention_until"]=at(200)
+        successor_spec["actors"]=[f"p-{i:016x}" for i in range(5,9)]
+        successor_spec["relation"]["instrument_revision"]="relation-v2"
+        successor_spec["waves"]=[{"wave_id":f"w{i}","time_index":i,
+            "observed_at":at(7*(17+i)),"receipt_deadline":at(7*(17+i),2)} for i in range(10)]
+        successor_frozen=op.freeze_observation_protocol(successor_spec)
+        renewal_plan=renewal.freeze_network_protocol_renewal(frozen,successor_frozen,
+            authorization_ref="synthetic-live-native-renewal")
+        self.assertFalse(renewal_plan["declaration_matches"]["actors"])
+        self.assertFalse(renewal_plan["declaration_matches"]["relation"])
+        self.assertFalse(renewal_plan["cross_protocol_comparability_established"])
+        overlapping=deepcopy(successor_spec)
+        overlapping["registered_at"]=at(100)
+        overlapping["authorization"]["decision_at"]=at(100)
+        overlapping["waves"]=[{"wave_id":f"w{i}","time_index":i,
+            "observed_at":at(105+7*i),"receipt_deadline":at(105+7*i,2)} for i in range(10)]
+        with self.assertRaisesRegex(ValueError,"follow the predecessor"):
+            renewal.freeze_network_protocol_renewal(frozen,op.freeze_observation_protocol(overlapping),
+                authorization_ref="synthetic-live-native-renewal")
+        successor_path=root/"successor-observations"
+        successor_address=root/"successor.sock"
+        receipts.initialize_observation_store(successor_path,successor_frozen)
+        successor_child,successor_call=self._serve(successor_path,successor_address)
+        successor_plans=network.freeze_network_forecast_windows(successor_frozen,
+            initial_history_waves=2,horizons=[1],origin_counts=[4,4])
+        successor_monitors=[]
+        successor_lifecycles=[]
+        for index,plan in enumerate(successor_plans):
+            monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+                **evidence["selected_monitor_policy"]["thresholds"])
+            successor_monitors.append(monitor)
+            successor_lifecycles.append(lifecycle.freeze_network_model_lifecycle_plan(plan,monitor,
+                monitor_policy=evidence["selected_monitor_policy"],recovery_policy=evidence["selected_recovery_policy"],
+                authorization_ref=f"synthetic-live-renewal-{index}",rolling_history_waves=2,
+                minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2))
+        successor_config={"path":successor_path,"address":successor_address,
+            "window_plans":successor_plans,"monitor_plans":successor_monitors,
+            "lifecycle_plans":successor_lifecycles,"checkpoint_directory":root/"successor-checkpoints",
+            "key_path":key,"checkpoint_budget_bytes":8*1024*1024}
+        linked={"plan":renewal_plan,"predecessor":supervised,"successor":successor_config,
+            "predecessor_cursors":pins[:]}
+        with self.assertRaisesRegex(ValueError,"all predecessor deadline pins"):
+            with renewal.open_network_protocol_renewal(**{**linked,"predecessor_cursors":pins[:-1]},
+                    mode="initialize"):
+                self.fail("incomplete predecessor handoff")
+        renew_stack=ExitStack()
+        self.addCleanup(renew_stack.close)
+        session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**linked,mode="initialize"))
+        initial=session.refresh(cursors=[])
+        self.assertEqual(initial["successor"]["sampled_head"]["sequence"],0)
+        self.assertEqual(initial["handoff"]["predecessor_report_hashes"],
+            [retired["result_hash"],new_report["result_hash"]])
+        old_files={p:p.read_bytes() for p in supervised["checkpoint_directory"].rglob("*.json")}
+        successor_pins=[]
+        successor_forecasts={}
+        successor_scores={}
+        for i in range(10):
+            for kind,values in (("relation",relation_rows(a if i<5 else b)),("behavior",[1,2,4,5])):
+                successor_packet=op.observation_packet_template(successor_frozen,stream=kind,wave_id=f"w{i}")
+                successor_packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+                successor_call("submit",{"request":request(f"{kind}-{i}","submit",
+                    at(7*(17+i),.5 if kind=="relation" else 1),successor_packet)})
+            successor_receipt=successor_call("submit",{"request":request(f"close-{i}","advance",
+                at(7*(17+i),2))})["receipt"]
+            successor_pins.append({"schema":CURSOR,**{k:successor_receipt[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            if i==5:
+                renew_stack.close()
+                with self.assertRaisesRegex(ValueError,"registration, owner or runtime mismatch"):
+                    with windows.open_network_window_supervisor(**successor_config,mode="resume"):
+                        self.fail("linked successor resumed without predecessor")
+                session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**linked,mode="resume"))
+            linked_report=session.refresh(cursors=successor_pins[:])
+            self.assertEqual(linked_report["handoff"],initial["handoff"])
+            self.assertEqual(linked_report["predecessor_sampled_head"],pins[-1])
+            self.assertEqual(linked_report["successor"]["sampled_head"],successor_pins[-1])
+            self.assertFalse(linked_report["cross_protocol_forecast_or_score"])
+            for row in linked_report["successor"]["windows"]:
+                if row["report"] is None:
+                    continue
+                for fold in row["report"]["lifecycle"]["folds"]:
+                    forecast=fold["forecast"]
+                    if forecast is None:
+                        continue
+                    identity=(row["plan_hash"],fold["origin_wave_id"])
+                    self.assertEqual(forecast["issuance_head"]["protocol_hash"],successor_frozen["protocol_hash"])
+                    self.assertNotIn(forecast["forecast_hash"],owners.values())
+                    if identity in successor_forecasts:
+                        self.assertEqual(forecast,successor_forecasts[identity])
+                    else:
+                        successor_forecasts[identity]=deepcopy(forecast)
+                    if fold["origin_wave_id"] in ("w1","w5"):
+                        self.assertEqual(forecast["horizons"][0]["recovery"]["decision"]["status"],"INITIALIZE")
+                    for target in fold["targets"]:
+                        if target["score"] is not None:
+                            score=target["score"]
+                            self.assertEqual(score["forecast_hash"],forecast["forecast_hash"])
+                            self.assertEqual(score["target_cursor"],
+                                successor_pins[forecast["origin_wave_index"]+target["horizon"]])
+                            if identity in successor_scores:
+                                self.assertEqual(score,successor_scores[identity])
+                            successor_scores[identity]=deepcopy(score)
+            self.assertEqual({p:p.read_bytes() for p in old_files},old_files)
+        self.assertEqual(len(successor_forecasts),8)
+        self.assertEqual(len(successor_scores),8)
+        self.assertTrue(all(w["phase"]=="COMPLETE" for w in linked_report["successor"]["windows"]))
+        successor_files={p:p.read_bytes() for p in successor_config["checkpoint_directory"].rglob("*.json")}
         # Both checkpoints have the same withdrawal scope, including the
         # retired window. Revisit each on source withdrawal before expansion.
         prior=next(slot["active_packet_hash"] for slot in closed["slots"]
@@ -2490,7 +2606,11 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
                 patch.object(persistent,"_write_checkpoint",side_effect=interrupt),
                 self.assertRaisesRegex(OSError,"coordinated withdrawal failure")):
-            coordinator.refresh(cursors=pins[:])
+            session.refresh(cursors=successor_pins[:])
+        self.assertTrue(session.failed)
+        self.assertTrue(session.new.closed)
+        self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        renew_stack.close()
         tombstone_path=supervised["checkpoint_directory"]/"window-0"/persistent.FILENAME
         first_tombstone=tombstone_path.read_bytes()
         self.assertTrue(json.loads(first_tombstone)["payload"]["withdrawn"])
@@ -2511,6 +2631,16 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             with windows.open_network_window_supervisor(**supervised,mode="resume"):
                 self.fail("withdrawn supervisor resumed")
+        # The predecessor is now withdrawn; renewal cannot be resumed.
+        # Its distinct successor is not erased on inferred actor identity.
+        with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
+                self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
+            with renewal.open_network_protocol_renewal(**linked,mode="resume"):
+                self.fail("withdrawn predecessor admitted a successor")
+        self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        successor_call("shutdown",{})
+        out,err=successor_child.communicate(timeout=20)
+        self.assertEqual(successor_child.returncode,0,(out,err))
         for index,filename in enumerate((old_file,new_file)):
             with persistent.open_persistent_network_forecast_consumer(
                     **arguments[index],mode="resume") as revoked:
@@ -2522,6 +2652,16 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             self.assertTrue(payload["withdrawn"])
             self.assertEqual(payload["epochs"],{})
             self.assertIsNone(payload["report"])
+        print("NETWORK_PROTOCOL_RENEWAL_JSON="+json.dumps({
+            "renewal_plan_hash":renewal_plan["plan_hash"],
+            "predecessor_protocol_hash":frozen["protocol_hash"],
+            "successor_protocol_hash":successor_frozen["protocol_hash"],
+            "predecessor_wave_count":16,"successor_wave_count":10,
+            "successor_forecast_count":len(successor_forecasts),
+            "successor_score_count":len(successor_scores),
+            "successor_restart_preserved":True,"independent_initialization":True,
+            "cross_protocol_target_count":0,"predecessor_withdrawal_blocked_renewal":True,
+            "successor_files_preserved_on_predecessor_withdrawal":True},sort_keys=True),flush=True)
         print("NETWORK_WINDOW_SUPERVISOR_JSON="+json.dumps({
             "single_sample_per_refresh":True,"restart_during_overlap":True,
             "retired_restart_without_expansion":True,"budget_rejection_preserved_file":True,

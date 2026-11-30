@@ -45,7 +45,7 @@ def _validate_registration(plans,monitors,lifecycles,budget):
 
 
 class _WindowSupervisor:
-    def __init__(self,reader,root,children,key_path,plans,monitors,lifecycles,budget,limit,mode):
+    def __init__(self,reader,root,children,key_path,plans,monitors,lifecycles,budget,limit,mode,renewal_binding):
         self.reader=reader
         self.root=root
         self.children=children
@@ -65,6 +65,8 @@ class _WindowSupervisor:
             "runtime":_runtime(),"budget":budget,"window_byte_limit":limit,
             "windows":[[p["plan_hash"],m["plan_hash"],l["plan_hash"]]
                 for p,m,l in zip(plans,monitors,lifecycles)]}
+        if renewal_binding is not None:
+            self.binding["renewal"]=deepcopy(renewal_binding)
         if mode=="resume":
             def invalid(_):
                 raise ValueError("nonfinite window manifest JSON number")
@@ -203,7 +205,7 @@ class _WindowSupervisor:
 
 @contextmanager
 def open_network_window_supervisor(path,address,*,window_plans,monitor_plans,lifecycle_plans,
-        checkpoint_directory,key_path,checkpoint_budget_bytes,mode,tls_config=None):
+        checkpoint_directory,key_path,checkpoint_budget_bytes,mode,tls_config=None,_renewal_binding=None):
     """Register or resume one finite schedule, keeping all child locks."""
     if mode not in ("initialize","resume"):
         raise ValueError("window supervisor mode must be initialize or resume")
@@ -230,7 +232,7 @@ def open_network_window_supervisor(path,address,*,window_plans,monitor_plans,lif
         if mode=="initialize":
             _fsync_directory(owned)
         supervisor=_WindowSupervisor(reader,owned,children,key,window_plans,monitor_plans,
-            lifecycle_plans,checkpoint_budget_bytes,limit,mode)
+            lifecycle_plans,checkpoint_budget_bytes,limit,mode,_renewal_binding)
         try:
             yield supervisor
         finally:
