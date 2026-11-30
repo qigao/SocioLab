@@ -21,7 +21,7 @@ from .tracking_store import _locked_store,_fsync_directory
 from ._json import unique_object
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.network-live-lifecycle-checkpoint.v1"
+SCHEMA="sociolab.network-live-lifecycle-checkpoint.v2"
 FILENAME="lifecycle.json"
 
 
@@ -36,6 +36,56 @@ def _private_directory(path):
 def _hash_matches(value,field):
     if value[field]!=_digest({k:v for k,v in value.items() if k!=field}):
         raise ValueError("authenticated lifecycle artifact hash differs")
+
+
+def _map_epochs(report,convert):
+    """Transform exactly the epoch-bearing positions of the lifecycle report."""
+    result=deepcopy(report)
+    model=result["lifecycle"]
+    for fold in model["folds"]:
+        forecast=fold["forecast"]
+        if forecast is None:
+            continue
+        for estimate in forecast["horizons"]:
+            estimate["arms"]={name:convert(epoch) for name,epoch in estimate["arms"].items()}
+            saved=estimate["recovery"]
+            saved["active_epoch"]=convert(saved["active_epoch"])
+            saved["shadow_epochs"]=[convert(epoch) for epoch in saved["shadow_epochs"]]
+    for horizon in model["horizons"]:
+        horizon["retained_epochs"]=[convert(epoch) for epoch in horizon["retained_epochs"]]
+    return result
+
+
+def _pack_report(report):
+    # The producer owns immutable epochs. Each content identity is stored
+    # exactly once, even if it was active at many historical origins.
+    epochs={}
+    def intern(epoch):
+        key=epoch["epoch_hash"]
+        if key not in epochs:
+            epochs[key]=epoch
+        return key
+    return _map_epochs(report,intern),epochs
+
+
+def _expand_report(report,epochs):
+    # Admit the authenticated serialized content-addressed table once.
+    if type(epochs) is not dict:
+        raise ValueError("invalid authenticated lifecycle epoch table")
+    for key,epoch in epochs.items():
+        if type(epoch) is not dict or epoch.get("epoch_hash")!=key:
+            raise ValueError("authenticated lifecycle epoch identity differs")
+        _hash_matches(epoch,"epoch_hash")
+    referenced=set()
+    def resolve(key):
+        if type(key) is not str or key not in epochs:
+            raise ValueError("authenticated lifecycle epoch reference missing")
+        referenced.add(key)
+        return deepcopy(epochs[key])
+    expanded=_map_epochs(report,resolve)
+    if referenced!=set(epochs):
+        raise ValueError("authenticated lifecycle epoch table contains unreferenced entries")
+    return expanded
 
 
 def _restore_report(consumer,report,cursors):
@@ -152,7 +202,8 @@ class _LifecycleCheckpoint:
             "monitor_plan_hash":consumer._monitor_plan["plan_hash"],
             "lifecycle_plan_hash":consumer._lifecycle.plan["plan_hash"]}
         if mode=="initialize":
-            self.payload={"binding":self.binding,"anchor":None,"cursors":[],"report":None,"withdrawn":False}
+            self.payload={"binding":self.binding,"anchor":None,"cursors":[],"report":None,
+                "epochs":{},"withdrawn":False}
             self._save(self.payload)
         else:
             def invalid(_):
@@ -165,7 +216,7 @@ class _LifecycleCheckpoint:
             self.payload=envelope["payload"]
             if not hmac.compare_digest(envelope["mac"],self._mac(self.payload)):
                 raise ValueError("authenticated lifecycle checkpoint MAC mismatch")
-            op._fields(self.payload,"binding anchor cursors report withdrawn","lifecycle checkpoint payload")
+            op._fields(self.payload,"binding anchor cursors report epochs withdrawn","lifecycle checkpoint payload")
             if self.payload["binding"]!=self.binding:
                 raise ValueError("authenticated lifecycle checkpoint owner, plan or runtime mismatch")
             if self.payload["withdrawn"]:
@@ -185,10 +236,12 @@ class _LifecycleCheckpoint:
             raise ValueError("persistent lifecycle session is closed or failed; reopen explicitly")
         self.failed=True
         report=consumer._refresh(cursors)
-        payload={"binding":self.binding,"anchor":report["sampled_head"],"cursors":cursors,
-            "report":report,"withdrawn":False}
-        if payload!=self.payload:
-            self._save(payload)
+        saved=self.payload["report"]
+        if (saved is None or saved["result_hash"]!=report["result_hash"] or
+                self.payload["anchor"]!=report["sampled_head"] or self.payload["cursors"]!=cursors):
+            packed,epochs=_pack_report(report)
+            self._save({"binding":self.binding,"anchor":report["sampled_head"],"cursors":cursors,
+                "report":packed,"epochs":epochs,"withdrawn":False})
         self.failed=False
         return report
 
@@ -210,11 +263,12 @@ class _LifecycleCheckpoint:
             # Do not restore any derived artifact on a withdrawn source.
             # Atomically replace the checkpoint with a metadata-only tombstone.
             self._save({"binding":self.binding,"anchor":current,"cursors":[],
-                "report":None,"withdrawn":True})
+                "report":None,"epochs":{},"withdrawn":True})
             return
         if not self.restored:
             if self.payload["report"] is not None:
-                _restore_report(consumer,self.payload["report"],self.payload["cursors"])
+                report=_expand_report(self.payload["report"],self.payload["epochs"])
+                _restore_report(consumer,report,self.payload["cursors"])
             self.restored=True
 
     def close(self):

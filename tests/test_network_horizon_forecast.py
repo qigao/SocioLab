@@ -1893,7 +1893,7 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             durable=json.loads(filename.read_text(encoding="utf-8"))["payload"]
             self.assertEqual(durable["anchor"],pins[-1])
             self.assertEqual(durable["cursors"],pins)
-            self.assertEqual(durable["report"],live)
+            self.assertEqual(persistent._expand_report(durable["report"],durable["epochs"]),live)
             if i in (2,3):
                 mode="initialize" if i==2 else "resume"
                 with persistent.open_persistent_network_forecast_consumer(
@@ -2036,6 +2036,7 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             payload=json.loads(tombstone.read_text(encoding="utf-8"))["payload"]
             self.assertTrue(payload["withdrawn"])
             self.assertIsNone(payload["report"])
+            self.assertEqual(payload["epochs"],{})
             self.assertEqual(payload["cursors"],[])
             self.assertEqual(payload["anchor"]["sequence"],49)
             with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
@@ -2049,6 +2050,226 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             "owner_restart_preserved":True,"consumer_process_restart_preserved":True,
             "child_process_reuse_committed":True,"failed_publication_not_backfilled":True,
             "wrong_key_and_tamper_rejected":True,"withdrawal_tombstones":2},sort_keys=True),flush=True)
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+
+    def test_compact_persistent_multihorizon_catchup_source_anchor_and_retention(self):
+        evidence=json.loads((Path(__file__).resolve().parents[1]/
+            "docs/experiments/2026-11-28-llm/native-run-65-network-recovery-calibration.json").read_text(encoding="utf-8"))
+        spec=protocol()
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(16)]
+        frozen=op.freeze_observation_protocol(spec)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=4,horizons=[1,2,3])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **evidence["selected_monitor_policy"]["thresholds"])
+        registered=lifecycle.freeze_network_model_lifecycle_plan(plan,monitor,
+            monitor_policy=evidence["selected_monitor_policy"],recovery_policy=evidence["selected_recovery_policy"],
+            authorization_ref="synthetic-live-native-6d",rolling_history_waves=4,
+            minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2)
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root=Path(temp.name)
+        path=root/"observations"
+        address=root/"multi.sock"
+        key=root/"lifecycle.key"
+        key.write_bytes(os.urandom(32))
+        key.chmod(0o600)
+        private=root/"lifecycle"
+        receipts.initialize_observation_store(path,frozen)
+        child,call=self._serve(path,address)
+        settings={"monitor_plan":monitor,"lifecycle_plan":registered}
+        arguments={"path":path,"address":address,"plan":plan,**settings,
+            "checkpoint_directory":private,"key_path":key}
+        session=ExitStack()
+        self.addCleanup(session.close)
+        consumer=session.enter_context(persistent.open_persistent_network_forecast_consumer(
+            **arguments,mode="initialize"))
+        control=network.NetworkForecastConsumer(path,address,plan,**settings)
+        filename=private/persistent.FILENAME
+        pins=[]
+        a={(0,1),(1,2),(2,3),(3,0)}
+        b={(0,2),(1,3),(2,0),(3,1)}
+        states=[a]*6+[b,a,b,b,b,a,b,b,b,b]
+        # Both readers miss exactly w7 and w8. Later targets of genuinely
+        # issued w4,w5,w6 forecasts mature in one catch-up refresh.
+        old_forecasts={}
+        old_scores={}
+        peak_bytes=0
+        last=None
+        for i,edges in enumerate(states):
+            for kind,values in (("relation",relation_rows(edges,
+                    unknown=[(0,2)] if i==15 else [])),("behavior",[1,2,4,5])):
+                packet=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+                packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+                instant=at(7*(i+1),.5 if kind=="relation" else 1)
+                call("submit",{"request":request(f"{kind}-{i}","submit",instant,packet)})
+            closed=call("submit",{"request":request(f"close-{i}","advance",at(7*(i+1),2))})["receipt"]
+            pins.append({"schema":CURSOR,**{k:closed[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            if i in (7,8):
+                self.assertEqual(filename.read_bytes(),last_bytes)
+                continue
+            if i==9:
+                consumer=session.enter_context(persistent.open_persistent_network_forecast_consumer(
+                    **arguments,mode="resume"))
+                with (patch.object(network,"_artifact",wraps=network._artifact) as fits,
+                        patch.object(network,"_score_horizon",wraps=network._score_horizon) as scoring,
+                        patch.object(recovery._RecoveryState,"score",autospec=True,
+                            side_effect=recovery._RecoveryState.score) as shadows):
+                    live=consumer.refresh(cursors=pins[:])
+                # The new origin is w9; no retrospective fit at w7 or w8.
+                # w4+h3, w5+h2/h3 and w6+h1/h2/h3 are six new scores.
+                self.assertEqual(fits.call_count,1)
+                self.assertEqual(scoring.call_count,6)
+                self.assertEqual(shadows.call_count,6)
+            else:
+                live=consumer.refresh(cursors=pins[:])
+            self.assertEqual(live,control.refresh(cursors=pins[:]))
+            envelope=json.loads(filename.read_text(encoding="utf-8"))
+            self.assertEqual(envelope["schema"],persistent.SCHEMA)
+            payload=envelope["payload"]
+            self.assertEqual(payload["anchor"],pins[-1])
+            self.assertEqual(payload["cursors"],pins)
+            self.assertEqual(persistent._expand_report(payload["report"],payload["epochs"]),live)
+            expected_epochs={}
+            references=[]
+            for fold in live["lifecycle"]["folds"]:
+                forecast=fold["forecast"]
+                if forecast is None:
+                    continue
+                origin=fold["origin_wave_id"]
+                if origin in old_forecasts:
+                    self.assertEqual(forecast,old_forecasts[origin])
+                old_forecasts[origin]=deepcopy(forecast)
+                for estimate in forecast["horizons"]:
+                    refs=list(estimate["arms"].values())+[estimate["recovery"]["active_epoch"]]+estimate["recovery"]["shadow_epochs"]
+                    for epoch in refs:
+                        expected_epochs[epoch["epoch_hash"]]=epoch
+                        references.append(epoch["epoch_hash"])
+                for target in fold["targets"]:
+                    if target["score"] is not None:
+                        item=target["score"]
+                        k=(origin,target["horizon"])
+                        if k in old_scores:
+                            self.assertEqual(item,old_scores[k])
+                        old_scores[k]=deepcopy(item)
+                        self.assertEqual(item["target_cursor"],pins[forecast["origin_wave_index"]+target["horizon"]])
+            for horizon in live["lifecycle"]["horizons"]:
+                for epoch in horizon["retained_epochs"]:
+                    expected_epochs[epoch["epoch_hash"]]=epoch
+                    references.append(epoch["epoch_hash"])
+            self.assertEqual(payload["epochs"],expected_epochs)
+            peak_bytes=max(peak_bytes,filename.stat().st_size)
+            if expected_epochs:
+                self.assertGreater(len(references),len(expected_epochs))
+            if i==6:
+                # A genuine partial-maturity snapshot spans all three
+                # horizons. Abruptly stop the consumer before later origins.
+                self.assertEqual([h["scored_origin_count"] for h in live["lifecycle"]["horizons"]],[3,2,1])
+                self.assertEqual([t["status"] for t in live["lifecycle"]["folds"][2]["targets"]],
+                    ["SCORED","PENDING_TARGET","PENDING_TARGET"])
+                last_bytes=filename.read_bytes()
+                session.close()
+            last=live
+        self.assertEqual(len(old_forecasts),8)
+        self.assertEqual(len(old_scores),24)
+        self.assertEqual([h["scored_origin_count"] for h in last["lifecycle"]["horizons"]],[8,8,8])
+        self.assertEqual([h["matured_origin_count"] for h in last["lifecycle"]["horizons"]],[10,10,10])
+        for origin in ("w7","w8"):
+            fold=next(f for f in last["lifecycle"]["folds"] if f["origin_wave_id"]==origin)
+            self.assertEqual(fold["status"],"MISSED_ISSUANCE")
+            self.assertIsNone(fold["forecast"])
+            self.assertTrue(all(t["score"] is None for t in fold["targets"]))
+        for horizon in last["lifecycle"]["horizons"]:
+            self.assertIsNone(horizon["complete_schedule_summary"])
+        # Measure actual canonical checkpoint bytes against the former
+        # expanded-report representation at identical report content.
+        raw=filename.read_bytes()
+        envelope=json.loads(raw)
+        payload=envelope["payload"]
+        expanded={k:v for k,v in payload.items() if k!="epochs"}
+        expanded["report"]=last
+        expanded_bytes=len(persistent._canonical({**envelope,"payload":expanded}))+1
+        compact_bytes=len(raw)
+        self.assertLess(compact_bytes,expanded_bytes)
+        self.assertEqual(last["sampled_head"]["sequence"],48)
+        with (patch.object(persistent,"_pack_report",side_effect=AssertionError("unchanged report packed")),
+                patch.object(persistent,"_write_checkpoint",side_effect=AssertionError("unchanged report written"))):
+            self.assertEqual(consumer.refresh(cursors=pins[:]),last)
+        # Source retention is a source-time boundary, not wall-clock
+        # deletion. Reject a new operation exactly at its deadline.
+        before=call("head",{})["receipt"]
+        with self.assertRaisesRegex(ValueError,"outside declared retention window"):
+            call("submit",{"request":request("expired","advance",spec["retention_until"])})
+        self.assertEqual(call("head",{})["receipt"],before)
+        self.assertEqual(consumer.refresh(cursors=pins[:]),last)
+        # Anchor an actual later source commit without adding another pin.
+        anchor=call("submit",{"request":request("tail-original","advance",at(114))})["receipt"]
+        self.assertEqual(anchor["sequence"],49)
+        anchored=consumer.refresh(cursors=pins[:])
+        self.assertEqual(anchored["sampled_head"]["checkpoint_hash"],anchor["checkpoint_hash"])
+        durable=filename.read_bytes()
+        session.close()
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+        # Private synthetic fixture only: fork the last *un-pinned* receipt,
+        # retaining the directory identity, protocol and all deadline pins.
+        # A genuine alternate owner commits a different tail at sequence 49.
+        tail=path/"00000049.json"
+        original=root/"original-tail.json"
+        tail.rename(original)
+        child,call=self._serve(path,address)
+        fork=call("submit",{"request":request("tail-alternate","advance",at(114))})["receipt"]
+        self.assertEqual(fork["sequence"],49)
+        self.assertNotEqual(fork["checkpoint_hash"],anchor["checkpoint_hash"])
+        with persistent.open_persistent_network_forecast_consumer(**arguments,mode="resume") as rejected:
+            with (patch.object(persistent,"_expand_report",side_effect=AssertionError("forked restore")),
+                    self.assertRaisesRegex(ValueError,"anchor differs")):
+                rejected.refresh(cursors=pins[:])
+            self.assertFalse(rejected._forecasts)
+        self.assertEqual(filename.read_bytes(),durable)
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+        tail.unlink()
+        original.rename(tail)
+        child,call=self._serve(path,address)
+        with persistent.open_persistent_network_forecast_consumer(**arguments,mode="resume") as restored:
+            with (patch.object(network,"_artifact",side_effect=AssertionError("restored fit")),
+                    patch.object(network,"_score_horizon",side_effect=AssertionError("restored score")),
+                    patch.object(network,"_monitor_window",side_effect=AssertionError("restored window")),
+                    patch.object(persistent,"_pack_report",side_effect=AssertionError("restored repack")),
+                    patch.object(persistent,"_write_checkpoint",side_effect=AssertionError("restored rewrite"))):
+                self.assertEqual(restored.refresh(cursors=pins[:]),anchored)
+        self.assertEqual(filename.read_bytes(),durable)
+        # Real withdrawal on the original authenticated branch.
+        prior=next(slot["active_packet_hash"] for slot in anchor["slots"]
+            if slot["wave_id"]=="w15" and slot["stream"]=="behavior")
+        withdrawn={**packet,"source_revision":"behavior-15-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        call("submit",{"request":request("withdraw","revise",at(115),withdrawn,
+            predecessor=prior,review="synthetic-review:withdrawal")})
+        with persistent.open_persistent_network_forecast_consumer(**arguments,mode="resume") as revoked:
+            with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
+                    self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
+                revoked.refresh(cursors=pins[:])
+        tombstone=json.loads(filename.read_text(encoding="utf-8"))["payload"]
+        self.assertTrue(tombstone["withdrawn"])
+        self.assertEqual(tombstone["epochs"],{})
+        self.assertIsNone(tombstone["report"])
+        self.assertEqual(tombstone["anchor"]["sequence"],50)
+        print("NETWORK_COMPACT_LIFECYCLE_JSON="+json.dumps({
+            "plan_hash":registered["plan_hash"],"report_hash":last["result_hash"],
+            "forecast_count":len(old_forecasts),"score_count":len(old_scores),
+            "missed_origins":["w7","w8"],"catchup_new_scores":6,"horizons":[1,2,3],
+            "unique_epochs":len(expected_epochs),"epoch_references":len(references),
+            "compact_checkpoint_bytes":compact_bytes,"expanded_checkpoint_bytes":expanded_bytes,
+            "peak_checkpoint_bytes":peak_bytes,"source_fork_rejected":True,
+            "retention_boundary_rejected":True,"withdrawal_epoch_table_cleared":True},sort_keys=True),flush=True)
         call("shutdown",{})
         out,err=child.communicate(timeout=20)
         self.assertEqual(child.returncode,0,(out,err))
