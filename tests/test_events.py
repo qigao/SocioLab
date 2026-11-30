@@ -516,23 +516,23 @@ class AgentSocietyTest(unittest.TestCase):
                 goal=view["goal"]
                 messages=[]
                 if tick==1 and actor=="A":
-                    messages=[{"target":"B","text":"一起合作吧。","language":"zh","topic":"joint task"}]
+                    messages=[{"target":"B","text":"一起合作吧。","language":"zh","topic":"joint task","act":"statement","reply_to":None}]
                 if tick==1 and actor=="C":
-                    messages=[{"target":"D","text":"Want to join?","language":"en","topic":None}]
+                    messages=[{"target":"D","text":"Want to join?","language":"en","topic":None,"act":"statement","reply_to":None}]
                 if tick==2 and actor=="B":
                     self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
                     goal="find a new collaborator after the invitation"
-                    messages=[{"target":"C","text":"Can we work together?","language":"en","topic":"joint task"}]
+                    messages=[{"target":"C","text":"Can we work together?","language":"en","topic":"joint task","act":"statement","reply_to":None}]
                 if tick==2 and actor in ("C","D"):
                     self.assertEqual(view["messages"],[])
                 if tick==2 and actor=="C":
-                    messages=[{"target":"A","text":"Meet here?","language":"en","topic":"joint task"}]
+                    messages=[{"target":"A","text":"Meet here?","language":"en","topic":"joint task","act":"statement","reply_to":None}]
                 if tick==3 and actor=="C":
                     self.assertEqual([m["text"] for m in view["messages"]],["Can we work together?"])
                 if tick==3 and actor=="A":
                     self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
                 return {"activity":activity,"behavior":level,"goal":goal,"collaborate_with":partners,
-                    "withdraw_from":withdraw,"messages":messages}
+                    "withdraw_from":withdraw,"messages":messages,"trust_updates":{}}
             return decide
         policies={a:personal(a) for a in actors}
         snapshots=[society.observe_society(journal,0)]
@@ -675,7 +675,7 @@ class AgentSocietyTest(unittest.TestCase):
             choice=view["opportunities"][0]["activity"] if view["opportunities"] else None
             return {"activity":choice,"behavior":view["behavior"],"goal":view["goal"],
                 "collaborate_with":[{"B":"C","C":"B"}[actor]] if choice is not None else [],
-                "withdraw_from":[],"messages":[]}
+                "withdraw_from":[],"messages":[],"trust_updates":{}}
         branches=[]
         source_hash=journal.content_hash
         for name,budget in (("experiment-limited",2),("experiment-expanded",4)):
@@ -720,11 +720,11 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertNotIn("Can we work together?",[m["text"] for m in view["messages"]])
             messages=[]
             if actor=="B" and view["tick"]==2:
-                messages=[{"target":"C","text":"实验合作","language":"zh","topic":"experiment"}]
+                messages=[{"target":"C","text":"实验合作","language":"zh","topic":"experiment","act":"statement","reply_to":None}]
             goal="continue realized cooperation" if together else view["goal"]
             return {"activity":choice,"behavior":min(4,view["behavior"]+int(together)),
                 "goal":goal,"collaborate_with":[partner] if choice is not None else [],
-                "withdraw_from":[],"messages":messages}
+                "withdraw_from":[],"messages":messages,"trust_updates":{}}
         def scenario_spec(name,budget):
             def institution(dataset,tick,public_context):
                 self.assertEqual(dataset.dataset_id,name)
@@ -880,7 +880,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(observer.refresh(journal),report_view)
         before=journal.content_hash
         forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
-            "collaborate_with":[],"withdraw_from":[],"messages":[]}}
+            "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{}}}
         with self.assertRaisesRegex(ValueError,"invitation"):
             society.advance_society(journal,{"none":lambda dataset,tick,public_context:None},forged,bodies=bodies,received_at=LATER)
         self.assertEqual(journal.content_hash,before)
@@ -992,7 +992,7 @@ class AgentSocietyTest(unittest.TestCase):
                     actor=view["actor"]
                     messages=[]
                     if actor=="A" and view["tick"]==1:
-                        messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop"}]
+                        messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop","act":"statement","reply_to":None}]
                     received=any(m["sender"]=="A" and m["text"]=="一起合作。" for m in view["messages"])
                     activity=view["opportunities"][0] if view["opportunities"] else None
                     partner="B" if actor=="A" else "A"
@@ -1000,7 +1000,7 @@ class AgentSocietyTest(unittest.TestCase):
                         "behavior":1 if actor=="B" and received else view["behavior"],
                         "goal":"continue cooperation" if actor=="B" and received else view["goal"],
                         "collaborate_with":[partner] if activity is not None and partner in activity["invited"] else [],
-                        "withdraw_from":[],"messages":messages}
+                        "withdraw_from":[],"messages":messages,"trust_updates":{}}
                     if failing["collaboration"] and actor=="A" and view["tick"]==3:
                         # Reproduce the class of invalid action from the real
                         # model run: B is not invited to A's selected activity.
@@ -1133,6 +1133,114 @@ class AgentSocietyTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join(timeout=10)
+
+
+    def test_dialogue_trust_and_conflict_are_independent_observations(self):
+        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab.agent_observer_html import render_society_html
+        actors=("A","B","C")
+        journal=society.initialize_society("fictional-dialogue",
+            {a:{"behavior":0,"goal":"explore cooperation"} for a in actors},received_at=RECEIPT)
+        bodies={}
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        def institution(dataset,tick,context):
+            if tick not in (1,4):
+                return None
+            return {"activity_type":"discussion","invited":list(actors),"capacity":2,
+                "resource_budget":4,"resource_per_attendee":2}
+        def message(target,text,topic,act,reply_to=None):
+            return {"target":target,"text":text,"language":"en","topic":topic,"act":act,"reply_to":reply_to}
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            chosen=view["opportunities"][0]["activity"] if view["opportunities"] else None
+            result={"activity":chosen,"behavior":view["behavior"],"goal":view["goal"],
+                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{}}
+            if tick==1 and actor=="A":
+                result["messages"]=[message("B","Build a shared tool?","tool","proposal"),
+                    message("B","Meet every morning?","schedule","proposal"),
+                    message("C","Join the discussion?","tool","proposal")]
+                result["trust_updates"]={"B":2,"C":4}
+            elif tick==2 and actor=="B":
+                self.assertEqual(view["neighbors"],[])
+                self.assertEqual(view["contacts"],["A"])
+                proposals={m["topic"]:m for m in view["messages"] if m["act"]=="proposal"}
+                result["messages"]=[message("A","Build a smaller tool first.","tool","counterproposal",
+                        proposals["tool"]["speech_act_record_id"]),
+                    message("A","I decline the daily meeting.","schedule","reject",
+                        proposals["schedule"]["speech_act_record_id"])]
+                result["trust_updates"]={"A":3}
+            elif tick==3 and actor=="A":
+                self.assertEqual(view["trust"],{"B":2})
+                proposal=next(m for m in view["messages"] if m["act"]=="counterproposal")
+                result["messages"]=[message("B","Agreed on the smaller tool.","tool","accept",
+                    proposal["speech_act_record_id"])]
+                result["trust_updates"]={"B":4}
+            elif tick==3 and actor=="B":
+                self.assertEqual(view["trust"],{"A":3})
+                result["messages"]=[message("A","I dispute the earlier schedule.","schedule","conflict")]
+                result["trust_updates"]={"A":0}
+            elif tick==4 and actor in ("A","B"):
+                result["collaborate_with"]=["B" if actor=="A" else "A"]
+            return result
+        policies={a:policy for a in actors}
+        for tick in range(1,5):
+            journal,audit,bodies=society.advance_society(journal,{"discussion":institution},policies,
+                bodies=bodies,received_at=LATER)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==1:
+                # A syntactically valid response by B cannot reference an
+                # unknown proposal; reject before committing the next tick.
+                def forged(view):
+                    decision=policy(view)
+                    decision["messages"][0]["reply_to"]="agent:0:0"
+                    return decision
+                before=journal.content_hash
+                with self.assertRaisesRegex(ValueError,"received prior proposal"):
+                    society.advance_society(journal,{"discussion":institution},{**policies,"B":forged},
+                        bodies=bodies,received_at=LATER)
+                self.assertEqual(journal.content_hash,before)
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0,0,0,0,1])
+        self.assertEqual([len(f["graphs"]["trust"]["edges"]) for f in frames],[0,1,2,1,1])
+        self.assertEqual([len(f["graphs"]["conflict"]["edges"]) for f in frames],[0,0,0,1,0])
+        self.assertEqual([[m["act"] for m in f["speech_acts"]] for f in frames],
+            [[],["proposal","proposal"],["counterproposal","reject"],["accept","conflict"],[]])
+        self.assertEqual(audits[0]["blocked_messages"][0]["target"],"C")
+        self.assertEqual(audits[0]["blocked_trust_updates"],[
+            {"source":"A","target":"C","strength":4,"reason":"NO_REALIZED_CONTACT"}])
+        self.assertEqual(len(frames[3]["trust_changes"]["removed"]),1)
+        self.assertEqual(len(frames[3]["trust_changes"]["reweighted"]),1)
+        self.assertEqual([(e["source"],e["target"],e["strength"]) for e in frames[4]["graphs"]["trust"]["edges"]],
+            [("A","B",4)])
+        self.assertNotIn("Join the discussion?",bodies.values())
+        self.assertNotIn("Build a shared tool?",json.dumps(report,ensure_ascii=False))
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        altered=journal.to_dict()
+        reply=next(r for r in altered["records"] if r["kind"]=="speech_act.observed" and r["payload"]["act"]=="accept")
+        reply["payload"]["reply_to"]=frames[1]["speech_acts"][0]["speech_act_record_id"]
+        with self.assertRaisesRegex(ValueError,"reverse the proposal endpoints"):
+            EventDataset.from_mapping(altered)
+        html=render_society_html(report)
+        self.assertIn("Dialogue and negotiation",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
+            "ticks":[f["tick"] for f in frames],
+            "cooperation_edges":[len(f["graphs"]["relation"]["edges"]) for f in frames],
+            "trust_edges":[len(f["graphs"]["trust"]["edges"]) for f in frames],
+            "conflict_edges":[len(f["graphs"]["conflict"]["edges"]) for f in frames],
+            "speech_acts":[[m["act"] for m in f["speech_acts"]] for f in frames],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_DIALOGUE_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"dialogue"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
 
 
 if __name__ == "__main__":
