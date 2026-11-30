@@ -98,6 +98,13 @@ class _RecoveryState:
         self.last_switch={}
         self.shadows={}
 
+    def clear(self):
+        self.archives.clear()
+        self.initial.clear()
+        self.active.clear()
+        self.last_switch.clear()
+        self.shadows.clear()
+
     def score(self,forecast,estimate,base):
         h=estimate["horizon"]
         index=forecast["origin_wave_index"]

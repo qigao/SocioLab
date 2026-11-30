@@ -21,7 +21,7 @@ PLAN="sociolab.network-horizon-forecast-plan.v2"
 FORECAST="sociolab.network-horizon-forecast.v2"
 SCORE="sociolab.network-horizon-forecast-score.v2"
 EVALUATION="sociolab.network-horizon-forecast-evaluation.v2"
-LIVE_REPORT="sociolab.network-horizon-live-report.v2"
+LIVE_REPORT="sociolab.network-horizon-live-report.v3"
 MONITOR_PLAN="sociolab.network-horizon-monitor-plan.v1"
 MONITOR_REPORT="sociolab.network-horizon-monitor-report.v1"
 STATES=("absent","present")
@@ -598,10 +598,16 @@ class NetworkForecastConsumer(_LiveObservationReader):
     origin cannot be reconstructed as an online issuance. All state is local,
     bounded by the frozen schedule; no new worker, journal or persistent model.
     """
-    def __init__(self,path,address,plan,*,monitor_plan=None,tls_config=None):
+    def __init__(self,path,address,plan,*,monitor_plan=None,lifecycle_plan=None,tls_config=None):
         _verify_plan(plan)
         if monitor_plan is not None:
             _verify_monitor_plan(plan,monitor_plan)
+        self._lifecycle=None
+        if lifecycle_plan is not None:
+            if monitor_plan is None:
+                raise ValueError("live model lifecycle requires an explicit monitor plan")
+            from .network_model_lifecycle import _LiveModelLifecycle
+            self._lifecycle=_LiveModelLifecycle(plan,monitor_plan,lifecycle_plan)
         super().__init__(path,address,tls_config=tls_config)
         self._plan=deepcopy(plan)
         self._forecasts={}
@@ -622,15 +628,18 @@ class NetworkForecastConsumer(_LiveObservationReader):
             self._forecasts.clear()
             self._scores.clear()
             self._monitor_cache.clear()
+            if self._lifecycle is not None:
+                self._lifecycle.clear()
             raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
         selected={i:(point[0],point[2]) for i,point in self._selected.items()}
         forecasts,scores=_advance_network_forecasts(plan,cursors,selected,
             self._forecasts,self._scores,current)
         self._forecasts=forecasts
         self._scores=scores
-        return self._report(current,len(cursors))
+        return self._report(current,cursors,selected)
 
-    def _report(self,current,pin_count):
+    def _report(self,current,cursors,selected):
+        pin_count=len(cursors)
         plan=self._plan
         as_of=self._commits[current["sequence"]][1]
         folds=[]
@@ -664,9 +673,14 @@ class NetworkForecastConsumer(_LiveObservationReader):
                 "complete_schedule_summary":summary if len(matured)==len(folds) else None})
         monitoring=None if self._monitor_plan is None else _monitor_report(plan,self._monitor_plan,
             self._selected,self._scores,pin_count,self._monitor_cache)
+        lifecycle=None
+        if self._lifecycle is not None:
+            self._lifecycle.advance(plan,cursors,selected,self._forecasts,self._scores,monitoring,current)
+            lifecycle=self._lifecycle.report(plan,folds,current,pin_count)
         result={"schema":LIVE_REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
             "plan_hash":plan["plan_hash"],"sampled_head":current,"sampled_as_of":as_of,
             "pinned_wave_count":pin_count,"folds":folds,"horizons":horizons,"monitoring":monitoring,
+            "lifecycle":lifecycle,
             "qualification_status":"NOT_ESTABLISHED","empirical_accuracy_established":False,
             "probability_calibration_established":False,"causal_effect_identified":False}
         result["result_hash"]=_digest(result)

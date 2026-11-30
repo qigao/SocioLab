@@ -117,7 +117,8 @@ that independent holdout gates must pass. No new CI workflow, dependency,
 legacy API, installer/consumer project or production update. Existing
 raw local receipt route and eight-wave live IPC limit unchanged.
 
-Exact new HEAD native CI pending. No full local native run was performed
-in this slice. Next: review selected-policy and holdout evidence, then
-design a bounded operator-controlled live model lifecycle with withdrawal
-and immutable forecast ownership, subject to qualification.
+[Native CI #65](https://github.com/qigao/SocioLab/actions/runs/46331009176) SUCCESS at exact HEAD `e9bde8b97cb119b40deda7e1a3728c01e5dc225f`. All ten network test methods actually executed. The selected Compact policy (capacity 2, shadow window 2, gain .01) met all registered independent synthetic gates: worst recovery Brier excess -0.0062205048, worst all-origin Brier excess +0.0001447212, zero null and post-loss switches, worst mean shadow candidate scores per origin 1.5. [Retained native evidence](experiments/2026-11-28-llm/native-run-65-network-recovery-calibration.json) binds the observed result and selected policies. These gates are permissive synthetic research constraints, not production qualification.
+
+## Next R6f.6a
+
+[Live model lifecycle](observation-network-model-lifecycle.md) connects the same prospective tracker to the existing verified live consumer under an explicit synthetic operator authorization. The eight-wave IPC limit remains; no external source admission or production automatic update.
