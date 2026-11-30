@@ -437,11 +437,19 @@ class FixedRosterAdmissionTests(unittest.TestCase):
 
 class AgentSocietyTest(unittest.TestCase):
     def test_social_opportunity_individual_choices_and_observed_feedback(self):
-        from sociolab import agent_society as society
+        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab.agent_observer_html import render_society_html
         from sociolab.changes import compare_snapshots
+        from sociolab.cli import main
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
         actors=("A","B","C","D")
         journal=society.initialize_society("fictional-agent-society",
-            {a:{"behavior":0,"goal":"find collaborators"} for a in actors},received_at=RECEIPT)
+            {a:{"behavior":0,"goal":"observe </script> & <study>" if a=="A" else "find collaborators"}
+                for a in actors},received_at=RECEIPT)
         bodies={}
         origin=journal
         def offer(kind,invited,capacity,budget):
@@ -513,12 +521,21 @@ class AgentSocietyTest(unittest.TestCase):
             return decide
         policies={a:personal(a) for a in actors}
         snapshots=[society.observe_society(journal,0)]
+        observer=observation.SocietyObserver()
+        observed_history=[observer.refresh(journal)]
         audits=[]
         for tick in range(1,4):
             previous=journal
             journal,audit,bodies=society.advance_society(journal,social_policies,policies,bodies=bodies,received_at=LATER)
             audits.append(audit)
             snapshots.append(society.observe_society(journal,tick))
+            with patch.object(observation,"_frame",wraps=observation._frame) as build:
+                view=observer.refresh(journal)
+                self.assertEqual(build.call_count,1)
+                self.assertEqual(view["frames"][:-1],observed_history[-1]["frames"])
+                self.assertEqual(observer.refresh(journal),view)
+                self.assertEqual(build.call_count,1)
+            observed_history.append(view)
             self.assertEqual(journal.records[:len(previous.records)],previous.records)
             self.assertEqual(audit["previous_journal_hash"],previous.content_hash)
             self.assertEqual(audit["journal_hash"],journal.content_hash)
@@ -576,6 +593,48 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(historical["institutional"],snapshots[1]["institutional"])
         self.assertEqual(set(historical["relation"].to_graph().edges),set(snapshots[1]["relation"].to_graph().edges))
         self.assertEqual(origin.origin,"simulation_export")
+        report_view=observed_history[-1]
+        self.assertEqual(observation.SocietyObserver().refresh(
+            EventDataset.from_mapping(journal.to_dict())),report_view)
+        frames=report_view["frames"]
+        self.assertEqual([f["tick"] for f in frames],[0,1,2,3])
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0,1,1,3])
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
+            for f in frames],[0,0,1,2])
+        self.assertEqual([next(p["cooperation_degree"] for p in f["personal"] if p["actor"]=="C")
+            for f in frames],[0,0,1,3])
+        self.assertEqual(len(frames[2]["relation_changes"]["added"]),1)
+        self.assertEqual(len(frames[2]["relation_changes"]["removed"]),1)
+        self.assertEqual(frames[0]["graphs"]["communication"]["status"],"NO_WINDOW")
+        for tick,frame in enumerate(frames):
+            self.assertEqual(frame["graphs"]["relation"]["snapshot_hash"],snapshots[tick]["relation"].content_hash)
+            self.assertEqual(frame["institutional"],snapshots[tick]["institutional"])
+            self.assertEqual(frame["receipt_cutoff"],len([r for r in journal.records if r["occurred_at"]<=tick]))
+            self.assertTrue(all(e["receipt"]<=frame["receipt_cutoff"] for e in frame["events"]))
+        self.assertFalse(report_view["message_bodies_exported"])
+        self.assertNotIn("一起合作吧。",json.dumps(report_view,ensure_ascii=False))
+        html=render_society_html(report_view)
+        marker='<script id="society-data" type="application/json">'
+        data_text=html.split(marker,1)[1].split("</script>",1)[0]
+        self.assertEqual(json.loads(data_text),report_view)
+        self.assertNotIn("observe </script>",data_text)
+        self.assertIn("Network evolution",html)
+        self.assertIn('id="trajectory"',html)
+        self.assertIn('id="tick"',html)
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"society.json"
+            path.write_text(json.dumps(journal.to_dict()),encoding="utf-8")
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["society","observe",str(path)]),0)
+            self.assertEqual(json.loads(output.getvalue()),report_view)
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["society","observe",str(path),"--format","html"]),0)
+            self.assertEqual(output.getvalue(),html)
+        with self.assertRaisesRegex(ValueError,"previously observed journal prefix"):
+            observer.refresh(origin)
+        self.assertEqual(observer.refresh(journal),report_view)
         before=journal.content_hash
         forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
             "collaborate_with":[],"withdraw_from":[],"messages":[]}}
@@ -603,7 +662,9 @@ class AgentSocietyTest(unittest.TestCase):
             "blocked_messages":sum(len(a["blocked_messages"]) for a in audits),
             "communication_edges":[0]+[len(s["communication"].to_graph().edges) for s in snapshots[1:]],
             "goal_B":[s["goals"]["B"] for s in snapshots],
-            "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
+            "observer_report_hash":report_view["report_hash"],
+            "observer_frames":len(frames),"observer_incremental_and_replay_equal":True,
+            "standalone_html_cli_exact":True,"forecast_or_evaluation_required":False},sort_keys=True),flush=True)
 
 
 if __name__ == "__main__":
