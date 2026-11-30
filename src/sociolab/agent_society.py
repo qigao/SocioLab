@@ -5,22 +5,36 @@ SocioLab observation APIs materialize the resulting networks. No policy
 can write another agent's state or an authoritative graph directly.
 """
 from copy import deepcopy
+from hashlib import sha256
 from itertools import combinations
 
 from .events import EventDataset, ingest_records
 from .snapshots import content_hash, materialize_snapshot
 
-REVISION="agent-society.v1"
+REVISION="agent-society.v2"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
-LAYERS=("cooperation","participation","cooperation_actions")
+GOAL="declared_goal"
+LAYERS=("cooperation","participation","cooperation_actions","communication")
 MAX_ACTORS=64
+MAX_MESSAGES=8
+MAX_MESSAGE_BYTES=4096
 
 
 def _level(value):
     if type(value) is not int or not 0<=value<=4:
         raise ValueError("declared fictional behavior level must be an integer in [0,4]")
     return value
+
+
+def _text(value,name,limit):
+    if type(value) is not str or not value.strip() or len(value.encode("utf-8"))>limit:
+        raise ValueError(f"{name} requires nonempty bounded UTF-8 text")
+    return value
+
+
+def _message_hash(text):
+    return "sha256:"+sha256(text.encode("utf-8")).hexdigest()
 
 
 def _record(tick,index,kind,payload,evidence,interval=None):
@@ -31,19 +45,22 @@ def _record(tick,index,kind,payload,evidence,interval=None):
         "payload":payload}
 
 
-def initialize_society(run_id,initial_behavior,*,received_at=None):
+def initialize_society(run_id,initial_agents,*,received_at=None):
     """Declare an initially disconnected fictional society with a fixed roster."""
-    if type(initial_behavior) is not dict or not 2<=len(initial_behavior)<=MAX_ACTORS:
+    if type(initial_agents) is not dict or not 2<=len(initial_agents)<=MAX_ACTORS:
         raise ValueError("initial society requires 2 to 64 fictional actors")
-    for actor,value in initial_behavior.items():
+    for actor,value in initial_agents.items():
         if type(actor) is not str or not actor or actor.strip()!=actor or actor.startswith("@activity:"):
             raise ValueError("invalid fictional actor ID")
-        _level(value)
-    actors=sorted(initial_behavior)
+        if type(value) is not dict or set(value)!={"behavior","goal"}:
+            raise ValueError("initial agent requires its own declared behavior and goal")
+        _level(value["behavior"])
+        _text(value["goal"],"goal",1024)
+    actors=sorted(initial_agents)
     base=EventDataset.from_mapping({"schema":"sociolab.events.v1","dataset_id":run_id,
         "origin":"simulation_export","source_revision":REVISION,
         "clock":{"kind":"ticks","run_id":run_id},"records":[]})
-    evidence=content_hash({"run_id":run_id,"initial_behavior":initial_behavior})
+    evidence=content_hash({"run_id":run_id,"initial_agents":initial_agents})
     records=[]
     def add(kind,payload,interval=None):
         records.append(_record(0,len(records),kind,payload,evidence,interval))
@@ -51,7 +68,8 @@ def initialize_society(run_id,initial_behavior,*,received_at=None):
         add("entity.observed",{"entity_id":actor,"entity_type":"person"})
     for actor in actors:
         add("membership.changed",{"actor":actor,"population":POPULATION,"status":"present"})
-        add("actor.attribute.observed",{"actor":actor,"name":BEHAVIOR,"value":initial_behavior[actor]})
+        add("actor.attribute.observed",{"actor":actor,"name":BEHAVIOR,"value":initial_agents[actor]["behavior"]})
+        add("actor.attribute.observed",{"actor":actor,"name":GOAL,"value":initial_agents[actor]["goal"]})
     for layer in LAYERS:
         add("coverage.observed",{"population":POPULATION,"layer":layer,
             "actors":actors,"status":"complete"},[0,None])
@@ -67,21 +85,27 @@ def observe_society(dataset,tick):
     """Three observed surfaces at one source tick, using the original journal."""
     relation=materialize_snapshot(dataset,_state_view(tick))
     levels={}
+    goals={}
     for record in dataset.as_known():
         if record["occurred_at"]<=tick and record["kind"]=="actor.attribute.observed":
             payload=record["payload"]
             if payload["name"]==BEHAVIOR:
                 levels[payload["actor"]]=payload["value"]
+            elif payload["name"]==GOAL:
+                goals[payload["actor"]]=payload["value"]
     participation=None
     interactions=None
+    communication=None
     if tick:
         common={"schema":"sociolab.view.v1","population":POPULATION,"start":tick,"end":tick+1}
         participation=materialize_snapshot(dataset,{**common,"layer":"participation",
             "mode":"participation","directed":False})
         interactions=materialize_snapshot(dataset,{**common,"layer":"cooperation_actions",
             "mode":"events","directed":True,"actions":["cooperation"]})
-    return {"tick":tick,"relation":relation,"behavior":levels,
-        "participation":participation,"interactions":interactions}
+        communication=materialize_snapshot(dataset,{**common,"layer":"communication",
+            "mode":"events","directed":True,"actions":["utterance","reply"]})
+    return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
+        "participation":participation,"interactions":interactions,"communication":communication}
 
 
 def _opportunity(value,actors):
@@ -98,12 +122,13 @@ def _opportunity(value,actors):
     return deepcopy(value)
 
 
-def _decision(value,actor,actors,invited,neighbors):
-    if type(value) is not dict or set(value)!={"attend","behavior","collaborate_with","withdraw_from"}:
+def _decision(value,actor,invited,neighbors):
+    if type(value) is not dict or set(value)!={"attend","behavior","goal","collaborate_with","withdraw_from","messages"}:
         raise ValueError("personal policy must return only its declared decisions")
     if type(value["attend"]) is not bool or (value["attend"] and actor not in invited):
         raise ValueError("attendance requires an invitation")
     _level(value["behavior"])
+    _text(value["goal"],"goal",1024)
     for key,allowed in (("collaborate_with",set(invited)-{actor}),("withdraw_from",set(neighbors))):
         choices=value[key]
         if (type(choices) is not list or any(type(a) is not str or a not in allowed for a in choices)
@@ -111,17 +136,74 @@ def _decision(value,actor,actors,invited,neighbors):
             raise ValueError(f"invalid personal {key} decision")
     if value["collaborate_with"] and not value["attend"]:
         raise ValueError("activity collaboration requires an attendance intention")
+    messages=value["messages"]
+    if type(messages) is not list or len(messages)>MAX_MESSAGES:
+        raise ValueError("personal message budget exceeded")
+    reachable=set(neighbors)|(set(invited) if value["attend"] else set())
+    for message in messages:
+        if type(message) is not dict or set(message)!={"target","text","language","topic"}:
+            raise ValueError("message requires target, exact text, declared language and topic")
+        target=message["target"]
+        if type(target) is not str or target==actor or target not in reachable:
+            raise ValueError("message target requires a current neighbor or shared invitation")
+        _text(message["text"],"message",MAX_MESSAGE_BYTES)
+        _text(message["language"],"language",64)
+        if message["topic"] is not None:
+            _text(message["topic"],"topic",256)
+            if message["topic"].strip()!=message["topic"]:
+                raise ValueError("message topic must be trimmed")
+        if message["language"].strip()!=message["language"]:
+            raise ValueError("message language must be trimmed")
     return deepcopy(value)
 
 
-def advance_society(dataset,social_policy,personal_policies,*,received_at=None):
+def _message_memory(dataset,bodies,actors):
+    """Reconstruct local language memory from committed content bindings."""
+    if type(bodies) is not dict:
+        raise ValueError("fictional message bodies require a content-addressed mapping")
+    active=dataset.as_known()
+    by_id={r["record_id"]:r for r in active}
+    expected=set()
+    memory={a:[] for a in actors}
+    bound=set()
+    for record in active:
+        if record["kind"]!="content.observed":
+            continue
+        payload=record["payload"]
+        key=payload["content_hash"]
+        if key not in bodies:
+            raise ValueError("missing committed message body")
+        body=_text(bodies[key],"message",MAX_MESSAGE_BYTES)
+        if (payload["content_ref"]!=key or _message_hash(body)!=key or
+                payload["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
+            raise ValueError("committed message body differs from exact content binding")
+        interaction_id=payload["interaction_record_id"]
+        if interaction_id in bound:
+            raise ValueError("ambiguous fictional message binding")
+        bound.add(interaction_id)
+        interaction=by_id[interaction_id]
+        action=interaction["payload"]
+        expected.add(key)
+        entry={"interaction_record_id":interaction_id,"content_record_id":record["record_id"],
+            "tick":interaction["occurred_at"],"sender":action["actor"],"target":action["target"],
+            "topic":action["topic"],"language":payload["language"],"text":body,
+            "content_hash":key}
+        memory[action["actor"]].append(entry)
+        memory[action["target"]].append(entry)
+    if set(bodies)!=expected:
+        raise ValueError("message bodies must exactly match committed content")
+    return memory
+
+
+def advance_society(dataset,social_policy,personal_policies,*,bodies,received_at=None):
     """Run one synchronous decision/resolution round and return its journal and audit.
 
     Social policy receives the immutable committed fictional journal. Each
     personal policy receives only its own prior declared state, neighbors,
-    own realized participation/interaction history and the current invitation.
-    Policy call order does not alter the committed prefix presented to agents.
-    A caller must keep policy functions free of shared mutable side effects.
+    own realized participation/interaction history, exact delivered language,
+    own goal and the current invitation. Return journal, private audit and
+    caller-owned content bytes. Policy call order does not alter the committed
+    prefix. Policies must not share mutable side effects.
     """
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export"
             or dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
@@ -130,6 +212,7 @@ def advance_society(dataset,social_policy,personal_policies,*,received_at=None):
     actors=sorted(a for a,k in dataset.entities_at().items() if k=="person")
     if type(personal_policies) is not dict or set(personal_policies)!=set(actors):
         raise ValueError("one explicit personal policy per declared fictional actor required")
+    memory=_message_memory(dataset,bodies,actors)
     before_tick=max(r["occurred_at"] for r in records)
     tick=before_tick+1
     before=observe_society(dataset,before_tick)
@@ -144,10 +227,11 @@ def advance_society(dataset,social_policy,personal_policies,*,received_at=None):
             (r["kind"]=="interaction.observed" and actor in (r["payload"]["actor"],r["payload"]["target"]))]
         neighbors=sorted(graph.neighbors(actor))
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
-            "neighbors":neighbors,"history":history,
+            "goal":before["goals"][actor],"neighbors":neighbors,"history":history,
+            "messages":memory[actor],
             "opportunity":deepcopy(opportunity) if actor in invited else None}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
-            actor,actors,invited,neighbors)
+            actor,invited,neighbors)
     willing=[a for a in invited if decisions[a]["attend"]]
     attended=[] if opportunity is None else willing[:opportunity["capacity"]]
     previous={tuple(sorted(edge)) for edge in graph.edges}
@@ -157,9 +241,29 @@ def advance_society(dataset,social_policy,personal_policies,*,received_at=None):
     realized=mutual-withdrawals
     added=realized-previous
     removed=withdrawals&previous
-    audit={"schema":"sociolab.agent-society-round.v1","tick":tick,
+    delivered=[]
+    blocked=[]
+    payloads=dict(bodies)
+    # All decisions see the same committed prefix. Language is an action,
+    # not a shortcut to changing a tie or another agent's private goal.
+    for actor,d in decisions.items():
+        for message in d["messages"]:
+            body=message["text"]
+            key=_message_hash(body)
+            target=message["target"]
+            event={"sender":actor,"target":target,"content_hash":key,
+                "language":message["language"],"topic":message["topic"]}
+            if graph.has_edge(actor,target) or (actor in attended and target in attended):
+                delivered.append(event)
+                payloads[key]=body
+            else:
+                blocked.append({**event,"reason":"NO_REALIZED_CONTACT"})
+    decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
+        "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
+    audit={"schema":"sociolab.agent-society-round.v2","tick":tick,
         "previous_journal_hash":dataset.content_hash,"opportunity":opportunity,
-        "decisions":decisions,"attended":attended,"capacity_denied":willing[len(attended):],
+        "decisions":decision_audit,"attended":attended,"capacity_denied":willing[len(attended):],
+        "delivered_messages":delivered,"blocked_messages":blocked,
         "realized_collaborations":[list(e) for e in sorted(realized)],
         "added_relations":[list(e) for e in sorted(added)],
         "removed_relations":[list(e) for e in sorted(removed)],
@@ -180,12 +284,23 @@ def advance_society(dataset,social_policy,personal_policies,*,received_at=None):
             for source,target in ((a,b),(b,a)):
                 add("interaction.observed",{"actor":source,"target":target,
                     "action":"cooperation","topic":opportunity["activity_type"]})
+    for message in delivered:
+        interaction_id=f"agent:{tick}:{len(raw)}"
+        add("interaction.observed",{"actor":message["sender"],"target":message["target"],
+            "action":"utterance","topic":message["topic"]})
+        key=message["content_hash"]
+        body=payloads[key]
+        add("content.observed",{"interaction_record_id":interaction_id,
+            "content_ref":key,"content_revision":REVISION,"content_hash":key,
+            "language":message["language"],
+            "length":{"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}})
     for strength,edges in ((0,removed),(1,added)):
         for a,b in sorted(edges):
             add("relation.changed",{"layer":"cooperation","source":a,"target":b,
                 "directed":False,"strength":strength})
     for actor,d in decisions.items():
         add("actor.attribute.observed",{"actor":actor,"name":BEHAVIOR,"value":d["behavior"]})
+        add("actor.attribute.observed",{"actor":actor,"name":GOAL,"value":d["goal"]})
     updated=ingest_records(dataset,raw,received_at=received_at)
     audit["journal_hash"]=updated.content_hash
-    return updated,audit
+    return updated,audit,payloads

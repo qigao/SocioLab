@@ -27,53 +27,74 @@ mandatory prediction-evaluation system.
    analysis remain available when a concrete research question needs
    them. They neither drive the society nor gate the next round.
 
-## S1a executable bounded profile
+## S1b — Personal goals and language memory
 
-`initialize_society(run_id, initial_behavior)` creates a fixed invented
-roster (2–64), declared integer behavior levels 0–4, complete synthetic
-observation coverage, and an initially empty cooperation network.
-`advance_society(journal, social_policy, personal_policies)` resolves
-one tick; the social policy receives the immutable prior journal and
-tick. It proposes one activity, ordered invitation list and capacity
-(or no activity). Each personal policy receives only its own prior
-declared behavior, neighbors, own participation/interaction history,
-and an opportunity if invited. It returns attendance intent, its own
-new declared behavior, intended collaborators and ties it wishes to
-leave. Policies must not share mutable side effects.
+The S1a native CI [#88](https://github.com/qigao/SocioLab/actions/runs/46397064604)
+passed at exact HEAD `7866ef8014d4d35ff0ff59c2532982d1692aa4b7`.
+[Actual evidence](experiments/2026-11-30-agent-society/native-run-88-s1a.json)
+records four invented actors, edge counts 0/1/1/3, explicit withdrawal,
+capacity denial and B's behavior 0/0/1/2.
 
-Invite order is the declared capacity priority, not a fairness
-optimizer. A proposed collaboration realizes only if both parties
-attend and choose each other. An explicit withdrawal takes precedence
-over collaboration. The synthetic institution creates or ends an
-undirected cooperation tie only on those explicit actions. Coattendance,
-unilateral intent or an analyst's prediction does not create a tie.
+The canonical society interface now accepts
+`initialize_society(run_id, initial_agents)`, where each actor has
+exactly a declared integer behavior level 0–4 and a nonempty goal.
+`advance_society(journal, social_policy, personal_policies, bodies=bodies)`
+returns the new journal, private decision audit and new content-addressed
+body mapping. Start with an empty mapping. The prior mapping is not
+mutated. This replaces the S1a interface; there is no compatibility layer.
 
-The result contains the original immutable journal with appended
-activity, attendance, interaction, explicit relation-change and
-behavior facts plus a separate decision audit. Its decision hash is
-bound into the realized event evidence. The audit is not a second world
-state; callers retain it for reproducibility. The observer uses the
-existing snapshot materializer for the cooperation network, person-
-activity incidence, and actual directed cooperation events, plus
-observed behavior levels at the same tick. A society state is the
-committed event journal, not the internal state of an analytical model.
+The fixed invented roster is 2–64. The social policy receives the
+immutable committed journal and proposes one activity, ordered
+invitations and capacity, or no activity. Each personal policy receives
+only its own current goal, behavior, neighbors, prior realized local
+interaction/participation history, sent/received committed language,
+and an opportunity if invited. It returns attendance intention, own
+new goal and behavior, collaborator/withdrawal intentions, and a
+bounded list of directed messages with target, exact text, declared
+language and topic. All choices use the same prior committed prefix;
+current-round messages become available on the next round. There is
+no shared mutable policy state.
 
-The bounded fictional rule is not an empirical claim about how
-human relationships form. All data use simulation_export; no
-real-person messaging, interventions, personal inference or authority.
-There is no automatic evaluation, threshold fitting, model promotion
-or forecast dependency in this execution loop.
+Invitation order is explicit capacity priority. Collaboration requires
+mutual choice and realized attendance; a withdrawal takes precedence.
+An utterance may be delivered along a previous cooperation edge or
+between two actual coattendees. Intent without realized contact is
+audited but not written as a communication event, and its text is
+not retained as a delivered body. Language itself does not create
+a cooperation edge. No semantic label, behavior interpretation or
+actual human motivation is inferred.
+
+Each delivered utterance is recorded through the original
+`interaction.observed` and `content.observed` contracts. The journal
+binds the exact SHA-256 of its UTF-8 bytes, declared language and both
+lengths. Caller-retained private text is deduplicated by content hash;
+it is only evidence content, not a second social world or agent state.
+Reconstruct local memory by joining committed content to its exact
+interaction. Reject missing, changed or unbound bodies before running
+the next decision. Raw message text is not duplicated in the decision
+audit; proposal and delivery identities retain its hash. Goals and
+behavior are committed as separate own-state attributes in the same
+journal. They are declared fictional state, not inferred latent traits.
+
+`observe_society(journal, tick)` materializes cooperation, directed
+communication/cooperation actions, participation and the contemporaneous
+declared behavior and goals from the original journal. The simulated
+society runs independently of NetworkX analysis, NDlib prediction,
+forecast ranking, calibration or model promotion. NetworkX views and
+existing semantic-analysis tools are available to observers on demand.
 
 ## Acceptance and next
 
-One substantive journal integration test runs three rounds on four
-fictional actors. Expected network edge counts: 0, 1, 1, 3; B's
-declared behavior: 0, 0, 1, 2. Test capacity denial, nonreciprocated
-intent, explicit withdrawal, feedback from own prior history, exact
-journal prefix/evidence retention, existing snapshots and descriptive
-change analysis, and rejection of uninvited attendance. The numbers
-are test expectations until native execution. Local GitHub checkout is
-blocked by DNS; exact-head CI is required.
+Extend the substantive four-actor three-round S1a fixture. Retain
+its exact edge and behavior trajectory. Expect two actual delivered
+messages (one Chinese and one English), one blocked message to a
+capacity-denied actor, communication edge counts 0/1/1/0, B's goal
+change following its received message, and no leakage of a message
+to unrelated actors or of blocked intent to the intended recipient.
+Check exact journal prefix, body bindings, old snapshots, changed/missing
+body rejection, explicit withdrawal and original descriptive graph
+analysis. These S1b expectations are not actual native evidence until
+the new exact HEAD passes CI; no full local native execution.
 
 Retire the unmerged R7 model-centric stack #134–#145 by branching from
 the already verified #133 observation foundation. Retain historical
@@ -84,5 +105,5 @@ temporal graph or on-demand analysis APIs. The existing README's
 earlier research sections are historical capabilities, not new
 mainline priorities.
 
-Next: richer personal memory, explicit communication, and multiple
-social agents/activities, then the synchronized observation workbench.
+Next: S1c, multiple social agents/activities and bounded resource/institutional
+constraints, followed by the synchronized observation workbench.
