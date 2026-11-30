@@ -79,7 +79,7 @@ memory, while social context excludes private data. Verify exact
 publication, original observation replay, and rejection of a resource
 ceiling violation before committing the failed round. Existing
 semantic analysis uses the extracted shared transport. No new
-dependencies or CI workflow.
+dependencies or independent CI workflow.
 
 The local environment has no llama-server, no llama_cpp package, no
 loaded model and cannot resolve GitHub for a checkout. The test code
@@ -88,3 +88,36 @@ remains a separate required acceptance milestone (S2a.2), using the
 existing real local model runtime with this example. Do not treat
 the HTTP fixture as inference evidence. Earlier dedicated model
 evaluation code removal remains outstanding.
+
+
+## S2a.2 — Restore native coverage and execute real inference
+
+The missing Actions runs after #147 were explained by the existing
+observation-journal workflow's pull_request base-branch filter:
+it covered feat/observation-* but not feat/agent-*. Extend that
+existing workflow to cover Agent branches and run the focused
+journal/observer/agent contracts there. Preserve the observation
+job on its existing branches; do not require the legacy forecast
+and model-comparison suite in the Agent execution path.
+
+Reuse the existing verified upstream acquisition identities:
+llama.cpp b12635 Ubuntu x64, Qwen3-4B Q4_K_M official GGUF at
+revision a9a60d009fa7ff9606305047c2bf77ac25dbec49, with the original
+archive/model SHA-256 checks. Start the CPU server on loopback
+and run the actual four-person, two-institution, four-round
+fictional society example through the production society run CLI.
+All 24 decisions must come through the real server. Require
+positive reported prompt/completion token counts, exact journal,
+round/audit binding, original observation replay, private body
+bindings and institution resource constraints. No target number
+of relationships, messages, communities or cooperation is imposed.
+
+Retain the actual journal, private fictional run evidence, observed
+timeline JSON, standalone HTML, native summary and llama-server
+logs as Actions artifacts. This is an execution correctness gate,
+not an evaluation of model prediction accuracy or empirical social
+validity. The new workflow must actually finish successfully before
+claiming real inference evidence. #154 remains a draft pending
+that result, and the earlier unmerged implementation is covered
+cumulatively by the final tree's native tests rather than assumed
+to have independent successful checks.
