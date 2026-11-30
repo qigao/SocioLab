@@ -5,6 +5,8 @@ import json
 def render_society_html(report,*,live=False):
     # The viewer is a private fictional observation artifact. Escape JSON
     # for a script-data context, and render every supplied label as text.
+    if live and report["schema"]=="sociolab.society-scenario-observation.v1":
+        raise ValueError("scenario comparison is an offline observation artifact")
     payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
     return (_PAGE.replace("__CONNECT_POLICY__","connect-src 'self';" if live else "")
@@ -26,7 +28,7 @@ main{max-width:1440px;margin:auto;padding:24px}header{display:flex;align-items:c
 h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}p{margin:6px 0}.muted,small{color:var(--muted)}
 .controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
 button,select{background:#223345;color:var(--ink);border:1px solid var(--line);padding:7px 12px;border-radius:6px;font:inherit}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--blue)}input[type=range]{flex:1;min-width:100px;accent-color:var(--blue)}
-.layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+.scenario-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.scenario-card{min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px}.scenario-card h3{margin:0;font-size:15px}.scenario-card p{overflow-wrap:anywhere}.layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
 svg{display:block;width:100%;height:auto;max-height:490px}.wide{grid-column:1/-1}.metrics{display:flex;flex-wrap:wrap;gap:18px;margin-bottom:8px}.metrics b{font-size:20px;color:var(--green)}.metrics div{min-width:75px}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{color:var(--muted);font-weight:500}
 .scroll{max-height:320px;overflow:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;margin:0}label{color:var(--muted)}#node-detail{min-height:45px;overflow-wrap:anywhere}#source{font-size:11px;overflow-wrap:anywhere;margin-top:12px}#events td:nth-child(3){min-width:180px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
@@ -38,8 +40,9 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="controls" aria-label="Replay controls">
 <button id="prev" type="button" aria-label="Previous tick">◀</button><button id="play" type="button">Play</button><button id="next" type="button" aria-label="Next tick">▶</button>
 <label for="tick">Time</label><input id="tick" type="range" min="0" value="0" step="1"><strong id="tick-label"></strong>
-<label for="actor">Focus</label><select id="actor"></select><span id="live-controls" hidden><label><input id="follow" type="checkbox" checked> Follow latest</label> <span id="live-status" role="status"></span></span></section>
+<label for="actor">Focus</label><select id="actor"></select><span id="scenario-control" hidden><label for="scenario-focus">Detail scenario</label> <select id="scenario-focus"></select></span><span id="live-controls" hidden><label><input id="follow" type="checkbox" checked> Follow latest</label> <span id="live-status" role="status"></span></span></section>
 <div class="layout">
+<section class="panel wide" id="scenario-panel" hidden><h2>Aligned scenario observations</h2><p class="muted">Each fictional run starts from the same committed history. No ranking or causal effect estimate.</p><div class="scenario-grid" id="scenario-grid"></div></section>
 <section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="communication">Communication events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
@@ -52,34 +55,45 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <script>
 "use strict";
 const data=JSON.parse(document.getElementById("society-data").textContent);
-const frames=data.frames, $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v1";
+let frames=comparison?data.scenarios[0].frames:data.frames;
 const actors=frames[0].personal.map(p=>p.actor), ns="http://www.w3.org/2000/svg";
 const live=__SOCIETY_LIVE__;
 let index=live?frames.length-1:0, timer=null;
 const tick=$("tick"), actor=$("actor"), layer=$("layer"), filter=$("event-filter");
 tick.max=frames.length-1;
-$("dataset").textContent=data.dataset_id;
+$("dataset").textContent=comparison?"Scenarios from "+data.source_dataset_id+" · shared start T"+data.start_tick:data.dataset_id;
+if(comparison){
+ $("scenario-panel").hidden=false;$("scenario-control").hidden=false;
+ for(const [i,scenario] of data.scenarios.entries()){const option=document.createElement("option");option.value=String(i);option.textContent=scenario.run_id;$("scenario-focus").append(option)}
+ $("scenario-focus").addEventListener("change",()=>{frames=data.scenarios[Number($("scenario-focus").value)].frames;caseSelectionTick=null;render()});
+}
 for(const name of actors){const option=document.createElement("option");option.value=name;option.textContent=name;actor.append(option)}
 function svg(parent,name,attrs={},value=null){const el=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(value!==null)el.textContent=value;parent.append(el);return el}
 function text(parent,x,y,value,attrs={}){return svg(parent,"text",{x,y,fill:"#edf2f8","font-size":12,...attrs},value)}
 function tableRow(parent,values){const tr=document.createElement("tr");for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}parent.append(tr)}
 function metric(title,value){const cell=document.createElement("div"), b=document.createElement("b"), label=document.createElement("small");b.textContent=value;label.textContent=title;cell.append(b,document.createElement("br"),label);$("metrics").append(cell)}
-function drawGraph(frame){
- const g=frame.graphs[layer.value], root=$("graph"), focus=actor.value, positions=new Map();
- root.replaceChildren();$("metrics").replaceChildren();metric("People",g.persons.length);metric("Edges",g.edges.length);metric("Activities",g.activities.length);
+function drawNetwork(root,frame,markerId){
+ const g=frame.graphs[layer.value],focus=actor.value,positions=new Map();
+ root.replaceChildren();
  const affiliation=layer.value==="participation", cx=320,cy=affiliation?172:215,rx=245,ry=affiliation?118:160;
  actors.forEach((a,i)=>{const angle=-Math.PI/2+2*Math.PI*i/actors.length;positions.set(a,[cx+rx*Math.cos(angle),cy+ry*Math.sin(angle)])});
  g.activities.forEach((a,i)=>positions.set(a,[60+520*(i+.5)/g.activities.length,374]));
- const defs=svg(root,"defs"), marker=svg(defs,"marker",{id:"arrow",markerWidth:8,markerHeight:8,refX:7,refY:3,orient:"auto"});svg(marker,"path",{d:"M0 0 L7 3 L0 6 Z",fill:"#8ca9c0"});
+ const defs=svg(root,"defs"), marker=svg(defs,"marker",{id:markerId,markerWidth:8,markerHeight:8,refX:7,refY:3,orient:"auto"});svg(marker,"path",{d:"M0 0 L7 3 L0 6 Z",fill:"#8ca9c0"});
  for(const e of g.edges){
   const a=positions.get(e.source),b=positions.get(e.target);if(!a||!b)throw Error("Unmapped observed endpoint");
   const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy),inFocus=e.source===focus||e.target===focus;
   const offset=g.directed?13:0;
-  const line=svg(root,"line",{x1:a[0],y1:a[1],x2:b[0]-offset*dx/length,y2:b[1]-offset*dy/length,stroke:inFocus?"#67d3a4":"#8ca9c0","stroke-width":inFocus?3:1.6,opacity:inFocus?1:.55,...(g.directed?{"marker-end":"url(#arrow)"}:{})});
+  const line=svg(root,"line",{x1:a[0],y1:a[1],x2:b[0]-offset*dx/length,y2:b[1]-offset*dy/length,stroke:inFocus?"#67d3a4":"#8ca9c0","stroke-width":inFocus?3:1.6,opacity:inFocus?1:.55,...(g.directed?{"marker-end":"url(#"+markerId+")"}:{})});
   svg(line,"title",{},e.source+" → "+e.target+" | "+e.strength+" | "+e.evidence.join(", "));
  }
  for(const a of g.persons){const [x,y]=positions.get(a),group=svg(root,"g",{tabindex:0,role:"button","aria-label":"Focus "+a});svg(group,"circle",{cx:x,cy:y,r:a===focus?13:10,fill:a===focus?"#67d3a4":"#69b3ed",stroke:"#101720","stroke-width":2});text(group,x,y+27,a,{"text-anchor":"middle"});const select=()=>{actor.value=a;render()};group.addEventListener("click",select);group.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();select()}})}
  for(const a of g.activities){const [x,y]=positions.get(a);svg(root,"rect",{x:x-8,y:y-8,width:16,height:16,rx:2,fill:"#e2b477"});const item=frame.institutional.find(p=>p.activity===a);text(root,x,y+27,item?item.organizer:a,{"text-anchor":"middle","font-size":11})}
+}
+function drawGraph(frame){
+ const g=frame.graphs[layer.value];
+ drawNetwork($("graph"),frame,"detail-arrow");
+ $("metrics").replaceChildren();metric("People",g.persons.length);metric("Edges",g.edges.length);metric("Activities",g.activities.length);
  const d=frame.relation_changes;
  $("changes").textContent=d?"Cooperation state since previous tick: +"+d.added.length+" / −"+d.removed.length+" / reweighted "+d.reweighted.length:"Initial cooperation state.";
  $("graph-status").textContent=g.status==="NO_WINDOW"?"No interaction window exists at tick zero.":(g.coverage_complete?"Complete declared coverage":"Incomplete coverage")+" · stable actor layout · event edges are not persistent ties";
@@ -96,12 +110,13 @@ function drawTrajectory(frame){
   svg(root,"polyline",{points:past.map((p,i)=>x(i)+","+y(p[band.key])).join(" "),fill:"none",stroke:band.color,"stroke-width":2.5});
   svg(root,"circle",{cx:x(index),cy:y(row[band.key]),r:4,fill:band.color});
  }
- svg(root,"line",{x1:x(index),x2:x(index),y1:32,y2:236,stroke:"#a6b5c6","stroke-dasharray":"4 4"});text(root,50,260,"T0");text(root,610,260,"T"+frames[count-1].tick,{"text-anchor":"end"});
+ svg(root,"line",{x1:x(index),x2:x(index),y1:32,y2:236,stroke:"#a6b5c6","stroke-dasharray":"4 4"});text(root,50,260,"T"+frames[0].tick);text(root,610,260,"T"+frames[count-1].tick,{"text-anchor":"end"});
 }
 const caseKinds=["component_splits","component_merges","articulation_gained","articulation_lost",
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
+ if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
  if(!choice){link.hidden=true;$("case-command").textContent="Select an observed change to retain its evidence.";return}
  const [kind,item]=choice.split(":");
  const query=new URLSearchParams({tick:String(frame.tick),kind,index:item,anchor:frame.journal_hash});
@@ -167,7 +182,22 @@ function showEvents(frame){
  for(const e of selected)tableRow(body,[e.receipt+" / "+e.record_id,e.kind,JSON.stringify(e.payload),e.evidence_ref]);
  if(!selected.length)tableRow(body,["—","No matching event","—","—"]);
 }
-function render(){const f=frames[index];tick.value=index;$("tick-label").textContent="T"+f.tick+" / T"+frames[frames.length-1].tick;drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+data.report_hash}
+function drawScenarios(){
+ const grid=$("scenario-grid");grid.replaceChildren();
+ for(const [i,scenario] of data.scenarios.entries()){
+  const f=scenario.frames[index],state=f.phenomena.state,g=f.graphs[layer.value],p=f.personal.find(p=>p.actor===actor.value);
+  const card=document.createElement("section");card.className="scenario-card";
+  const title=document.createElement("h3");title.textContent=scenario.run_id;
+  const description=document.createElement("p");description.textContent=scenario.description;
+  const network=document.createElementNS(ns,"svg");network.setAttribute("viewBox","0 0 640 430");network.setAttribute("role","img");network.setAttribute("aria-label","Observed network for "+scenario.run_id);
+  card.append(title,description,network);grid.append(card);drawNetwork(network,f,"scenario-arrow-"+i);
+  const summary=document.createElement("p");summary.textContent="Edges "+g.edges.length+" · components "+state.components.length+" · "+actor.value+" behavior "+p.behavior+" · degree "+p.cooperation_degree;card.append(summary);
+  const distribution=document.createElement("p");distribution.textContent="Behavior distribution: "+state.behavior_distribution.map(b=>b.level+": "+b.count).join(" · ");card.append(distribution);
+  const institutions=document.createElement("p");institutions.textContent=f.institutional.map(a=>a.organizer+": "+a.attended.length+" attending, "+a.resource_used+"/"+a.resource_budget+" resource units").join(" · ")||"No institutional opportunities";card.append(institutions);
+  const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
+ }
+}
+function render(){const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}
