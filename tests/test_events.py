@@ -945,7 +945,8 @@ class AgentSocietyTest(unittest.TestCase):
                 context=json.loads(request["messages"][1]["content"])
                 calls.append({"path":self.path,"request":request,"context":context})
                 if "organizer" in context:
-                    value={"opportunity":{"activity_type":"joint workshop","invited":["A","B"],
+                    value={"opportunity":None if context["tick"]==2 and failing["tick"]!=2 else
+                        {"activity_type":"joint workshop","invited":["A","B"],
                         "capacity":2,"resource_budget":5 if failing["tick"]==context["tick"] else 4,
                         "resource_per_attendee":2}}
                 else:
@@ -955,10 +956,10 @@ class AgentSocietyTest(unittest.TestCase):
                     if actor=="A" and view["tick"]==1:
                         messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop"}]
                     received=any(m["sender"]=="A" and m["text"]=="一起合作。" for m in view["messages"])
-                    value={"activity":view["opportunities"][0]["activity"],
+                    value={"activity":view["opportunities"][0]["activity"] if view["opportunities"] else None,
                         "behavior":1 if actor=="B" and received else view["behavior"],
                         "goal":"continue cooperation" if actor=="B" and received else view["goal"],
-                        "collaborate_with":["B" if actor=="A" else "A"],
+                        "collaborate_with":["B" if actor=="A" else "A"] if view["opportunities"] else [],
                         "withdraw_from":[],"messages":messages}
                 result={"model":alias,"choices":[{"finish_reason":"stop",
                     "message":{"content":json.dumps(value,ensure_ascii=False),
@@ -969,8 +970,8 @@ class AgentSocietyTest(unittest.TestCase):
                 self.send_header("Content-Length",str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-        configuration={"schema":llm.CONFIG,"run_id":"llm-fictional-fixture","rounds":2,
-            "memory_ticks":1,"public_agenda":["A shared room is available.",None],
+        configuration={"schema":llm.CONFIG,"run_id":"llm-fictional-fixture","rounds":3,
+            "memory_ticks":1,"public_agenda":["A shared room is available.",None,"The room is available again."],
             "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
                 "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
             "social_agents":{"workshop":{"charter":"provide cooperation opportunities",
@@ -993,18 +994,18 @@ class AgentSocietyTest(unittest.TestCase):
                 summary=json.loads(output.getvalue())
                 journal=load_event_dataset(destination/"society.json")
                 private=json.loads((destination/"private-run.json").read_text(encoding="utf-8"))
-                self.assertEqual(summary["completed_rounds"],2)
+                self.assertEqual(summary["completed_rounds"],3)
                 self.assertEqual(summary["journal_hash"],journal.content_hash)
                 self.assertEqual(private["journal_hash"],journal.content_hash)
                 self.assertEqual(private["evidence_hash"],content_hash(
                     {k:v for k,v in private.items() if k!="evidence_hash"}))
-                self.assertEqual(len(calls),6)
-                self.assertEqual([c["path"] for c in calls],["/v1/chat/completions"]*6)
+                self.assertEqual(len(calls),9)
+                self.assertEqual([c["path"] for c in calls],["/v1/chat/completions"]*9)
                 for c in calls:
                     self.assertEqual(c["request"]["model"],alias)
                     self.assertEqual(c["request"]["response_format"]["type"],"json_object")
                     self.assertFalse(c["request"]["chat_template_kwargs"]["enable_thinking"])
-                for c in (calls[0],calls[3]):
+                for c in (calls[0],calls[3],calls[6]):
                     self.assertNotIn("persona",c["context"])
                     self.assertNotIn("B-private-goal",json.dumps(c["context"],ensure_ascii=False))
                     self.assertNotIn("一起合作。",json.dumps(c["context"],ensure_ascii=False))
@@ -1020,15 +1021,23 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertNotIn("B-private-persona",json.dumps(calls[1]["context"]))
                 self.assertEqual([m["text"] for m in calls[5]["context"]["perception"]["messages"]],
                     ["一起合作。"])
+                self.assertEqual(calls[6]["context"]["own_decisions"],[
+                    {"tick":2,"organizer":"workshop","action":"decline","activity":None,"activity_status":None}])
+                self.assertEqual(calls[6]["context"]["public_context"],"The room is available again.")
+                self.assertEqual(calls[8]["context"]["perception"]["messages"],[])
+                self.assertEqual(calls[8]["context"]["perception"]["memory_start_tick"],2)
                 self.assertNotIn("fixture hidden reasoning",json.dumps(private))
-                self.assertEqual([len(r["inference_traces"]) for r in private["rounds"]],[3,3])
+                self.assertEqual([len(r["inference_traces"]) for r in private["rounds"]],[3,3,3])
                 observed=SocietyObserver().refresh(journal)
-                self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in observed["frames"]],[0,1,1])
+                self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in observed["frames"]],[0,1,1,1])
                 self.assertEqual(observed["frames"][1]["public_context"]["description"],"A shared room is available.")
                 self.assertEqual(observed["frames"][2]["public_context"],None)
                 self.assertEqual([d["action"] for d in observed["frames"][1]["institution_decisions"]],["offer"])
+                self.assertEqual([d["action"] for d in observed["frames"][2]["institution_decisions"]],["decline"])
+                self.assertEqual(observed["frames"][2]["institutional"],[])
+                self.assertEqual([d["action"] for d in observed["frames"][3]["institution_decisions"]],["offer"])
                 self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
-                    for f in observed["frames"]],[0,0,1])
+                    for f in observed["frames"]],[0,0,1,1])
                 self.assertEqual(set(private["bodies"].values()),{"一起合作。"})
                 # Reject invalid institutional model output, retaining only the
                 # prior successful observation head; no substitute policy.
@@ -1043,8 +1052,8 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(len(retained_evidence["rounds"]),1)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
                 print("AGENT_LOCAL_LLM_HTTP_JSON="+json.dumps({
-                    "transport_fixture_not_model_inference":True,"completed_rounds":2,
-                    "decisions":6,"failed_round_not_committed":True,
+                    "transport_fixture_not_model_inference":True,"completed_rounds":3,
+                    "decisions":9,"explicit_decline_observed":True,"expired_memory_excluded":True,"failed_round_not_committed":True,
                     "private_memory_and_social_context_separated":True,
                     "observer_journal_hash":journal.content_hash},sort_keys=True),flush=True)
             finally:
