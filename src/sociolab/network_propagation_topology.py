@@ -3,18 +3,21 @@
 The graph is private, fixed within each forecast window, and never inferred
 from later adoption measurements.
 """
-from contextlib import ExitStack
+from contextlib import ExitStack,contextmanager
 from copy import deepcopy
 from pathlib import Path
 
 from . import network_interference as ni
 from . import network_policy_diffusion as diffusion
 from . import network_propagation_observation as propagation
+from .dataset import NetworkDataset
 from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
 PLAN="sociolab.network-propagation-topology-plan.v1"
 SNAPSHOT="sociolab.network-propagation-topology-snapshot.v1"
+FORECAST="sociolab.network-propagation-rolling-forecast.v1"
+REPORT="sociolab.network-propagation-rolling-validation.v1"
 
 
 def _prepare(parent,baseline,logging,topology_protocol):
@@ -145,3 +148,147 @@ def capture_rolling_topology(path,plan,*,sources,adoption_sources,topology_sourc
 def replay_rolling_topology(path,plan,*,sources,adoption_sources,topology_source,cursors,assignment_prefix):
     """Rebuild historical topology inputs while enforcing sticky withdrawal."""
     return _capture(path,plan,sources,adoption_sources,topology_source,cursors,assignment_prefix,require_current=False)
+
+
+@contextmanager
+def _load_rolling(path,plan,calibration,calibration_forecasts,*,sources,adoption_sources,
+        topology_source,cursors,snapshots,issuing):
+    parent=plan["propagation_plan"]
+    _,_,topology=_roots(path,parent,sources,adoption_sources,topology_source)
+    record=propagation._record_plan(parent["diffusion_plan"])
+    baseline,logging,_=ni._verify_record_design(path,record,require_current=False)
+    rebuilt,_=_prepare(parent,baseline,logging,plan["topology_protocol"])
+    if rebuilt!=plan:
+        raise ValueError("rolling topology plan does not replay exactly")
+    start=parent["calibration_trial_count"]
+    count=len(cursors["assignment"])
+    if count<=start:
+        raise ValueError("rolling forecast requires a post-calibration trial")
+    if type(snapshots) is not list or len(snapshots)!=count:
+        raise ValueError("one retained topology snapshot per trial in the prefix required")
+    with propagation._load(path,parent,sources,adoption_sources,cursors,issuing=issuing) as (
+            dataset,allocations,records):
+        # The original assignment/uptake/target locks are already held.
+        # Keep the relation lock through reconstruction, issuance and scoring.
+        with _locked_store(topology) as root:
+            pins=[s["topology_cursor"] for s in snapshots]
+            rows=ni._record_stream(root,plan["topology_protocol"],pins,
+                require_current=issuing,stream="relation")
+            expected=_snapshots(plan,dataset,rows,pins,cursors["assignment"][:-1])
+            if snapshots!=expected:
+                raise ValueError("rolling topology snapshots do not replay exactly")
+            prefix={"assignment":cursors["assignment"][:start],"receipt":cursors["receipt"][:start],
+                "adoption":[p[:start] for p in cursors["adoption"]]}
+            statuses=propagation._verified_forecasts(dataset,allocations,parent,records,prefix,
+                calibration_forecasts)
+            if calibration!=propagation._calibration(dataset,parent,records,prefix,calibration_forecasts,statuses):
+                raise ValueError("propagation calibration artifact does not replay exactly")
+            selected=calibration["selected_model"]
+            if selected is None or selected["model_id"]=="seed_persistence":
+                raise ValueError("rolling comparison requires a frozen propagation candidate")
+            yield dataset,allocations,records,selected
+
+
+def _eligibility(allocations,records,snapshots,index):
+    if snapshots[index]["status"]!="COMPLETE":
+        return "INCOMPLETE_TOPOLOGY"
+    return propagation._initial_status(allocations,records["receipt"][index][0],
+        records["adoption"][0][index][0])
+
+
+def _make_pair(dataset,plan,calibration,records,cursors,snapshots,index,selected):
+    parent=plan["propagation_plan"]
+    current=NetworkDataset.from_mapping(snapshots[index]["dataset"])
+    fixed=propagation._make_forecasts(dataset,parent,records,[index],cursors)[0]
+    rolling=propagation._make_forecasts(current,parent,records,[index],cursors)[0]
+    key=selected["model_id"]
+    forecast={"schema":FORECAST,"plan_hash":plan["plan_hash"],
+        "calibration_hash":calibration["calibration_hash"],"selected_model_id":key,
+        "trial_index":index,"trial_id":snapshots[index]["trial_id"],
+        "topology_snapshot_hash":snapshots[index]["snapshot_hash"],
+        "fixed_dataset_hash":dataset.content_hash,"current_dataset_hash":current.content_hash,
+        "issuance_cursors":fixed["issuance_cursors"],
+        "initial_measurement_hash":fixed["initial_measurement_hash"],
+        "models":{"seed_persistence":fixed["models"]["seed_persistence"],
+            "fixed_topology":fixed["models"][key],"current_topology":rolling["models"][key]},
+        "probability_denominator":selected["probability_denominator"],
+        "private_forecast":True,"external_timestamp_attested":False}
+    forecast["forecast_hash"]=_digest(forecast)
+    return forecast
+
+
+def issue_rolling_propagation_forecast(path,plan,calibration,calibration_forecasts,*,sources,
+        adoption_sources,topology_source,cursors,snapshots):
+    """Issue paired forecasts at actual current source heads before current targets."""
+    with _load_rolling(path,plan,calibration,calibration_forecasts,sources=sources,
+            adoption_sources=adoption_sources,topology_source=topology_source,cursors=cursors,
+            snapshots=snapshots,issuing=True) as (dataset,allocations,records,selected):
+        index=len(cursors["assignment"])-1
+        status=_eligibility(allocations,records,snapshots,index)
+        if status!="ELIGIBLE":
+            raise ValueError("rolling forecast not eligible: "+status)
+        return _make_pair(dataset,plan,calibration,records,cursors,snapshots,index,selected)
+
+
+def validate_rolling_propagation(path,plan,calibration,calibration_forecasts,*,sources,
+        adoption_sources,topology_source,cursors,snapshots,forecasts):
+    """Score only retained pairs on later registered independent trial targets."""
+    parent=plan["propagation_plan"]
+    start=parent["calibration_trial_count"]
+    count=len(cursors["assignment"])
+    if count not in parent["validation_trial_counts"]:
+        raise ValueError("rolling evaluation requires a registered validation look")
+    if type(forecasts) is not list or len(forecasts)!=count-start:
+        raise ValueError("one retained rolling forecast or explicit missing slot per validation trial required")
+    with _load_rolling(path,plan,calibration,calibration_forecasts,sources=sources,
+            adoption_sources=adoption_sources,topology_source=topology_source,cursors=cursors,
+            snapshots=snapshots,issuing=False) as (dataset,allocations,records,selected):
+        statuses=[_eligibility(allocations,records,snapshots,i) for i in range(start,count)]
+        for i,(forecast,status) in enumerate(zip(forecasts,statuses),start):
+            if forecast is None:
+                continue
+            if status!="ELIGIBLE":
+                raise ValueError("saved rolling forecast has ineligible inputs")
+            if forecast!=_make_pair(dataset,plan,calibration,records,cursors,snapshots,i,selected):
+                raise ValueError("saved rolling forecast does not replay exactly")
+        # One canonical probability scorer. All three models use precisely
+        # the same issued/known intersection, including the fixed comparator.
+        keys=["seed_persistence","fixed_topology","current_topology"]
+        score_plan={"steps":parent["steps"],"models":[{"model_id":k,
+            "probability_denominator":1 if k=="seed_persistence" else selected["probability_denominator"]}
+            for k in keys]}
+        scores=propagation._score_window(dataset,score_plan,records,[None]*start+forecasts,start,count,keys)
+        gains={}
+        current=scores["current_topology"]
+        for key in keys[:2]:
+            other=scores[key]
+            gains[key]={"horizons":[{"step":step+1,**propagation._paired_gain(a,b)}
+                for step,(a,b) in enumerate(zip(other["horizons"],current["horizons"]))],
+                "pooled":propagation._paired_gain(other["pooled"],current["pooled"])}
+        pooled=gains["fixed_topology"]["pooled"]
+        if pooled["scored_cells"]!=pooled["planned_cells"]:
+            status="INCOMPLETE_VALIDATION"
+        elif propagation._loss_sum(scores["fixed_topology"]["pooled"])>propagation._loss_sum(current["pooled"]):
+            status="SYNTHETIC_TOPOLOGY_IMPROVEMENT"
+        else:
+            status="NO_TOPOLOGY_IMPROVEMENT"
+        result={"schema":REPORT,"profile":"SYNTHETIC_ROLLING_PROPAGATION_ONLY",
+            "plan_hash":plan["plan_hash"],"calibration_hash":calibration["calibration_hash"],
+            "selected_model_id":selected["model_id"],"calibration_trial_count":start,
+            "validation_trial_count":count-start,"validation_status":status,
+            "trial_bindings":[{"trial_id":snapshots[i]["trial_id"],"input_status":statuses[i-start],
+                "topology_snapshot_hash":snapshots[i]["snapshot_hash"],
+                "topology_cursor":deepcopy(snapshots[i]["topology_cursor"]),
+                "forecast_hash":None if forecasts[i-start] is None else forecasts[i-start]["forecast_hash"],
+                "measurement_cursors":{"assignment":deepcopy(cursors["assignment"][i]),
+                    "receipt":deepcopy(cursors["receipt"][i]),
+                    "adoption":[deepcopy(p[i]) for p in cursors["adoption"]]}}
+                for i in range(start,count)],
+            "scores":scores,"paired_brier_gain":gains,
+            "gain_range_meaning":"CONSERVATIVE_PLANNED_PAIRED_LOSS_COMPLETIONS_NOT_CONFIDENCE_OR_CAUSAL_BOUNDS",
+            "model_reselected":False,"within_window_topology_updated":False,
+            "external_timestamp_attested":False,"individual_outcomes_exported":False,
+            "empirical_forecast_qualified":False,"empirical_causal_effect_identified":False,
+            "qualification_status":"NOT_ESTABLISHED"}
+        result["result_hash"]=_digest(result)
+        return result
