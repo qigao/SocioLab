@@ -12,7 +12,7 @@ from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
 
-REVISION="agent-society.v12"
+REVISION="agent-society.v13"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -295,7 +295,7 @@ def _message_memory(dataset,bodies,actors):
     return memory
 
 
-def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None):
+def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None):
     """Run one synchronous decision/resolution round and return its journal and audit.
 
     Named social policies receive (journal, tick, public_context) and
@@ -305,7 +305,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     declared state, local history and language, and visible invitations.
     They may select at most one activity per tick or none. Return journal,
     private audit and caller-owned message bodies. Policies must not share
-    mutable side effects.
+    mutable side effects. An optional organization_policy observes each prior
+    formed group and recommends a strategy or explicitly abstains. Its advice
+    is recorded this tick and cannot be adopted until a later member motion.
     """
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export"
             or dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
@@ -328,6 +330,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     before_tick=max(r["occurred_at"] for r in records)
     tick=before_tick+1
     before=observe_society(dataset,before_tick)
+    organization_context=collectives.organization_relations.public_context(before["organization_network"])
+    advice=collectives.organization_strategy.recommend(organization_policy,before["collectives"],
+        before,tick,public_context,organization_context)
     approved=collectives.approved_activities(before["collectives"])
     if len(social_policies)+len(approved)>MAX_SOCIAL_AGENTS:
         raise ValueError("external institutions and approved collective activities exceed the round budget")
@@ -363,7 +368,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             "goal":before["goals"][actor],"neighbors":neighbors,"contacts":sorted(prior_contacts[actor]),
             "trust":prior_trust[actor],"history":history,
             "collectives":collectives.personal_collectives(before["collectives"],actor),
-            "organization_context":collectives.organization_relations.public_context(before["organization_network"]),
+            "organization_context":organization_context,
             "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
                 and r["payload"]["actor"]==actor],
             "public_context":public_context,
@@ -437,7 +442,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v12","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v13","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_decisions":institution_decisions,
         "decisions":decision_audit,
@@ -446,6 +451,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         "collective_proposals":group_proposals,"blocked_collective_proposals":blocked_group_proposals,
         "collective_responses":group_responses,
         "collective_motions":motions,"blocked_collective_motions":blocked_motions,
+        "organization_advice":advice,
         "collective_votes":votes,"collective_executions":executions,
         "realized_collaborations":[list(e) for e in sorted(realized)],
         "added_relations":[list(e) for e in sorted(added)],
@@ -492,6 +498,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         if message["act"]=="conflict":
             add("interaction.observed",{"actor":message["sender"],"target":message["target"],
                 "action":"conflict","topic":message["topic"]})
+    for item in advice:
+        add(collectives.organization_strategy.ADVICE,item)
     for proposal in group_proposals:
         add(collectives.PROPOSAL,proposal)
     for response in group_responses:

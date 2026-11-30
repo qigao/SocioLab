@@ -9,6 +9,7 @@ over another person.
 from itertools import groupby
 from . import agent_organization_relations as organization_relations
 from . import agent_joint_activities as joint_activities
+from . import agent_organization_strategy as organization_strategy
 
 MAX_INVITEES=7
 MAX_RESPONSES=8
@@ -50,6 +51,9 @@ def can_vote(motion,actor):
 
 def _motion_terms(motion,members):
     terms=motion["terms"]
+    if motion["kind"]==organization_strategy.KIND:
+        organization_strategy.validate_terms(terms)
+        return
     if motion["kind"]=="constitution":
         if type(terms) is not dict or set(terms)!={"charter","activity_rule"}:
             raise ValueError("constitution motion requires charter and activity rule")
@@ -101,6 +105,7 @@ def _vote_terms(vote,motion):
         raise ValueError("invalid collective approval or resource pledge")
     if motion["kind"]!="activity" and units!=0:
         raise ValueError("constitution votes cannot pledge resources" if motion["kind"]=="constitution"
+            else "strategy votes cannot pledge resources" if motion["kind"]==organization_strategy.KIND
             else "organization relation votes cannot pledge resources" if motion["kind"] in organization_relations.KINDS
             else "joint activity votes cannot pledge resources" if motion["kind"] in joint_activities.KINDS
             else "agreement votes cannot pledge resources")
@@ -141,6 +146,9 @@ def agreement_options(groups,group_id):
 
 def _external_relation_reference(motion,groups):
     kind=motion["kind"]
+    if kind==organization_strategy.KIND:
+        organization_strategy.validate_reference(motion,groups[motion["proposal_record_id"]])
+        return
     if kind in joint_activities.KINDS:
         joint_activities.validate_reference(motion,groups)
         return
@@ -163,7 +171,7 @@ def _external_relation_reference(motion,groups):
 def organization_network(groups):
     """Typed organization and affiliation graph; evidence is the original motion/vote journal."""
     by_id={g["proposal_record_id"]:g for g in groups}
-    nodes=[{"id":key,"name":g["name"],"status":g["status"]}
+    nodes=[{"id":key,"name":g["name"],"status":g["status"],"strategy":organization_strategy.public_state(g)}
         for key,g in sorted(by_id.items()) if g["formed_tick"] is not None]
     memberships=[{"person":a,"organization":g["proposal_record_id"]}
         for g in groups if g["status"]=="formed" for a in g["members"]]
@@ -362,6 +370,8 @@ def _resolve_governance(groups,motions,votes,proposals,at):
             approvals=sum(v["approve"] for v in motion["votes"].values())
             if approvals<=len(motion["electorate"])//2:
                 motion["status"]="rejected"
+            elif motion["kind"]==organization_strategy.KIND:
+                organization_strategy.adopt(group,motion,at)
             elif motion["kind"]=="constitution":
                 terms=motion["terms"]
                 group.update(charter=terms["charter"],activity_rule=terms["activity_rule"],
@@ -404,6 +414,7 @@ def collective_state(records,tick):
         rows=list(batch)
         # Validate new decisions against the prior state, even if an approved
         # motion will be executed and membership changes in this same tick.
+        advice=organization_strategy.advice_intents(groups,rows)
         motions,votes,proposals=_governance_intents(groups,rows)
         _execute_approved(groups,rows,at)
         responses={}
@@ -441,6 +452,7 @@ def collective_state(records,tick):
         _resolve_agreements(groups,at)
         organization_relations.resolve(groups,at)
         joint_activities.resolve(groups,at,_available)
+        organization_strategy.commit_advice(groups,advice)
         for record in rows:
             if record["kind"]!=PROPOSAL:
                 continue
@@ -451,6 +463,7 @@ def collective_state(records,tick):
                 "constitution_record_id":key,
                 "constitution_history":[{"record_id":key,"effective_tick":at,
                     "charter":p["charter"],"activity_rule":"unanimous"}],
+                "strategy_history":[],"strategy_advice":None,
                 "invitees":list(p["invitees"]),
                 "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
                 "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
@@ -468,6 +481,7 @@ def personal_collectives(groups,actor):
     """Expose only actionable groups and the actor's own allowed responses."""
     return [{**group,"allowed_responses":allowed_responses(group,actor),
         "can_propose_motion":can_propose_motion(group,actor),
+        "strategy_advice_eligible":organization_strategy.eligible_advice(group),
         "agreement_options":agreement_options({g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
         "organization_relation_options":organization_relations.options(
             {g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),

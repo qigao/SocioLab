@@ -19,6 +19,7 @@ from ._json import unique_object
 from . import relation_blocks as blocks
 from . import agent_organization_relations as organization_relations
 from . import agent_joint_activities as joint_activities
+from . import agent_organization_strategy as organization_strategy
 from .annotation_schema import (
     ANNOTATION_FIELDS, CONTENT_FIELDS,
     validate_annotation_payload, validate_content_payload,
@@ -62,6 +63,7 @@ _PAYLOAD_FIELDS = {
         "kind", "terms", "constitution_record_id", "approval_rule"},
     "collective.vote.observed": {"motion_record_id", "actor", "approve", "resource_units"},
     "collective.motion.executed": {"motion_record_id", "activity"},
+    organization_strategy.ADVICE: organization_strategy.ADVICE_FIELDS,
     "annotation.recorded": ANNOTATION_FIELDS,
 }
 _UTC_PATTERN = re.compile(
@@ -242,7 +244,7 @@ def _validate_payload(kind: str, payload: object) -> None:
         case "collective.motion.observed":
             for key in ("proposal_record_id","proposer","constitution_record_id"):
                 _text(payload[key], "collective motion "+key)
-            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end",*organization_relations.KINDS,*joint_activities.KINDS},"collective motion kind")
+            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end",*organization_relations.KINDS,*joint_activities.KINDS,organization_strategy.KIND},"collective motion kind")
             _choice(payload["approval_rule"],{"unanimous","majority"},"collective approval rule")
             electorate=payload["electorate"]
             if type(electorate) is not list or not 2<=len(electorate)<=8:
@@ -258,6 +260,10 @@ def _validate_payload(kind: str, payload: object) -> None:
                 _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("constitution amendment requires unanimous approval")
+            elif payload["kind"]==organization_strategy.KIND:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organization strategy requires unanimous authorization")
+                organization_strategy.validate_terms(terms)
             elif payload["kind"] in joint_activities.KINDS:
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("joint activities require unanimous authorization")
@@ -291,6 +297,8 @@ def _validate_payload(kind: str, payload: object) -> None:
             if (type(payload["approve"]) is not bool or type(payload["resource_units"]) is not int
                     or payload["resource_units"]<0 or (not payload["approve"] and payload["resource_units"]!=0)):
                 raise ValueError("invalid collective approval or resource pledge")
+        case "collective.strategy.advised":
+            organization_strategy.validate_advice(payload)
         case "collective.motion.executed":
             _text(payload["motion_record_id"],"collective motion")
             _text(payload["activity"],"executed collective activity")
@@ -329,7 +337,7 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed",
                 "institution.decision.observed", "society.context.observed", "speech_act.observed", "collective.proposal.observed",
                 "collective.response.observed", "collective.motion.observed", "collective.vote.observed",
-                "collective.motion.executed", blocks.KIND}:
+                "collective.motion.executed", organization_strategy.ADVICE, blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -409,7 +417,7 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         interaction = target(payload["interaction_record_id"], "interaction.observed")
         if interaction["action"] not in {"utterance", "reply"}:
             raise ValueError("content must target an utterance or reply interaction")
-    elif record["kind"] == "collective.motion.observed":
+    elif record["kind"] in {"collective.motion.observed",organization_strategy.ADVICE}:
         prior_id=payload["proposal_record_id"]
         prior=target(prior_id,"collective.proposal.observed")
         if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
@@ -422,7 +430,28 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
                     parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
                 raise ValueError("collective motion must reference a prior constitution of the same group")
-        if payload["kind"] in joint_activities.KINDS:
+        if record["kind"]==organization_strategy.ADVICE or payload["kind"]==organization_strategy.KIND:
+            advice_event=record["kind"]==organization_strategy.ADVICE
+            terms=payload if advice_event else payload["terms"]
+            at=parse_time(record["occurred_at"],clock)
+            previous=terms["prior_strategy_record_id"]
+            if previous is not None:
+                previous_motion=target(previous,"collective.motion.observed")
+                if (previous_motion["kind"]!=organization_strategy.KIND or
+                        previous_motion["proposal_record_id"]!=prior_id or
+                        parse_time(records_by_id[previous]["occurred_at"],clock)>=at):
+                    raise ValueError("strategy reference requires an exact earlier motion of the same group")
+            if not advice_event and terms["advice_record_id"] is not None:
+                key=terms["advice_record_id"]
+                advice=target(key,organization_strategy.ADVICE)
+                if (advice["proposal_record_id"]!=prior_id or
+                        advice["constitution_record_id"]!=constitution_id or
+                        advice["electorate"]!=payload["electorate"] or
+                        advice["prior_strategy_record_id"]!=previous or
+                        advice["recommendation"]!={k:terms[k] for k in organization_strategy.CONTENT_FIELDS} or
+                        parse_time(records_by_id[key]["occurred_at"],clock)>=at):
+                    raise ValueError("strategy motion must adopt exact earlier advice of the same group")
+        elif payload["kind"] in joint_activities.KINDS:
             kind=payload["kind"]
             terms=payload["terms"]
             at=parse_time(record["occurred_at"],clock)
@@ -493,6 +522,7 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                 raise ValueError("collective vote requires an eligible named member")
             if prior["kind"]!="activity" and payload["resource_units"]!=0:
                 raise ValueError("constitution votes cannot pledge resources" if prior["kind"]=="constitution"
+                    else "strategy votes cannot pledge resources" if prior["kind"]==organization_strategy.KIND
                     else "organization relation votes cannot pledge resources" if prior["kind"] in organization_relations.KINDS
                     else "joint activity votes cannot pledge resources" if prior["kind"] in joint_activities.KINDS
                     else "agreement votes cannot pledge resources")
@@ -558,11 +588,12 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
         invitees=[entity(a,"person") for a in payload["invitees"]]
         if proposer in invitees or len(set(invitees))!=len(invitees):
             raise ValueError("collective proposal duplicates an identity after resolution")
-    elif kind == "collective.motion.observed":
+    elif kind in {"collective.motion.observed",organization_strategy.ADVICE}:
         resolved=[entity(a,"person") for a in payload["electorate"]]
         if len(set(resolved))!=len(resolved):
             raise ValueError("collective motion duplicates an identity after resolution")
-        entity(payload["proposer"],"person")
+        if kind=="collective.motion.observed":
+            entity(payload["proposer"],"person")
     elif kind in {"collective.response.observed","collective.vote.observed"}:
         entity(payload["actor"],"person")
     elif kind == "collective.motion.executed":

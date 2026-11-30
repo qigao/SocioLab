@@ -604,3 +604,33 @@ inter-organization transfers. No joint treasury, new resource engine or
 automatic social tie. A new public context reports recent approved and
 executed joint activities without exposing private ballots. Current journal
 v12, LLM v10, observer v11 and scenario/live contracts supersede earlier versions.
+
+
+### S2b.5f — persistent organization strategies and advisory agents
+
+A formed organization may adopt a declared goal, strategy and rationale
+via a typed strategy motion. It binds the exact previous adopted revision
+(or null before the first adoption) and requires unanimous member approval,
+zero pledges, and the existing frozen electorate/constitution. The founding
+charter remains separate. An organization policy can independently recommend
+a strategy or explicitly abstain after observing the prior committed
+organization's charter, treasury, recent decisions and actual costs,
+aggregate declared member behavior, cooperation counts and public context.
+No private personal messages or goals are supplied. The recommendation is
+an instantaneous collective.strategy.advised observation, bound to the
+prior group, constitution, electorate and strategy. It is not authority.
+Members can choose their own strategy or adopt the exact currently eligible
+previous advice by ID. Rejected or cancelled motions do not change the
+strategy. Changes in prior authority or replacement/withdrawal of advice
+invalidate its eligibility for a new proposal, but not an already admitted
+motion whose terms are frozen. A dissolved organization's adopted history
+remains historical and its advisor is no longer called.
+
+The optional organization_policy callback is invoked once per prior formed
+organization (up to sixteen per round). The local LLM configuration must
+explicitly declare organization_advisor true or false; true invokes the same
+provider with the organization advisory role. No automatic fallback or direct
+world action. Scenario specifications include an explicit organization_policy
+callback or None. Recorded advice and adopted revisions replay without
+inference. Current journal v13, local configuration/run v11, observer v12
+and scenario/live contracts replace earlier versions.

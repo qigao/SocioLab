@@ -10,8 +10,8 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v4"
-FORK="sociolab.society-experiment-fork.v4"
+CASE="sociolab.society-phenomenon-case.v5"
+FORK="sociolab.society-experiment-fork.v5"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
     "simultaneous_behavior_degree_changes","behavior_dispersion_direction")
@@ -104,7 +104,7 @@ def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
     return fork,_inherited_bodies(prior,lineage,bodies),lineage
 
 
-SCENARIOS="sociolab.society-scenario-observation.v4"
+SCENARIOS="sociolab.society-scenario-observation.v5"
 MAX_SCENARIOS=8
 MAX_EXPERIMENT_ROUNDS=32
 
@@ -159,7 +159,7 @@ def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=
     Callbacks must be stateless or have separate branch-local state.
     """
     prior=_scenario_request(dataset,case,scenarios,rounds,
-        {"run_id","description","social_policies","personal_policies"})
+        {"run_id","description","social_policies","personal_policies","organization_policy"})
     artifacts=[]
     observed=[]
     for scenario in scenarios:
@@ -171,7 +171,8 @@ def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=
         audits=[]
         for _ in range(rounds):
             journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],
-                scenario["personal_policies"],bodies=inherited,received_at=received_at)
+                scenario["personal_policies"],bodies=inherited,received_at=received_at,
+                organization_policy=scenario["organization_policy"])
             report=observer.refresh(journal)
             audits.append(audit)
         observed.append(_scenario_observation(scenario["description"],lineage,report,rounds))
