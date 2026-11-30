@@ -130,9 +130,8 @@ joint maximum-capacity, latency SLA or real-world accuracy.
 
 [Native CI #68](https://github.com/qigao/SocioLab/actions/runs/46336211032) at exact HEAD `cbb103f782e50e2af41b67ec89057bd6e7c93ede` executed all twelve network tests successfully, including NETWORK_PERSISTENT_LIFECYCLE_JSON (13 forecasts, 13 scores, actual child-process reuse, owner/consumer restart, failed-publication missed issuance, wrong-key/tamper rejection and two withdrawal tombstones). The overall workflow failed later in the existing bounded synthetic benchmark: its checkpoint_write instrumentation referenced the removed _write_cache function. Migrate that instrumentation to the single _write_checkpoint implementation; retain the existing metric name and all benchmark cases. No production change or compatibility alias. Full acceptance requires the corrected exact-head CI, including both benchmark stages. No full local native run was performed.
 
-## Next
+[Native CI #69](https://github.com/qigao/SocioLab/actions/runs/46336779713) SUCCESS at corrected exact HEAD `7aac4fb12e956c625f0c6fc931f5b91a61e0fb27`. All twelve network methods executed, and both bounded synthetic and private IPC/mTLS benchmark stages passed. [Retained actual evidence](experiments/2026-11-28-llm/native-run-69-network-persistent-lifecycle.json) confirms actual consumer-process restart, archive reuse after process loss, failed publication without backfill, tamper/wrong-key rejection, thirteen forecasts and scores, and two withdrawal tombstones. These are bounded synthetic native results.
 
-R6f.6d: qualify durable lifecycle boundaries under source-head mismatch,
-restart at skipped/multiple-horizon targets and retention/withdrawal
-operations. Evaluate durable state volume and work before considering a
-long-running bounded rollover contract or real-source admission.
+## Next R6f.6d
+
+[Compact authenticated checkpoint](observation-network-compact-lifecycle.md) removes repeated immutable epochs from the serialized representation, qualifies three-horizon catch-up, and measures the actual durable state volume. The original v1 envelope is historical; the current implementation uses v2 without a legacy decoder.
