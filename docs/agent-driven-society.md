@@ -137,3 +137,10 @@ directed self-declared trust and a separate conflict-event layer.
 See [the dialogue contract and deterministic acceptance](agent-local-llm.md).
 The cooperation graph remains independent of speech acts and declared
 trust; only realized mutual cooperation changes its positive ties.
+
+
+S2b.3 adds explicit voluntary collective proposals and independently
+committed responses. Formation, membership changes and dissolution
+are projected from the original journal and do not create cooperation
+or trust. A formed group is not yet an autonomous social agent.
+See [the current collective consent contract](agent-local-llm.md).
