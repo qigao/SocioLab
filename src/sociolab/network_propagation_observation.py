@@ -13,11 +13,11 @@ from . import network_policy_diffusion as diffusion
 from .tracking_store import _locked_store
 from .semantic_llm import _digest
 
-PLAN="sociolab.network-propagation-observation-plan.v2"
-CALIBRATION="sociolab.network-propagation-calibration.v1"
-VALIDATION="sociolab.network-propagation-validation.v1"
-FORECAST="sociolab.network-propagation-observation-forecast.v1"
-REPORT="sociolab.network-propagation-observation-report.v1"
+PLAN="sociolab.network-propagation-observation-plan.v3"
+CALIBRATION="sociolab.network-propagation-calibration.v2"
+VALIDATION="sociolab.network-propagation-validation.v2"
+FORECAST="sociolab.network-propagation-observation-forecast.v2"
+REPORT="sociolab.network-propagation-observation-report.v2"
 
 
 def _record_plan(parent):
@@ -74,8 +74,18 @@ def _prepare(parent,baseline,logging,adoption_protocols):
             if i+1<len(record["schedule"]) else ni.op._time(record["frozen"]["protocol"]["retention_until"]))
         if last>=end:
             raise ValueError("adoption steps must finish before the next trial or retention")
-    models=[{"model_id":"seed_persistence","threshold":None}]+[
-        {"model_id":f"ndlib_{i}","threshold":x} for i,x in enumerate(parent["thresholds"])]
+    thresholds=parent["thresholds"]
+    m=len(thresholds)
+    models=[{"model_id":"seed_persistence","threshold":None,"threshold_weights":None,
+        "probability_denominator":1}]+[
+        {"model_id":f"ndlib_{i}","threshold":x,"threshold_weights":None,
+            "probability_denominator":1} for i,x in enumerate(thresholds)]
+    # Small preregistered finite family of distributions over one global
+    # threshold per trajectory, not independent per-node infection rates.
+    for name,weights in [("mixture_uniform",[1]*m)]+[
+            (f"mixture_emphasis_{i}",[1+int(i==j) for j in range(m)]) for i in range(m)]:
+        models.append({"model_id":name,"threshold":None,"threshold_weights":weights,
+            "probability_denominator":sum(weights)})
     looks=record["analysis_trial_counts"]
     if len(looks)<2:
         raise ValueError("calibration and independent validation require distinct registered trial looks")
@@ -88,7 +98,8 @@ def _prepare(parent,baseline,logging,adoption_protocols):
         "validation_policy":"FIXED_SELECTED_CANDIDATE_VERSUS_SEED_PERSISTENCE_ON_LATER_TRIALS_ONLY",
         "issuance_policy":"ACTUAL_COMPLETE_INITIAL_HEAD_BEFORE_ANY_CURRENT_TARGET",
         "initial_policy":"COMPLETE_BINARY_UPTAKE_EQUALS_SEPARATELY_MEASURED_INITIAL_STATE",
-        "score_policy":"MATCHED_KNOWN_BINARY_CELLS_WITH_FULL_PLANNED_DENOMINATOR",
+        "score_policy":"MATCHED_KNOWN_BINARY_TARGETS_EXACT_PROBABILITY_BRIER_FULL_DENOMINATOR",
+        "probability_meaning":"FINITE_GLOBAL_THRESHOLD_SCENARIO_MIXTURE_NOT_EMPIRICAL_TRANSMISSION_RATE",
         "qualification_status":"NOT_ESTABLISHED"}
     plan["plan_hash"]=_digest(plan)
     return plan,dataset,allocations
@@ -175,11 +186,18 @@ def _make_forecasts(dataset,plan,records,indices,cursors):
         for j,report in enumerate(reports[offset*len(candidates):(offset+1)*len(candidates)]):
             models[f"ndlib_{j}"]=[[int(actor in row) for actor in dataset.actors]
                 for row in report["adopted_by_step"][1:]]
+        for model in plan["models"]:
+            weights=model["threshold_weights"]
+            if weights is not None:
+                models[model["model_id"]]=[[sum(w*models[f"ndlib_{j}"][step][a]
+                    for j,w in enumerate(weights)) for a in range(len(dataset.actors))]
+                    for step in range(plan["steps"])]
         forecast={"schema":FORECAST,"plan_hash":plan["plan_hash"],"baseline_hash":plan["baseline_hash"],
             "trial_index":i,"trial_id":_record_plan(parent)["schedule"][i]["trial_id"],
             "issuance_cursors":_issuance_prefix(cursors,i),
             "initial_measurement_hash":_digest(records["adoption"][0][i]),
-            "models":models,"individual_predictions_private":True,
+            "models":models,"probability_encoding":"INTEGER_NUMERATOR_OVER_REGISTERED_MODEL_DENOMINATOR",
+            "individual_predictions_private":True,
             "issuance_time_externally_authenticated":False}
         forecast["forecast_hash"]=_digest(forecast)
         forecasts.append(forecast)
@@ -200,14 +218,30 @@ def issue_propagation_forecast(path,plan,*,sources,adoption_sources,cursors):
         return _make_forecasts(dataset,plan,records,[i],cursors)[0]
 
 
-def _score(errors,scored,known,planned,missing_forecast):
+def _score(bins,denominator,known,planned,missing_forecast):
+    # Exact probability bins: sufficient counts for both Brier loss and
+    # reliability. No fitted probability bin edges or individual export.
+    scored=sum(count for count,positive in bins)
+    loss=sum((Fraction(positive*(denominator-p)**2+(count-positive)*p*p,denominator**2)
+        for p,(count,positive) in enumerate(bins)),Fraction(0))
+    reliability=[]
+    for p,(count,positive) in enumerate(bins):
+        probability=Fraction(p,denominator)
+        observed=Fraction(positive,count) if count else None
+        reliability.append({"probability":ni._ratio(probability),"scored_cells":count,
+            "positive_outcomes":positive,"observed_fraction":ni._ratio(observed),
+            "signed_calibration_gap":ni._ratio(observed-probability) if count else None})
     return {"planned_cells":planned,"known_outcome_cells":known,
         "missing_outcome_cells":planned-known,"missing_forecast_cells":missing_forecast,
-        "scored_cells":scored,"error_count":errors,
-        "known_cell_brier":ni._ratio(Fraction(errors,scored)) if scored else None,
-        "complete_planned_brier":ni._ratio(Fraction(errors,planned)) if scored==planned else None,
-        "planned_brier_completion_range":{"lower":ni._ratio(Fraction(errors,planned)),
-            "upper":ni._ratio(Fraction(errors+planned-scored,planned))}}
+        "scored_cells":scored,"squared_loss_sum":ni._ratio(loss),"reliability":reliability,
+        "known_cell_brier":ni._ratio(loss/scored) if scored else None,
+        "complete_planned_brier":ni._ratio(loss/planned) if scored==planned else None,
+        "planned_brier_completion_range":{"lower":ni._ratio(loss/planned),
+            "upper":ni._ratio((loss+planned-scored)/planned)}}
+
+
+def _loss_sum(row):
+    return Fraction(row["squared_loss_sum"]["numerator"],row["squared_loss_sum"]["denominator"])
 
 
 def _verified_forecasts(dataset,allocations,plan,records,cursors,forecasts):
@@ -230,10 +264,14 @@ def _score_window(dataset,plan,records,forecasts,start,stop,keys):
     count=stop-start
     missing=sum(forecasts[i] is None for i in range(start,stop))
     totals={}
+    by_id={m["model_id"]:m for m in plan["models"]}
     for key in keys:
+        denominator=by_id[key]["probability_denominator"]
+        pooled_bins=[[0,0] for _ in range(denominator+1)]
         horizons=[]
         for step in range(1,plan["steps"]+1):
-            known=scored=errors=0
+            known=0
+            bins=[[0,0] for _ in range(denominator+1)]
             for i in range(start,stop):
                 target=records["adoption"][step][i][0]
                 known+=sum(y is not None for y in target)
@@ -241,16 +279,15 @@ def _score_window(dataset,plan,records,forecasts,start,stop,keys):
                     prediction=forecasts[i]["models"][key][step-1]
                     for y,p in zip(target,prediction):
                         if y is not None:
-                            scored+=1
-                            errors+=int(p!=y)
-            horizons.append({"step":step,**_score(errors,scored,known,count*n,missing*n)})
-        totals[key]={"horizons":horizons,"pooled":_score(
-            sum(h["error_count"] for h in horizons),
-            sum(h["scored_cells"] for h in horizons),
-            sum(h["known_outcome_cells"] for h in horizons),
-            count*n*plan["steps"],missing*n*plan["steps"])}
+                            bins[p][0]+=1
+                            bins[p][1]+=y
+            horizons.append({"step":step,**_score(bins,denominator,known,count*n,missing*n)})
+            for pooled,row in zip(pooled_bins,bins):
+                pooled[0]+=row[0]
+                pooled[1]+=row[1]
+        totals[key]={"horizons":horizons,"pooled":_score(pooled_bins,denominator,
+            sum(h["known_outcome_cells"] for h in horizons),count*n*plan["steps"],missing*n*plan["steps"])}
     return totals
-
 
 def _bindings(plan,cursors,forecasts,statuses,start,stop):
     return [{"trial_id":_record_plan(plan["diffusion_plan"])["schedule"][i]["trial_id"],
@@ -274,7 +311,7 @@ def evaluate_propagation_forecasts(path,plan,*,sources,adoption_sources,cursors,
             "registered_trial_count":len(_record_plan(plan["diffusion_plan"])["schedule"]),
             "issued_forecast_count":issued,"missing_forecast_count":count-issued,
             "trial_bindings":_bindings(plan,cursors,forecasts,statuses,0,count),
-            "scores":totals,"score_range_meaning":"FULL_PLANNED_BINARY_STATISTIC_COMPLETIONS_NOT_CAUSAL_BOUNDS",
+            "scores":totals,"score_range_meaning":"FULL_PLANNED_BRIER_LOSS_COMPLETIONS_NOT_CAUSAL_BOUNDS",
             "model_selected":False,"task_score_records_used":False,"observed_transmissions_established":False,
             "independent_source_authority_verified":False,"issuance_time_externally_authenticated":False,
             "empirical_forecast_qualified":False,"empirical_causal_effect_identified":False,
@@ -291,8 +328,8 @@ def _calibration(dataset,plan,records,cursors,forecasts,statuses):
     if any(r["scored_cells"]!=r["planned_cells"] for r in pooled.values()):
         status="INCOMPLETE_CALIBRATION"
     else:
-        minimum=min(r["error_count"] for r in pooled.values())
-        ties=[k for k,r in pooled.items() if r["error_count"]==minimum]
+        minimum=min(_loss_sum(r) for r in pooled.values())
+        ties=[k for k,r in pooled.items() if _loss_sum(r)==minimum]
         if len(ties)==1:
             winner=ties[0]
             status="SELECTED"
@@ -301,7 +338,7 @@ def _calibration(dataset,plan,records,cursors,forecasts,statuses):
     artifact={"schema":CALIBRATION,"profile":plan["profile"],"plan_hash":plan["plan_hash"],
         "calibration_trial_count":stop,"trial_bindings":_bindings(plan,cursors,forecasts,statuses,0,stop),
         "scores":scores,"selection_status":status,"selected_model_id":winner,
-        "selected_threshold":next((m["threshold"] for m in plan["models"] if m["model_id"]==winner),None),
+        "selected_model":deepcopy(next((m for m in plan["models"] if m["model_id"]==winner),None)),
         "validation_outcomes_used":False,"issuance_time_externally_authenticated":False,
         "individual_outcomes_exported":False,"empirical_forecast_qualified":False}
     artifact["calibration_hash"]=_digest(artifact)
@@ -323,7 +360,7 @@ def _paired_gain(baseline,selected):
     # is conservatively bounded by [-1, 1] per unscored planned cell.
     n=baseline["planned_cells"]
     k=baseline["scored_cells"]
-    gain=baseline["error_count"]-selected["error_count"]
+    gain=_loss_sum(baseline)-_loss_sum(selected)
     missing=n-k
     return {"planned_cells":n,"scored_cells":k,
         "known_cell_brier_gain":ni._ratio(Fraction(gain,k)) if k else None,
@@ -361,7 +398,7 @@ def validate_propagation_calibration(path,plan,calibration,*,sources,adoption_so
             pooled=comparison["pooled"]
             if pooled["scored_cells"]!=pooled["planned_cells"]:
                 status="INCOMPLETE_VALIDATION"
-            elif baseline["pooled"]["error_count"]>chosen["pooled"]["error_count"]:
+            elif _loss_sum(baseline["pooled"])>_loss_sum(chosen["pooled"]):
                 status="SYNTHETIC_HELD_OUT_IMPROVEMENT"
             else:
                 status="NO_HELD_OUT_IMPROVEMENT"
