@@ -276,6 +276,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_observe = society_actions.add_parser("observe", help="replay committed society rounds as JSON or standalone HTML")
     society_observe.add_argument("dataset", help="private current agent society journal JSON")
     society_observe.add_argument("--format", choices=("json","html"), default="json")
+    society_serve = society_actions.add_parser("serve", help="observe an atomically published journal on loopback")
+    society_serve.add_argument("dataset", help="current private fictional society journal JSON")
+    society_serve.add_argument("--port", type=int, default=8765)
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -522,6 +525,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .agent_observer import SocietyObserver
         from .events import load_event_dataset
         try:
+            if args.action == "serve":
+                from .agent_observer_live import serve_society
+                serve_society(args.dataset,port=args.port)
+                return 0
             report = SocietyObserver().refresh(load_event_dataset(args.dataset))
             if args.format == "html":
                 from .agent_observer_html import render_society_html

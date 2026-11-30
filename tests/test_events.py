@@ -439,6 +439,10 @@ class AgentSocietyTest(unittest.TestCase):
     def test_social_opportunity_individual_choices_and_observed_feedback(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html
+        from sociolab.agent_observer_live import _SocietyHTTPServer
+        from http.client import HTTPConnection
+        from threading import Thread
+        from urllib.parse import urlencode
         from sociolab.changes import compare_snapshots
         from sociolab.cli import main
         from contextlib import redirect_stdout
@@ -494,6 +498,11 @@ class AgentSocietyTest(unittest.TestCase):
                 # B's own realized interaction history drives a later
                 # declared behavior update; the institution cannot set it.
                 level=min(4,view["behavior"]+int(bool(view["history"])))
+                # Explicit fictional choice exercises divergence and reconvergence.
+                if actor=="D" and tick==2:
+                    level=view["behavior"]
+                if actor=="D" and tick==3:
+                    level=2
                 if tick==2 and actor=="B":
                     self.assertIn("A",view["neighbors"])
                     self.assertTrue(any(r["kind"]=="interaction.observed" for r in view["history"]))
@@ -523,6 +532,7 @@ class AgentSocietyTest(unittest.TestCase):
         snapshots=[society.observe_society(journal,0)]
         observer=observation.SocietyObserver()
         observed_history=[observer.refresh(journal)]
+        journals=[journal]
         audits=[]
         for tick in range(1,4):
             previous=journal
@@ -536,6 +546,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(observer.refresh(journal),view)
                 self.assertEqual(build.call_count,1)
             observed_history.append(view)
+            journals.append(journal)
             self.assertEqual(journal.records[:len(previous.records)],previous.records)
             self.assertEqual(audit["previous_journal_hash"],previous.content_hash)
             self.assertEqual(audit["journal_hash"],journal.content_hash)
@@ -606,6 +617,22 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(len(frames[2]["relation_changes"]["added"]),1)
         self.assertEqual(len(frames[2]["relation_changes"]["removed"]),1)
         self.assertEqual(frames[0]["graphs"]["communication"]["status"],"NO_WINDOW")
+        self.assertEqual([len(f["phenomena"]["state"]["components"]) for f in frames],[4,3,3,1])
+        shift=frames[2]["phenomena"]["transitions"]
+        self.assertEqual(shift["component_splits"],[{"before":["A","B"],"after":[["A"],["B","C"]]}])
+        self.assertEqual(shift["component_merges"],[{"before":[["A","B"],["C"]],"after":["B","C"]}])
+        self.assertEqual(shift["isolated_gained"],["A"])
+        self.assertEqual(shift["isolated_lost"],["C"])
+        self.assertEqual(shift["simultaneous_behavior_degree_changes"],[
+            {"actor":"A","behavior_delta":1,"degree_delta":-1},
+            {"actor":"C","behavior_delta":1,"degree_delta":1}])
+        self.assertEqual(frames[3]["phenomena"]["state"]["articulation_points"],["C"])
+        self.assertEqual(frames[3]["phenomena"]["transitions"]["articulation_gained"],["C"])
+        self.assertEqual(frames[3]["phenomena"]["state"]["bridges"],[["A","C"],["B","C"],["C","D"]])
+        self.assertEqual([f["phenomena"]["state"]["behavior_pairwise_absolute_distance"]["sum"]
+            for f in frames],[0,0,3,0])
+        self.assertEqual([f["phenomena"]["transitions"]["behavior_dispersion_direction"]
+            for f in frames[1:]],["UNCHANGED","INCREASED","DECREASED"])
         for tick,frame in enumerate(frames):
             self.assertEqual(frame["graphs"]["relation"]["snapshot_hash"],snapshots[tick]["relation"].content_hash)
             self.assertEqual(frame["institutional"],snapshots[tick]["institutional"])
@@ -632,6 +659,62 @@ class AgentSocietyTest(unittest.TestCase):
             with redirect_stdout(output):
                 self.assertEqual(main(["society","observe",str(path),"--format","html"]),0)
             self.assertEqual(output.getvalue(),html)
+            # Use the real loopback HTTP endpoint and atomic file publications.
+            live_path=Path(directory)/"live.json"
+            def publish(value):
+                staging=live_path.with_suffix(".tmp")
+                staging.write_text(value,encoding="utf-8")
+                staging.replace(live_path)
+            publish(json.dumps(journals[0].to_dict()))
+            with _SocietyHTTPServer(live_path,0) as server:
+                thread=Thread(target=server.serve_forever,kwargs={"poll_interval":.01})
+                thread.start()
+                def get(route,headers=None):
+                    connection=HTTPConnection("127.0.0.1",server.server_port,timeout=10)
+                    try:
+                        connection.request("GET",route,headers={} if headers is None else headers)
+                        response=connection.getresponse()
+                        return response.status,response.read().decode("utf-8")
+                    finally:
+                        connection.close()
+                try:
+                    status,page=get("/")
+                    self.assertEqual(status,200)
+                    self.assertIn("connect-src 'self'",page)
+                    self.assertIn("const live=true",page)
+                    self.assertEqual(json.loads(page.split(marker,1)[1].split("</script>",1)[0]),observed_history[0])
+                    anchor=frames[0]["journal_hash"]
+                    def updates(after,anchor):
+                        status,body=get("/updates?"+urlencode({"after":after,"anchor":anchor}))
+                        return status,json.loads(body)
+                    with patch.object(observation,"_frame",side_effect=AssertionError("unchanged live source rebuilt")):
+                        status,delta=updates(1,anchor)
+                        self.assertEqual(status,200)
+                        self.assertEqual(delta["frames"],[])
+                    publish(json.dumps(journals[2].to_dict()))
+                    status,delta=updates(1,anchor)
+                    self.assertEqual(status,200)
+                    self.assertEqual(delta["frames"],frames[1:3])
+                    self.assertEqual(delta["report_hash"],observed_history[2]["report_hash"])
+                    self.assertEqual(updates(2,"incorrect")[0],409)
+                    self.assertEqual(get("/",{"Host":"untrusted.invalid"})[0],403)
+                    self.assertEqual(get("/",{"Sec-Fetch-Site":"cross-site"})[0],403)
+                    # Incomplete last round must not publish a partial frame.
+                    partial=journals[3].to_dict()
+                    partial["records"].pop()
+                    publish(json.dumps(partial))
+                    self.assertEqual(updates(3,frames[2]["journal_hash"])[0],409)
+                    publish(json.dumps(journals[0].to_dict()))
+                    self.assertEqual(updates(3,frames[2]["journal_hash"])[0],409)
+                    publish(json.dumps(journals[3].to_dict()))
+                    status,delta=updates(3,frames[2]["journal_hash"])
+                    self.assertEqual(status,200)
+                    self.assertEqual(delta["frames"],frames[3:])
+                    self.assertEqual(delta["report_hash"],report_view["report_hash"])
+                    self.assertEqual(updates(4,frames[3]["journal_hash"])[1]["frames"],[])
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=10)
         with self.assertRaisesRegex(ValueError,"previously observed journal prefix"):
             observer.refresh(origin)
         self.assertEqual(observer.refresh(journal),report_view)
@@ -664,7 +747,11 @@ class AgentSocietyTest(unittest.TestCase):
             "goal_B":[s["goals"]["B"] for s in snapshots],
             "observer_report_hash":report_view["report_hash"],
             "observer_frames":len(frames),"observer_incremental_and_replay_equal":True,
-            "standalone_html_cli_exact":True,"forecast_or_evaluation_required":False},sort_keys=True),flush=True)
+            "standalone_html_cli_exact":True,"live_http_delta_parity":True,
+            "component_counts":[len(f["phenomena"]["state"]["components"]) for f in frames],
+            "articulation_points_final":frames[-1]["phenomena"]["state"]["articulation_points"],
+            "behavior_dispersion_sums":[f["phenomena"]["state"]["behavior_pairwise_absolute_distance"]["sum"] for f in frames],
+            "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
 
 
 if __name__ == "__main__":
