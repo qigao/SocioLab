@@ -1,0 +1,124 @@
+"""Self-contained offline society observer. No external scripts or network I/O."""
+import json
+
+
+def render_society_html(report):
+    # The viewer is a private fictional observation artifact. Escape JSON
+    # for a script-data context, and render every supplied label as text.
+    payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+    payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
+    return _PAGE.replace("__SOCIETY_DATA__",payload)
+
+
+_PAGE=r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>SocioLab · Society Observer</title>
+<style>
+:root{color-scheme:dark;--bg:#101720;--panel:#18232f;--ink:#edf2f8;--muted:#a6b5c6;--line:#344555;--blue:#69b3ed;--green:#67d3a4;--amber:#e2b477}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+main{max-width:1440px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}p{margin:6px 0}.muted,small{color:var(--muted)}
+.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+button,select{background:#223345;color:var(--ink);border:1px solid var(--line);padding:7px 12px;border-radius:6px;font:inherit}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--blue)}input[type=range]{flex:1;min-width:100px;accent-color:var(--blue)}
+.layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+svg{display:block;width:100%;height:auto;max-height:490px}.wide{grid-column:1/-1}.metrics{display:flex;flex-wrap:wrap;gap:18px;margin-bottom:8px}.metrics b{font-size:20px;color:var(--green)}.metrics div{min-width:75px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{color:var(--muted);font-weight:500}
+.scroll{max-height:320px;overflow:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;margin:0}label{color:var(--muted)}#node-detail{min-height:45px;overflow-wrap:anywhere}#source{font-size:11px;overflow-wrap:anywhere;margin-top:12px}#events td:nth-child(3){min-width:180px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+@media(max-width:800px){main{padding:12px}.layout{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style>
+</head>
+<body><main>
+<header><div><h1>SocioLab · Society Observer</h1><p class="muted" id="dataset"></p></div><small>Private fictional observation · no forecast or causal inference</small></header>
+<section class="controls" aria-label="Replay controls">
+<button id="prev" type="button" aria-label="Previous tick">◀</button><button id="play" type="button">Play</button><button id="next" type="button" aria-label="Next tick">▶</button>
+<label for="tick">Time</label><input id="tick" type="range" min="0" value="0" step="1"><strong id="tick-label"></strong>
+<label for="actor">Focus</label><select id="actor"></select></section>
+<div class="layout">
+<section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="communication">Communication events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
+<div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
+<section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
+<section class="panel wide"><h2>Institutions and resources</h2><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
+<section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</div><p id="source" class="muted"></p>
+</main>
+<script id="society-data" type="application/json">__SOCIETY_DATA__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.getElementById("society-data").textContent);
+const frames=data.frames, $=id=>document.getElementById(id);
+const actors=frames[0].personal.map(p=>p.actor), ns="http://www.w3.org/2000/svg";
+let index=0, timer=null;
+const tick=$("tick"), actor=$("actor"), layer=$("layer"), filter=$("event-filter");
+tick.max=frames.length-1;
+$("dataset").textContent=data.dataset_id;
+for(const name of actors){const option=document.createElement("option");option.value=name;option.textContent=name;actor.append(option)}
+function svg(parent,name,attrs={},value=null){const el=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(value!==null)el.textContent=value;parent.append(el);return el}
+function text(parent,x,y,value,attrs={}){return svg(parent,"text",{x,y,fill:"#edf2f8","font-size":12,...attrs},value)}
+function tableRow(parent,values){const tr=document.createElement("tr");for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}parent.append(tr)}
+function metric(title,value){const cell=document.createElement("div"), b=document.createElement("b"), label=document.createElement("small");b.textContent=value;label.textContent=title;cell.append(b,document.createElement("br"),label);$("metrics").append(cell)}
+function drawGraph(frame){
+ const g=frame.graphs[layer.value], root=$("graph"), focus=actor.value, positions=new Map();
+ root.replaceChildren();$("metrics").replaceChildren();metric("People",g.persons.length);metric("Edges",g.edges.length);metric("Activities",g.activities.length);
+ const affiliation=layer.value==="participation", cx=320,cy=affiliation?172:215,rx=245,ry=affiliation?118:160;
+ actors.forEach((a,i)=>{const angle=-Math.PI/2+2*Math.PI*i/actors.length;positions.set(a,[cx+rx*Math.cos(angle),cy+ry*Math.sin(angle)])});
+ g.activities.forEach((a,i)=>positions.set(a,[60+520*(i+.5)/g.activities.length,374]));
+ const defs=svg(root,"defs"), marker=svg(defs,"marker",{id:"arrow",markerWidth:8,markerHeight:8,refX:7,refY:3,orient:"auto"});svg(marker,"path",{d:"M0 0 L7 3 L0 6 Z",fill:"#8ca9c0"});
+ for(const e of g.edges){
+  const a=positions.get(e.source),b=positions.get(e.target);if(!a||!b)throw Error("Unmapped observed endpoint");
+  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy),inFocus=e.source===focus||e.target===focus;
+  const offset=g.directed?13:0;
+  const line=svg(root,"line",{x1:a[0],y1:a[1],x2:b[0]-offset*dx/length,y2:b[1]-offset*dy/length,stroke:inFocus?"#67d3a4":"#8ca9c0","stroke-width":inFocus?3:1.6,opacity:inFocus?1:.55,...(g.directed?{"marker-end":"url(#arrow)"}:{})});
+  svg(line,"title",{},e.source+" → "+e.target+" | "+e.strength+" | "+e.evidence.join(", "));
+ }
+ for(const a of g.persons){const [x,y]=positions.get(a),group=svg(root,"g",{tabindex:0,role:"button","aria-label":"Focus "+a});svg(group,"circle",{cx:x,cy:y,r:a===focus?13:10,fill:a===focus?"#67d3a4":"#69b3ed",stroke:"#101720","stroke-width":2});text(group,x,y+27,a,{"text-anchor":"middle"});const select=()=>{actor.value=a;render()};group.addEventListener("click",select);group.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();select()}})}
+ for(const a of g.activities){const [x,y]=positions.get(a);svg(root,"rect",{x:x-8,y:y-8,width:16,height:16,rx:2,fill:"#e2b477"});const item=frame.institutional.find(p=>p.activity===a);text(root,x,y+27,item?item.organizer:a,{"text-anchor":"middle","font-size":11})}
+ const d=frame.relation_changes;
+ $("changes").textContent=d?"Cooperation state since previous tick: +"+d.added.length+" / −"+d.removed.length+" / reweighted "+d.reweighted.length:"Initial cooperation state.";
+ $("graph-status").textContent=g.status==="NO_WINDOW"?"No interaction window exists at tick zero.":(g.coverage_complete?"Complete declared coverage":"Incomplete coverage")+" · stable actor layout · event edges are not persistent ties";
+}
+function drawTrajectory(frame){
+ const root=$("trajectory"), focus=actor.value, row=frame.personal.find(p=>p.actor===focus);root.replaceChildren();
+ $("node-detail").textContent=focus+" · declared behavior "+row.behavior+" · cooperation degree "+row.cooperation_degree+" · goal: "+row.goal;
+ const past=frames.slice(0,index+1).map(f=>f.personal.find(p=>p.actor===focus));
+ const count=frames.length, x=i=>50+560*i/Math.max(1,count-1), degreeMax=Math.max(1,actors.length-1);
+ for(const band of [{label:"Behavior (0–4)",key:"behavior",max:4,top:32,color:"#69b3ed"},{label:"Degree (0–"+degreeMax+")",key:"cooperation_degree",max:degreeMax,top:155,color:"#67d3a4"}]){
+  text(root,50,band.top-12,band.label,{"font-size":13});
+  for(const fraction of [0,.5,1]){const y=band.top+80*(1-fraction);svg(root,"line",{x1:50,x2:610,y1:y,y2:y,stroke:"#344555"});text(root,42,y+4,Math.round(fraction*band.max),{"text-anchor":"end",fill:"#a6b5c6"})}
+  const y=value=>band.top+80*(1-value/band.max);
+  svg(root,"polyline",{points:past.map((p,i)=>x(i)+","+y(p[band.key])).join(" "),fill:"none",stroke:band.color,"stroke-width":2.5});
+  svg(root,"circle",{cx:x(index),cy:y(row[band.key]),r:4,fill:band.color});
+ }
+ svg(root,"line",{x1:x(index),x2:x(index),y1:32,y2:236,stroke:"#a6b5c6","stroke-dasharray":"4 4"});text(root,50,260,"T0");text(root,610,260,"T"+frames[count-1].tick,{"text-anchor":"end"});
+}
+function showInstitutions(frame){
+ const body=$("institutions");body.replaceChildren();
+ for(const p of frame.institutional)tableRow(body,[p.organizer+" / "+p.activity_type,p.status,p.attended.join(", ")+" ("+p.attended.length+"/"+p.invited.length+")",p.capacity,p.resource_used+" / "+p.resource_budget,p.resource_remaining,p.evidence_record_id]);
+ if(!frame.institutional.length)tableRow(body,["No recorded activity opportunity","—","—","—","—","—","—"]);
+}
+function involves(event,name,events){
+ const payload=event.payload;
+ if(["actor","source","target","entity_id"].some(k=>payload[k]===name)||Array.isArray(payload.invited)&&payload.invited.includes(name)||Array.isArray(payload.actors)&&payload.actors.includes(name))return true;
+ if(payload.interaction_record_id){const parent=events.find(e=>e.record_id===payload.interaction_record_id);return !!parent&&(parent.payload.actor===name||parent.payload.target===name)}
+ return false;
+}
+function showEvents(frame){
+ const body=$("events");body.replaceChildren();
+ const selected=frame.events.filter(e=>filter.value==="all"||involves(e,actor.value,frame.events));
+ for(const e of selected)tableRow(body,[e.receipt+" / "+e.record_id,e.kind,JSON.stringify(e.payload),e.evidence_ref]);
+ if(!selected.length)tableRow(body,["—","No matching event","—","—"]);
+}
+function render(){const f=frames[index];tick.value=index;$("tick-label").textContent="T"+f.tick+" / T"+frames[frames.length-1].tick;drawGraph(f);drawTrajectory(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+data.report_hash}
+function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
+function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
+$("prev").addEventListener("click",()=>{pause();jump(index-1)});
+$("next").addEventListener("click",()=>{pause();jump(index+1)});
+$("play").addEventListener("click",()=>{if(timer!==null){pause();return}if(index===frames.length-1)jump(0);$("play").textContent="Pause";timer=setInterval(()=>{if(index===frames.length-1){pause();return}jump(index+1)},850)});
+tick.addEventListener("input",()=>{pause();jump(Number(tick.value))});
+actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);render();
+</script>
+</body></html>
+"""

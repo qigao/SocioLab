@@ -126,6 +126,6 @@ temporal graph or on-demand analysis APIs. The existing README's
 earlier research sections are historical capabilities, not new
 mainline priorities.
 
-Next: S1d, synchronized observation workbench for individual, institutional
-and network trajectories. Later add persistent institutional resources,
-multiple opportunities per organizer and richer policy adapters when needed.
+S1d.1: [synchronized society observation workbench](agent-society-observer.md)
+adds a read-only incremental observer and standalone HTML/JSON timeline.
+Next: live delivery, phenomenon discovery, and richer institutions when needed.

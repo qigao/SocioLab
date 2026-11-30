@@ -1,0 +1,106 @@
+"""Synchronized, read-only replay of committed fictional society rounds.
+
+A consumer caches only derived observation frames. The EventDataset is the
+single source of truth; no policies, model fitting or forecast scores run.
+"""
+from copy import deepcopy
+from itertools import groupby
+
+from . import agent_society as society
+from .changes import _edge_changes
+from .events import EventDataset
+from .snapshots import content_hash
+
+SCHEMA="sociolab.agent-society-observation.v1"
+MAX_TICKS=256
+LAYERS=("relation","communication","interactions","participation")
+
+
+def _graph(snapshot,actors):
+    if snapshot is None:
+        return {"persons":actors,"activities":[],"edges":[],"directed":False,
+            "snapshot_hash":None,"coverage_complete":None,"status":"NO_WINDOW"}
+    data=snapshot.to_dict()
+    return {"persons":data["persons"],"activities":data["activities"],
+        "edges":data["edges"],"directed":data["directed"],"snapshot_hash":snapshot.content_hash,
+        "coverage_complete":snapshot.coverage_complete,"status":"OBSERVED"}
+
+
+def _frame(dataset,tick,records,previous):
+    observed=society.observe_society(dataset,tick)
+    actors=list(observed["relation"].persons)
+    # Source rounds are atomic in the society owner. A partial imported
+    # tail is not a closed observation of every personal agent.
+    states={key:[] for key in (society.BEHAVIOR,society.GOAL)}
+    for r in records:
+        if r["kind"]=="actor.attribute.observed" and r["payload"]["name"] in states:
+            states[r["payload"]["name"]].append(r["payload"]["actor"])
+    if any(sorted(values)!=actors for values in states.values()):
+        raise ValueError("society observer requires a complete committed personal state at every tick")
+    graphs={key:_graph(observed[key],actors) for key in LAYERS}
+    current=graphs["relation"]
+    if not current["coverage_complete"]:
+        raise ValueError("fictional society cooperation observation is incomplete")
+    changes=None if previous is None else _edge_changes(
+        previous["graphs"]["relation"]["edges"],current["edges"],directed=False)
+    degree={actor:0 for actor in actors}
+    for edge in current["edges"]:
+        degree[edge["source"]]+=1
+        degree[edge["target"]]+=1
+    personal=[{"actor":a,"behavior":observed["behavior"][a],"goal":observed["goals"][a],
+        "cooperation_degree":degree[a]} for a in actors]
+    return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
+        "graphs":graphs,"relation_changes":changes,"personal":personal,
+        "institutional":observed["institutional"],
+        "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
+            "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
+            for r in records]}
+
+
+class SocietyObserver:
+    """Caller-driven append-only observation; catch up only newly closed ticks."""
+    def __init__(self):
+        self._dataset=None
+        self._frames=[]
+
+    def refresh(self,dataset):
+        if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
+                dataset.source_revision!=society.REVISION or dataset.clock["kind"]!="ticks"):
+            raise ValueError("society observer requires an admitted current fictional society journal")
+        records=dataset.records
+        if not records:
+            raise ValueError("society observer requires initialized actors")
+        prior_count=0
+        if self._dataset is not None:
+            previous=self._dataset.to_dict()
+            prior_count=len(previous.pop("records"))
+            incoming=dataset.to_dict()
+            incoming.pop("records")
+            if incoming!=previous or records[:prior_count]!=self._dataset.records:
+                raise ValueError("previously observed journal prefix cannot change")
+        # A future tick cannot retroactively change the already exposed frame.
+        expected=len(self._frames)
+        additions=[]
+        cutoff=prior_count
+        envelope=dataset.to_dict()
+        for tick,items in groupby(records[prior_count:],key=lambda r:r["occurred_at"]):
+            batch=list(items)
+            if tick!=expected or tick>=MAX_TICKS:
+                raise ValueError("society observer requires consecutive closed ticks within the replay budget")
+            if any(r["operation"]!="assert" or r["supersedes"] is not None for r in batch):
+                raise ValueError("fictional society rounds require append-only realized assertions")
+            cutoff+=len(batch)
+            prefix=dataset if cutoff==len(records) else EventDataset.from_mapping(
+                {**envelope,"records":list(records[:cutoff])})
+            prior=additions[-1] if additions else self._frames[-1] if self._frames else None
+            additions.append(_frame(prefix,tick,batch,prior))
+            expected+=1
+        # Publish only after all newly supplied rounds have materialized.
+        self._frames.extend(additions)
+        self._dataset=dataset
+        result={"schema":SCHEMA,"profile":"PRIVATE_FICTIONAL_SOCIETY_OBSERVATION",
+            "dataset_id":dataset.dataset_id,"journal_hash":dataset.content_hash,
+            "frames":self._frames,"message_bodies_exported":False,
+            "future_prediction":False,"causal_effect_identified":False}
+        result["report_hash"]=content_hash(result)
+        return deepcopy(result)
