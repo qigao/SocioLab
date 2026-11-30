@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v5"
-RUN="sociolab.agent-llm-run.v5"
+CONFIG="sociolab.agent-llm-society.v6"
+RUN="sociolab.agent-llm-run.v6"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -50,14 +50,18 @@ collective_responses to select an allowed action for exact existing
 proposal IDs in your collectives list, or an empty object. No unilateral
 membership, automatic cooperation, or authority over others.
 A member of a formed group may propose one collective_motion containing
-an eligible proposal_record_id, activity_type, seat capacity and positive
-resource_per_attendee, or null. For collective_votes, use eligible motion
-IDs from allowed_motion_votes, each with approve and resource_units.
-Approve pledges 0–125000 fictional resource units; rejection pledges zero.
-All members must approve, including the motion author. The ratified
-motion authorizes a one-round member-only activity with the total pledged
-units. It does not require anyone to attend. Concurrent motions for the
-same group are blocked. Membership changes cancel unexecuted motions.
+an eligible proposal_record_id, activity_type, seat capacity, requested
+resource_budget (0–1000000) and positive resource_per_attendee, or null.
+For collective_votes, use eligible motion IDs from allowed_motion_votes,
+each with approve and resource_units. Approve pledges 0–125000 fictional
+resource units; rejection pledges zero. All members must approve, including
+the motion author. Approval requires the organization's available treasury
+plus all new pledges to cover the requested allocation. Only funded
+approval credits the pledges and reserves that allocation. Actual activity
+attendance spends the required units; unused allocation remains available.
+Existing resources may fund future motions without new pledges. Dissolved
+groups retain a frozen balance. Attendance remains voluntary. Concurrent
+motions are blocked. Membership changes cancel pending motions.
 Withdraw only from current cooperation neighbors. An empty list is a
 valid choice. The institution resolves decisions later; invitation does
 not mean attendance. Return only the requested JSON decision."""
@@ -120,7 +124,8 @@ def _personal_schema(view):
             for g in view["collectives"] if g["allowed_responses"]}
         motion_options=[{"type":"null"}]+[_object({"proposal_record_id":{"enum":[g["proposal_record_id"]]},
             "activity_type":{"type":"string","minLength":1,"maxLength":256},
-            "capacity":_integer(1,len(g["members"])),"resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS)})
+            "capacity":_integer(1,len(g["members"])),"resource_budget":_integer(0,society.MAX_RESOURCE_UNITS),
+            "resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS)})
             for g in view["collectives"] if g["can_propose_motion"]]
         vote_schema={"anyOf":[_object({"approve":{"enum":[True]},"resource_units":_integer(0,society.collectives.MAX_MEMBER_UNITS)}),
             _object({"approve":{"enum":[False]},"resource_units":{"enum":[0]}})]}

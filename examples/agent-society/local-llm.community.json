@@ -1,6 +1,6 @@
 {
-  "schema": "sociolab.agent-llm-society.v5",
-  "run_id": "community-workshop-governance",
+  "schema": "sociolab.agent-llm-society.v6",
+  "run_id": "community-workshop-treasury",
   "rounds": 4,
   "personal_agents": {
     "A": {
