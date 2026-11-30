@@ -1,0 +1,771 @@
+{
+  "schema": "sociolab.native-network-recorded-interference-evidence.v1",
+  "head_sha": "c9d5c96a8d89fd6c4addaad806a812b2eb23c0c7",
+  "source_run_id": 46369372752,
+  "source_job_id": 141682397902,
+  "network_tests_executed": 16,
+  "final": {
+    "allocation_count": 14,
+    "analysis_trial_count": 8,
+    "assignment_exposure_contrasts": {
+      "direct_with_neighbor": {
+        "estimate": null,
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 24,
+            "numerator": 77
+          },
+          "upper": {
+            "denominator": 3,
+            "numerator": 14
+          }
+        },
+        "reason": "missing_realized_outcome_for_contrast",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "direct_without_neighbor": {
+        "estimate": {
+          "denominator": 192,
+          "numerator": 245
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 192,
+            "numerator": 245
+          },
+          "upper": {
+            "denominator": 192,
+            "numerator": 245
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 1.4116889418008407,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "spillover_treated": {
+        "estimate": null,
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 192,
+            "numerator": 847
+          },
+          "upper": {
+            "denominator": 192,
+            "numerator": 1127
+          }
+        },
+        "reason": "missing_realized_outcome_for_contrast",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "spillover_untreated": {
+        "estimate": {
+          "denominator": 48,
+          "numerator": 119
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 48,
+            "numerator": 119
+          },
+          "upper": {
+            "denominator": 48,
+            "numerator": 119
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 1.1106335779384866,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      }
+    },
+    "assignment_exposure_means": {
+      "10": {
+        "estimate": {
+          "denominator": 64,
+          "numerator": 231
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 64,
+            "numerator": 231
+          },
+          "upper": {
+            "denominator": 64,
+            "numerator": 231
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 0.4803258171543562,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "11": {
+        "estimate": null,
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 48,
+            "numerator": 385
+          },
+          "upper": {
+            "denominator": 48,
+            "numerator": 455
+          }
+        },
+        "reason": "missing_realized_outcome_for_contrast",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "00": {
+        "estimate": {
+          "denominator": 3,
+          "numerator": 7
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 3,
+            "numerator": 7
+          },
+          "upper": {
+            "denominator": 3,
+            "numerator": 7
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 1.102396379610246,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "01": {
+        "estimate": {
+          "denominator": 16,
+          "numerator": 77
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 16,
+            "numerator": 77
+          },
+          "upper": {
+            "denominator": 16,
+            "numerator": 77
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 0.5229125165837972,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      }
+    },
+    "assignment_exposure_sufficiency_verified": false,
+    "baseline_hash": "sha256:b774fa683b133f08ddd2aed82820f8c33b895af772c9d0c4201c31d231a10598",
+    "empirical_causal_effect_identified": false,
+    "estimand": "ASSIGNMENT_EXPOSURE_INTENTION_TO_TREAT_CONTRAST",
+    "exposure_support": {
+      "10": {
+        "maximum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "minimum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "supported_actor_count": 4
+      },
+      "11": {
+        "maximum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "minimum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "supported_actor_count": 4
+      },
+      "00": {
+        "maximum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "minimum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "supported_actor_count": 4
+      },
+      "01": {
+        "maximum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "minimum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "supported_actor_count": 4
+      }
+    },
+    "full_schedule": true,
+    "independent_source_authority_verified": false,
+    "individual_outcomes_exported": false,
+    "missing_outcomes_by_assignment_exposure": {
+      "10": 0,
+      "11": 1,
+      "00": 0,
+      "01": 0
+    },
+    "plan_hash": "sha256:d01e467d4792ecd0f38f292fdf625656e425e09767808fd9c48f6327fff3d53a",
+    "profile": "SYNTHETIC_RECORDED_ASSIGNMENT_ONLY",
+    "qualification_status": "NOT_ESTABLISHED",
+    "range_meaning": "REALIZED_HT_STATISTIC_COMPLETIONS_NOT_CAUSAL_IDENTIFICATION_BOUNDS",
+    "real_intervention_executed": false,
+    "received_treatment_effect_status": "NOT_IDENTIFIED",
+    "record_counts": {
+      "assigned_not_received": 1,
+      "assigned_treated": 19,
+      "outcome_unknown": 1,
+      "receipt_unknown": 1,
+      "received_treated_known": 18,
+      "unassigned_received": 1
+    },
+    "registered_trial_count": 8,
+    "result_hash": "sha256:38229e20fd242875a035a68555f5c308f08c9130defaa51e128b2b0d163fc8a5",
+    "schema": "sociolab.network-interference-record-report.v1",
+    "trial_bindings": [
+      {
+        "measurement_hash": "sha256:e8676a08325493f2dbbb193a562358a83d0b7d1bbfe8bbc5cbfb493d07a20e8a",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:67dad5f95e78c5174b6a94eea32897d48e58bb73efea88a2481d68fe50a19c09",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:bd6665bb5f8718a4bafbcda2d4cd2be0e819542675c682a86df1b0d144d1e578",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:c836dad7cc919f7a6e829e026faa511a956f7494006b998fc205668b3367f850",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          }
+        },
+        "trial_id": "t0"
+      },
+      {
+        "measurement_hash": "sha256:f6278626c3a95be95e144e28d6c0dd5268fc79a6c59866708bf03d101ac89996",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:23bed8f4c7ad30d88efd1a0bcbb5f69d830a338d9a0b57a4a990b954736185e2",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:8f6b7da62188b2c7beffc989b643191279f8be6f511217477f6ffd3ee81b9543",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:a4c27f5bd4171173e86b422f49668ed75bef065f3ecc4d281359bbe748f1e65d",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          }
+        },
+        "trial_id": "t1"
+      },
+      {
+        "measurement_hash": "sha256:f4823e4b3d4bc4503365dafcad5b1607bd4bc44cbc66ce0d142ce498a22dee3e",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:b03327a22b40c985f95089ab9f37c29f30d8f1e194a1843095a81d949a522ea3",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:b861f0452a4af023b00ba8060007858a778d4af764ecec54141c54d5a912b983",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:3fdddca8b18b7aa678dfd2e4ac3479e15d8cb1d91bf1fa3272d76320b61e81ff",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          }
+        },
+        "trial_id": "t2"
+      },
+      {
+        "measurement_hash": "sha256:874a086975c00fa435b2e9a761bac6e56a50e20ecc850dbf05f78dfb9b352527",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:a5df115a1ad3f6d20e7eb9af56b98cfd9b105654d938307bf20a6211d6ddb983",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:8c19913104d9543cdfbfbe87380a0d219de3cee48a84e68b9630aa204a7b5948",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:98343b84ed03a23720b025976884d04a6e1168339944b0c8b7f11194da5e6bd7",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          }
+        },
+        "trial_id": "t3"
+      },
+      {
+        "measurement_hash": "sha256:f665eec7c9050dd1df92c70c036225783ee86614284fa7e20aa476e1f1ba7eb5",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:d7e3456027d3b0e7a68a3f4d545c9688612d448b1eace91f5ece5a2fbd043394",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 10
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:81bd8e93437aa5c5ecd2392193c43808b9caedde3fe3f37976f1555d0ea9701c",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 10
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:39d64cb7b066b61e3c1766883a2fd2d2db329859507aa6902267055c36b89a32",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 10
+          }
+        },
+        "trial_id": "t4"
+      },
+      {
+        "measurement_hash": "sha256:8157ce4e8cdc2ac432d6a09c3da02360986df39f446b488b15b74fcf6efd91b0",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:99114a21414d0889c8539e05e94d6bed8ca2edba98f12be9f101a2660e03a6e6",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 12
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:a1be674c23cca865c2923394dba6689f347f301d71612092cd58c37a503b27c1",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 12
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:ee9326293d8b8c6cd4786a7a6caa52415529e83fc30d596c020116cdf263c1a2",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 12
+          }
+        },
+        "trial_id": "t5"
+      },
+      {
+        "measurement_hash": "sha256:7ff805d0fa49cebdc243912c48a24e8de4c69308e0d13f173fe77ece571d4f4a",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:11a88a9e9289d74c1ce86fd03b9f718f135cc7108c30521e421040212f967e2c",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 14
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:b3b6c82286a4a4cd03671f9d4d5fdb60b23a2ed48235a67c9e2ec75e939568d1",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 14
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:8401de95285b11719ac19c37936196cb398cb90a831d35c9372eb4861421e2ce",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 14
+          }
+        },
+        "trial_id": "t6"
+      },
+      {
+        "measurement_hash": "sha256:5b05e58579077057b6f67c458459d043d22d15e6fb3813a24c5cbe239b802299",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:0b3e5828e99677aa0123e09e7a5355a5917df6d08448ce6928f6c2e02adcd515",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 16
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:892a14d11e906c8c3825f3207f5963ee3dcce8b43dc3682b133a78965132b666",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 16
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:4f43dc8c29387aeda810e7ffe1cda2bf339c965cf103ead417a26d86b4fe3194",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 16
+          }
+        },
+        "trial_id": "t7"
+      }
+    ],
+    "trial_reset_independence_verified": false,
+    "uncertainty_unit": "DECLARED_INDEPENDENT_RESET_WHOLE_NETWORK_TRIAL"
+  },
+  "independent_exact_record_arithmetic": true,
+  "interim": {
+    "allocation_count": 14,
+    "analysis_trial_count": 4,
+    "assignment_exposure_contrasts": {
+      "direct_with_neighbor": {
+        "estimate": {
+          "denominator": 96,
+          "numerator": 301
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 96,
+            "numerator": 301
+          },
+          "upper": {
+            "denominator": 96,
+            "numerator": 301
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 4.052618859213824,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "direct_without_neighbor": {
+        "estimate": {
+          "denominator": 96,
+          "numerator": -35
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 96,
+            "numerator": -35
+          },
+          "upper": {
+            "denominator": 96,
+            "numerator": -35
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 2.1708276684720285,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "spillover_treated": {
+        "estimate": {
+          "denominator": 96,
+          "numerator": 511
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 96,
+            "numerator": 511
+          },
+          "upper": {
+            "denominator": 96,
+            "numerator": 511
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 3.908360540950074,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "spillover_untreated": {
+        "estimate": {
+          "denominator": 96,
+          "numerator": 175
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 96,
+            "numerator": 175
+          },
+          "upper": {
+            "denominator": 96,
+            "numerator": 175
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 2.1011305791521258,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      }
+    },
+    "assignment_exposure_means": {
+      "10": {
+        "estimate": {
+          "denominator": 32,
+          "numerator": 91
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 32,
+            "numerator": 91
+          },
+          "upper": {
+            "denominator": 32,
+            "numerator": 91
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 0.5505087609051588,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "11": {
+        "estimate": {
+          "denominator": 6,
+          "numerator": 49
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 6,
+            "numerator": 49
+          },
+          "upper": {
+            "denominator": 6,
+            "numerator": 49
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 3.7804320740712516,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "00": {
+        "estimate": {
+          "denominator": 24,
+          "numerator": 77
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 24,
+            "numerator": 77
+          },
+          "upper": {
+            "denominator": 24,
+            "numerator": 77
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 1.9853339582865968,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      },
+      "01": {
+        "estimate": {
+          "denominator": 32,
+          "numerator": 161
+        },
+        "realized_estimator_range": {
+          "lower": {
+            "denominator": 32,
+            "numerator": 161
+          },
+          "upper": {
+            "denominator": 32,
+            "numerator": 161
+          }
+        },
+        "reason": null,
+        "sample_standard_error": 0.65625,
+        "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+      }
+    },
+    "assignment_exposure_sufficiency_verified": false,
+    "baseline_hash": "sha256:b774fa683b133f08ddd2aed82820f8c33b895af772c9d0c4201c31d231a10598",
+    "empirical_causal_effect_identified": false,
+    "estimand": "ASSIGNMENT_EXPOSURE_INTENTION_TO_TREAT_CONTRAST",
+    "exposure_support": {
+      "10": {
+        "maximum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "minimum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "supported_actor_count": 4
+      },
+      "11": {
+        "maximum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "minimum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "supported_actor_count": 4
+      },
+      "00": {
+        "maximum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "minimum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "supported_actor_count": 4
+      },
+      "01": {
+        "maximum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "minimum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "supported_actor_count": 4
+      }
+    },
+    "full_schedule": false,
+    "independent_source_authority_verified": false,
+    "individual_outcomes_exported": false,
+    "missing_outcomes_by_assignment_exposure": {
+      "10": 0,
+      "11": 0,
+      "00": 0,
+      "01": 0
+    },
+    "plan_hash": "sha256:d01e467d4792ecd0f38f292fdf625656e425e09767808fd9c48f6327fff3d53a",
+    "profile": "SYNTHETIC_RECORDED_ASSIGNMENT_ONLY",
+    "qualification_status": "NOT_ESTABLISHED",
+    "range_meaning": "REALIZED_HT_STATISTIC_COMPLETIONS_NOT_CAUSAL_IDENTIFICATION_BOUNDS",
+    "real_intervention_executed": false,
+    "received_treatment_effect_status": "NOT_IDENTIFIED",
+    "record_counts": {
+      "assigned_not_received": 1,
+      "assigned_treated": 9,
+      "outcome_unknown": 0,
+      "receipt_unknown": 1,
+      "received_treated_known": 8,
+      "unassigned_received": 1
+    },
+    "registered_trial_count": 8,
+    "result_hash": "sha256:70e733a7a1b9298d2a1995179262f2e76b1595764a8af6378c34d176ba071b76",
+    "schema": "sociolab.network-interference-record-report.v1",
+    "trial_bindings": [
+      {
+        "measurement_hash": "sha256:e8676a08325493f2dbbb193a562358a83d0b7d1bbfe8bbc5cbfb493d07a20e8a",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:67dad5f95e78c5174b6a94eea32897d48e58bb73efea88a2481d68fe50a19c09",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:bd6665bb5f8718a4bafbcda2d4cd2be0e819542675c682a86df1b0d144d1e578",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:c836dad7cc919f7a6e829e026faa511a956f7494006b998fc205668b3367f850",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          }
+        },
+        "trial_id": "t0"
+      },
+      {
+        "measurement_hash": "sha256:f6278626c3a95be95e144e28d6c0dd5268fc79a6c59866708bf03d101ac89996",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:23bed8f4c7ad30d88efd1a0bcbb5f69d830a338d9a0b57a4a990b954736185e2",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:8f6b7da62188b2c7beffc989b643191279f8be6f511217477f6ffd3ee81b9543",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:a4c27f5bd4171173e86b422f49668ed75bef065f3ecc4d281359bbe748f1e65d",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          }
+        },
+        "trial_id": "t1"
+      },
+      {
+        "measurement_hash": "sha256:f4823e4b3d4bc4503365dafcad5b1607bd4bc44cbc66ce0d142ce498a22dee3e",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:b03327a22b40c985f95089ab9f37c29f30d8f1e194a1843095a81d949a522ea3",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:b861f0452a4af023b00ba8060007858a778d4af764ecec54141c54d5a912b983",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:3fdddca8b18b7aa678dfd2e4ac3479e15d8cb1d91bf1fa3272d76320b61e81ff",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          }
+        },
+        "trial_id": "t2"
+      },
+      {
+        "measurement_hash": "sha256:874a086975c00fa435b2e9a761bac6e56a50e20ecc850dbf05f78dfb9b352527",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:a5df115a1ad3f6d20e7eb9af56b98cfd9b105654d938307bf20a6211d6ddb983",
+            "protocol_hash": "sha256:463702657c3692772cdee51c70bc25b5ac7b03affcc0e9eb70c927e59a17f91e",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:8c19913104d9543cdfbfbe87380a0d219de3cee48a84e68b9630aa204a7b5948",
+            "protocol_hash": "sha256:a3f09cf8baf4840aa3efbbd5f04eb729fdb3e816d9bfe0efd911bbab76799906",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:98343b84ed03a23720b025976884d04a6e1168339944b0c8b7f11194da5e6bd7",
+            "protocol_hash": "sha256:faab31d9f48678ebec1ce84eb7405c4e34c4f7943ba33d4610005c2b53ca60c3",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          }
+        },
+        "trial_id": "t3"
+      }
+    ],
+    "trial_reset_independence_verified": false,
+    "uncertainty_unit": "DECLARED_INDEPENDENT_RESET_WHOLE_NETWORK_TRIAL"
+  },
+  "late_revision_preserved_pins": true,
+  "mismatched_registered_draw_rejected": true,
+  "plan_hash": "sha256:d01e467d4792ecd0f38f292fdf625656e425e09767808fd9c48f6327fff3d53a",
+  "withdrawal_blocked": true
+}

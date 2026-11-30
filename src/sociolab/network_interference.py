@@ -349,40 +349,46 @@ def freeze_recorded_interference_plan(path,frozen,*,baseline_wave_id,baseline_cu
     baseline=_baseline(path,frozen,baseline_wave_id,baseline_cursor,require_current=True)
     plan,_,_=_record_plan(frozen,baseline_wave_id,baseline_cursor,baseline,source_protocols,
         treated_counts=treated_counts,seed=seed,analysis_trial_counts=analysis_trial_counts)
+    _require_empty_record_sources(roots,source_protocols)
+    return plan
+
+
+def _require_empty_record_sources(roots,source_protocols):
     with ExitStack() as locks:
         for role in RECORD_ROLES:
             root=locks.enter_context(_locked_store(roots[role]))
             _record_stream(root,source_protocols[role],[],require_empty=True)
-    return plan
 
 
-def _record_estimate(lower,upper,complete):
+def _record_estimate(lower,upper,complete,*,
+        unsupported_reason="zero_exposure_probability_for_some_actor",
+        missing_reason="missing_realized_outcome_for_contrast"):
     if lower[0] is None:
-        return {"status":"NOT_ESTIMABLE","reason":"zero_exposure_probability_for_some_actor",
+        return {"status":"NOT_ESTIMABLE","reason":unsupported_reason,
             "estimate":None,"sample_standard_error":None,"realized_estimator_range":None}
     a=sum(lower,Fraction(0))/len(lower)
     b=sum(upper,Fraction(0))/len(upper)
     return {"status":"ESTIMABLE_IN_DECLARED_DESIGN" if complete else "NOT_ESTIMABLE",
-        "reason":None if complete else "missing_realized_outcome_for_contrast",
+        "reason":None if complete else missing_reason,
         "estimate":_ratio(a) if complete else None,
         "sample_standard_error":sqrt(float(variance(lower))/len(lower)) if complete else None,
         "realized_estimator_range":{"lower":_ratio(a),"upper":_ratio(b)}}
 
 
-def evaluate_recorded_interference(path,plan,*,sources,cursors):
-    """Estimate assigned exposure effects from separately pinned records.
-
-    Do not use received treatment to redefine assignment or infer a causal
-    as-treated effect. Unknown outcomes remain in the planned denominator.
-    """
-    roots=_record_roots(path,sources)
+def _verify_record_design(path,plan,*,require_current):
     baseline=_baseline(path,plan["frozen"],plan["baseline_wave_id"],plan["baseline_cursor"],
-        require_current=False)
+        require_current=require_current)
     rebuilt,allocations,draws=_record_plan(plan["frozen"],plan["baseline_wave_id"],
         plan["baseline_cursor"],baseline,plan["source_protocols"],treated_counts=plan["treated_counts"],
         seed=plan["seed"],analysis_trial_counts=plan["analysis_trial_counts"])
     if plan!=rebuilt:
         raise ValueError("recorded network interference plan does not replay exactly")
+    return baseline,allocations,draws
+
+
+def _load_recorded_trials(path,plan,*,sources,cursors):
+    roots=_record_roots(path,sources)
+    baseline,allocations,draws=_verify_record_design(path,plan,require_current=False)
     op._fields(cursors,"assignment receipt outcome","intervention receipt prefixes")
     ntrials=len(cursors["assignment"])
     if ntrials not in plan["analysis_trial_counts"] or any(len(cursors[r])!=ntrials for r in RECORD_ROLES):
@@ -392,14 +398,7 @@ def evaluate_recorded_interference(path,plan,*,sources,cursors):
         for role in RECORD_ROLES:
             root=locks.enter_context(_locked_store(roots[role]))
             records[role]=_record_stream(root,plan["source_protocols"][role],cursors[role])
-    masks,_,_=baseline
-    _,counts,supported,support=_design(masks,allocations)
-    low,high=plan["outcome_bounds"]
-    lower=[]
-    upper=[]
-    missing={cell:0 for cell in EXPOSURES}
-    totals={"assigned_treated":0,"received_treated_known":0,"receipt_unknown":0,
-        "assigned_not_received":0,"unassigned_received":0,"outcome_unknown":0}
+    trials=[]
     bindings=[]
     for i in range(ntrials):
         assigned=records["assignment"][i][0]
@@ -410,6 +409,31 @@ def evaluate_recorded_interference(path,plan,*,sources,cursors):
         allocation=sum(z<<j for j,z in enumerate(assigned))
         if allocation!=draws[i]:
             raise ValueError("recorded assignment differs from registered random draw")
+        trials.append((allocation,assigned,received,outcome))
+        bindings.append({"trial_id":plan["schedule"][i]["trial_id"],
+            "receipt_cursors":{role:deepcopy(cursors[role][i]) for role in RECORD_ROLES},
+            "measurement_hash":_digest({role:records[role][i] for role in RECORD_ROLES})})
+    return baseline,allocations,trials,bindings
+
+
+def evaluate_recorded_interference(path,plan,*,sources,cursors):
+    """Estimate assigned exposure effects from separately pinned records.
+
+    Do not use received treatment to redefine assignment or infer a causal
+    as-treated effect. Unknown outcomes remain in the planned denominator.
+    """
+    baseline,allocations,trials,bindings=_load_recorded_trials(path,plan,sources=sources,cursors=cursors)
+    ntrials=len(trials)
+    registered_trial_count=len(plan["schedule"])
+    masks,_,_=baseline
+    _,counts,supported,support=_design(masks,allocations)
+    low,high=plan["outcome_bounds"]
+    lower=[]
+    upper=[]
+    missing={cell:0 for cell in EXPOSURES}
+    totals={"assigned_treated":0,"received_treated_known":0,"receipt_unknown":0,
+        "assigned_not_received":0,"unassigned_received":0,"outcome_unknown":0}
+    for allocation,assigned,received,outcome in trials:
         exposure=_exposures(masks,allocation)
         totals["assigned_treated"]+=sum(assigned)
         totals["received_treated_known"]+=sum(z for z in received if z is not None)
@@ -423,9 +447,6 @@ def evaluate_recorded_interference(path,plan,*,sources,cursors):
             counts,len(allocations),supported))
         upper.append(_ht(exposure,[high if y is None else y for y in outcome],
             counts,len(allocations),supported))
-        bindings.append({"trial_id":plan["schedule"][i]["trial_id"],
-            "receipt_cursors":{role:deepcopy(cursors[role][i]) for role in RECORD_ROLES},
-            "measurement_hash":_digest({role:records[role][i] for role in RECORD_ROLES})})
     means={cell:_record_estimate([row[cell] for row in lower],[row[cell] for row in upper],
         not missing[cell]) for cell in EXPOSURES}
     contrasts={}
@@ -437,7 +458,7 @@ def evaluate_recorded_interference(path,plan,*,sources,cursors):
                 [b[hi]-a[lo] for a,b in zip(lower,upper)],not (missing[hi] or missing[lo]))
     result={"schema":RECORD_REPORT,"profile":plan["profile"],"plan_hash":plan["plan_hash"],
         "baseline_hash":plan["baseline_hash"],"analysis_trial_count":ntrials,
-        "registered_trial_count":len(draws),"full_schedule":ntrials==len(draws),
+        "registered_trial_count":registered_trial_count,"full_schedule":ntrials==registered_trial_count,
         "allocation_count":len(allocations),"exposure_support":support,
         "trial_bindings":bindings,"record_counts":totals,"missing_outcomes_by_assignment_exposure":missing,
         "assignment_exposure_means":means,"assignment_exposure_contrasts":contrasts,

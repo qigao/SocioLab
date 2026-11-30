@@ -26,6 +26,7 @@ from sociolab import network_lifecycle_checkpoint as persistent
 from sociolab import network_window_supervisor as windows
 from sociolab import network_protocol_renewal as renewal
 from sociolab import network_interference as interference
+from sociolab import network_policy as policy
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -357,6 +358,197 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "plan_hash":plan["plan_hash"],"interim":first,"final":complete,
             "independent_exact_record_arithmetic":True,"late_revision_preserved_pins":True,
             "mismatched_registered_draw_rejected":True,"withdrawal_blocked":True},sort_keys=True),flush=True)
+
+    def test_fixed_budget_counterfactual_policy_value_and_recorded_support(self):
+        from fractions import Fraction
+        from itertools import combinations
+        from statistics import variance
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root=Path(temp.name)
+        path=root/"baseline"
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,7)]
+        spec["retention_until"]=at(100)
+        frozen=op.freeze_observation_protocol(spec)
+        receipts.initialize_observation_store(path,frozen)
+        edges={(i,j) for i in range(6) for j in range(6)
+            if i!=j and i//3==j//3}|{(2,3)}
+        behavior=[3,4,5,3,4,5]
+        def packet(f,kind,wid,values):
+            raw=op.observation_packet_template(f,stream=kind,wave_id=wid)
+            raw.update(source_revision=f"{kind}-{wid}",actor_status=[
+                "UNKNOWN" if kind=="behavior" and v is None else "PRESENT" for v in values],
+                measurements=values)
+            return raw
+        def cursor(row):
+            return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
+        _,rows=stream(path,
+            request("rel","submit",at(7,.5),packet(frozen,"relation","w0",relation_rows(edges,n=6))),
+            request("beh","submit",at(7,1),packet(frozen,"behavior","w0",behavior)),
+            request("close","advance",at(7,2)))
+        protocols={}
+        sources={}
+        for role,offset,variable,maximum in (("assignment",0,"assigned_treatment",1),
+                ("receipt",1,"received_treatment",1),("outcome",2,"task_score",10)):
+            src=deepcopy(spec)
+            src["study_id"]=f"policy-{role}"
+            src["registered_at"]=at(7,3)
+            src["authorization"]["decision_at"]=at(7,3)
+            src["relation"]["source_system"]=f"{role}-unused-relation"
+            src["behavior"]["source_system"]=f"{role}-observer"
+            src["behavior"]["specification"]["behavior"].update(
+                variable=variable,minimum=0,maximum=maximum,measurement_reference=f"synthetic:{variable}")
+            src["waves"]=[{"wave_id":f"t{i}","time_index":i,
+                "observed_at":at(8+4*i+offset),"receipt_deadline":at(8+4*i+offset,2)}
+                for i in range(8)]
+            protocols[role]=op.freeze_observation_protocol(src)
+            sources[role]=root/role
+            receipts.initialize_observation_store(sources[role],protocols[role])
+        record=interference.freeze_recorded_interference_plan(path,frozen,
+            baseline_wave_id="w0",baseline_cursor=cursor(rows[-1]),sources=sources,
+            source_protocols=protocols,treated_counts=[2],seed=71123,analysis_trial_counts=[4,8])
+        options={"sources":sources,"budget":2,"groups":[[0,1,2],[3,4,5]],
+            "direct_effect":1,"spillover_effect":2}
+        plan=policy.freeze_network_policy_plan(path,record,**options)
+        unsupported=policy.freeze_network_policy_plan(path,record,**{**options,"budget":3})
+        with self.assertRaisesRegex(ValueError,"partition"):
+            policy.freeze_network_policy_plan(path,record,**{**options,"groups":[[0,1,2],[2,3,4,5]]})
+        # Independent tuple enumeration, fixed before seeing outcome values.
+        feasible=sorted(combinations(range(6),2),key=lambda z:sum(1<<i for i in z))
+        def covered(z):
+            return sum(any((i,j) in edges for j in z) for i in range(6))
+        balanced=[z for z in feasible if z[0]<3<=z[1]]
+        supports={"uniform":feasible,"incoming_degree":[(0,3)],
+            "directed_betweenness":[(2,3)],"group_balanced":balanced,"model_optimal":[(2,3)]}
+        self.assertEqual(sum(map(covered,feasible)),57)
+        self.assertEqual(sum(map(covered,balanced)),37)
+        self.assertEqual([z for z in feasible if covered(z)==5],[(2,3)])
+        self.assertEqual(min(map(covered,feasible)),3)
+        rng=Random(71123)
+        draws=[feasible[rng.randrange(15)] for _ in range(8)]
+        self.assertIn((2,3),draws[:4])
+        self.assertNotIn((0,3),draws)
+        self.assertIn(draws[4],balanced)
+        self.assertNotEqual(draws[4],(2,3))
+        pins={role:[] for role in protocols}
+        actual=[]
+        for i,z in enumerate(draws):
+            assigned=[int(j in z) for j in range(6)]
+            uptake=assigned[:]
+            if i==1:
+                uptake[z[0]]=0
+                uptake[next(j for j in range(6) if j not in z)]=1
+            y=[b+uptake[j]+2*int(any(uptake[k] and (j,k) in edges for k in range(6)))
+                for j,b in enumerate(behavior)]
+            if i==4:
+                y[0]=None
+            for offset,(role,values) in enumerate(zip(("assignment","receipt","outcome"),(assigned,uptake,y))):
+                day=8+4*i+offset
+                raw=packet(protocols[role],"behavior",f"t{i}",values)
+                _,saved=stream(sources[role],request(f"measure-{i}","submit",at(day,1),raw),
+                    request(f"close-{i}","advance",at(day,2)))
+                pins[role].append(cursor(saved[-1]))
+                if role=="outcome":
+                    last_packet,last_receipt=raw,saved[-1]
+            actual.append((z,y))
+            if i==3:
+                first_pins=deepcopy(pins)
+                first=policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
+        report=policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
+        blocked=policy.evaluate_network_policies(path,unsupported,sources=sources,cursors=pins)
+        self.assertEqual(first["model_conditional"],report["model_conditional"])
+        self.assertEqual(first,policy.evaluate_network_policies(path,plan,sources=sources,cursors=first_pins))
+        self.assertEqual(report["feasible_allocation_count"],15)
+        def ratio(x):
+            return {"numerator":x.numerator,"denominator":x.denominator}
+        # Independent full-response arithmetic for every policy/condition.
+        for name,d,s in (("null",0,0),("direct_only",1,0),("spillover_only",0,2),
+                ("joint",1,2),("adverse_spillover",1,-2)):
+            means={k:sum((Fraction(sum(behavior)+2*d+s*covered(z),6) for z in zs),
+                Fraction(0))/len(zs) for k,zs in supports.items()}
+            best=max(Fraction(sum(behavior)+2*d+s*covered(z),6) for z in feasible)
+            result=report["model_conditional"][name]
+            self.assertEqual(result["oracle_value"],ratio(best))
+            for k,expected in means.items():
+                row=result["policies"][k]
+                self.assertEqual(row,{"value":ratio(expected),
+                    "difference_from_uniform":ratio(expected-means["uniform"]),
+                    "model_optimality_gap":ratio(best-expected)})
+        self.assertEqual(report["model_conditional"]["joint"]["policies"]["model_optimal"]["model_optimality_gap"],
+            ratio(Fraction(0)))
+        self.assertEqual(report["model_conditional"]["adverse_spillover"]["policies"]["model_optimal"]["model_optimality_gap"],
+            ratio(Fraction(2,3)))
+        for n,result in ((4,first),(8,report)):
+            rows=result["recorded_assignment_policy"]
+            for k,zs in supports.items():
+                w=[Fraction(15,len(zs)) if z in zs else Fraction(0) for z,y in actual[:n]]
+                hits=sum(x>0 for x in w)
+                info=rows[k]["weights"]
+                self.assertEqual(info["positive_weight_trials"],hits)
+                self.assertEqual(info["zero_weight_trials"],n-hits)
+                self.assertEqual(info["effective_sample_size"],
+                    ratio(sum(w)**2/sum(x*x for x in w)) if hits else None)
+                # Signed paired weights are applied to the same missing
+                # outcome, not separately bounded policy means.
+                for field,weights in (("policy_value",w),
+                        ("difference_from_uniform",[x-1 for x in w])):
+                    lower=[]
+                    upper=[]
+                    complete=True
+                    for (_,y),weight in zip(actual[:n],weights):
+                        a=weight*Fraction(sum(0 if v is None else v for v in y),6)
+                        b=weight*Fraction(sum(10 if v is None else v for v in y),6)
+                        lower.append(min(a,b))
+                        upper.append(max(a,b))
+                        if weight and any(v is None for v in y):
+                            complete=False
+                    observed=rows[k][field]
+                    self.assertEqual(observed["realized_estimator_range"],
+                        {"lower":ratio(sum(lower)/n),"upper":ratio(sum(upper)/n)})
+                    if complete and hits:
+                        self.assertEqual(observed["estimate"],ratio(sum(lower)/n))
+                        self.assertAlmostEqual(observed["sample_standard_error"],(float(variance(lower))/n)**.5)
+                    else:
+                        self.assertIsNone(observed["estimate"])
+                        self.assertIsNone(observed["sample_standard_error"])
+                        self.assertEqual(observed["status"],"NOT_ESTIMABLE")
+        self.assertEqual(report["recorded_assignment_policy"]["incoming_degree"]["policy_value"]["reason"],
+            "no_observed_positive_policy_weight")
+        self.assertEqual(report["recorded_assignment_policy"]["model_optimal"]["policy_value"]["status"],
+            "ESTIMABLE_IN_DECLARED_DESIGN")
+        self.assertEqual(report["recorded_assignment_policy"]["model_optimal"]["difference_from_uniform"]["status"],
+            "NOT_ESTIMABLE")
+        self.assertEqual(report["recorded_assignment_policy"]["uniform"]["difference_from_uniform"]["estimate"],
+            ratio(Fraction(0)))
+        self.assertTrue(all(not row["full_logging_support"] and row["policy_value"]["reason"]==
+            "policy_allocation_outside_logging_support" and row["policy_value"]["realized_estimator_range"] is None
+            for row in blocked["recorded_assignment_policy"].values()))
+        self.assertIsNotNone(blocked["model_conditional"]["joint"]["policies"]["model_optimal"]["value"])
+        self.assertFalse(report["empirical_causal_effect_identified"])
+        with self.assertRaisesRegex(ValueError,"before any source collection"):
+            policy.freeze_network_policy_plan(path,record,**options)
+        tampered=deepcopy(plan)
+        tampered["conditions"]["joint"]["spillover"]+=1
+        tampered["plan_hash"]=_digest({k:v for k,v in tampered.items() if k!="plan_hash"})
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            policy.evaluate_network_policies(path,tampered,sources=sources,cursors=pins)
+        prior=next(x["active_packet_hash"] for x in last_receipt["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="behavior")
+        withdrawn={**last_packet,"source_revision":"outcome-withdrawn",
+            "actor_status":["WITHDRAWN"]+last_packet["actor_status"][1:],
+            "measurements":[None]+last_packet["measurements"][1:]}
+        stream(sources["outcome"],request("withdraw","revise",at(39),withdrawn,
+            predecessor=prior,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
+        print("NETWORK_FIXED_BUDGET_POLICY_JSON="+json.dumps({
+            "plan_hash":plan["plan_hash"],"interim":first,"final":report,
+            "unsupported_budget":blocked["budget"],
+            "unsupported_policy_report":blocked["recorded_assignment_policy"],
+            "independent_exact_policy_and_signed_range_checks":True,
+            "unsupported_and_zero_weight_distinguished":True,
+            "withdrawal_blocked":True},sort_keys=True),flush=True)
 
     def test_direct_horizon_controls_coverage_exact_receipts_and_withdrawal(self):
         temp=TemporaryDirectory()
