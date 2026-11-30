@@ -214,3 +214,13 @@ the exact approval and execution evidence. The normal activity and personal
 network layers still show only realized attendance and mutually chosen
 cooperation. The public organization context includes current mandate
 scope and remaining limits, not other members' private ballots.
+
+
+### Bilateral negotiation mandates (S2b.5h)
+
+Observation includes each grant's authorized counterpart, scope, remaining
+commitment/action allowance, status and the actual resulting motion history.
+Delegated motions are explicitly labelled as such, with mandate and decision
+record IDs instead of imaginary member votes. Bilateral transfers and actual
+joint attendance still appear in the existing treasury, organization and
+personal network layers. Unsettled commitments do not represent spending.
