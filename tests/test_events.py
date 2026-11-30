@@ -957,10 +957,12 @@ class AgentSocietyTest(unittest.TestCase):
                     if actor=="A" and view["tick"]==1:
                         messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop"}]
                     received=any(m["sender"]=="A" and m["text"]=="一起合作。" for m in view["messages"])
-                    value={"activity":view["opportunities"][0]["activity"] if view["opportunities"] else None,
+                    activity=view["opportunities"][0] if view["opportunities"] else None
+                    partner="B" if actor=="A" else "A"
+                    value={"activity":activity["activity"] if activity is not None else None,
                         "behavior":1 if actor=="B" and received else view["behavior"],
                         "goal":"continue cooperation" if actor=="B" and received else view["goal"],
-                        "collaborate_with":["B" if actor=="A" else "A"] if view["opportunities"] else [],
+                        "collaborate_with":[partner] if activity is not None and partner in activity["invited"] else [],
                         "withdraw_from":[],"messages":messages}
                 result={"model":alias,"choices":[{"finish_reason":"stop",
                     "message":{"content":json.dumps(value,ensure_ascii=False),
@@ -1043,6 +1045,10 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(third["attended"],["A"])
                 self.assertEqual(third["resource_used"],2)
                 self.assertEqual(calls[8]["context"]["perception"]["opportunities"],[])
+                # A can attend alone; B is a previous neighbor but is not an
+                # eligible collaborator in this particular activity.
+                self.assertEqual(private["rounds"][2]["decision_audit"]["decisions"]["A"]["collaborate_with"],[])
+                self.assertEqual(private["rounds"][2]["decision_audit"]["realized_collaborations"],[])
                 self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
                     for f in observed["frames"]],[0,0,1,1])
                 self.assertEqual(set(private["bodies"].values()),{"一起合作。"})
