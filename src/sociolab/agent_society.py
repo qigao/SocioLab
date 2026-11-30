@@ -148,9 +148,16 @@ def _opportunity(value,actors,organizer,tick,index):
     budget,cost=(value[k] for k in ("resource_budget","resource_per_attendee"))
     if type(name) is not str or not name or name.strip()!=name:
         raise ValueError("activity type must be nonempty text")
-    if (type(invited) is not list or any(type(a) is not str or a not in actors for a in invited)
-            or len(set(invited))!=len(invited) or type(capacity) is not int or not 1<=capacity<=len(invited)):
-        raise ValueError("opportunity requires distinct eligible invitations and bounded capacity")
+    if type(invited) is not list or not invited:
+        raise ValueError("opportunity requires a nonempty invitation list")
+    if any(type(a) is not str or a not in actors for a in invited):
+        raise ValueError("opportunity invitation names an ineligible actor")
+    if len(set(invited))!=len(invited):
+        raise ValueError("opportunity invitations must be distinct")
+    # Capacity counts available seats, not invitations. Attendance remains
+    # limited by actual invitees, their voluntary choices and resources.
+    if type(capacity) is not int or not 1<=capacity<=len(actors):
+        raise ValueError("opportunity seat capacity exceeds the society bounds")
     if (type(budget) is not int or not 0<=budget<=MAX_RESOURCE_UNITS or
             type(cost) is not int or not 1<=cost<=MAX_RESOURCE_UNITS):
         raise ValueError("activity resource budget and cost must be bounded integer units")
