@@ -161,3 +161,11 @@ consumes units. Unspent resources remain available across ticks;
 dissolution freezes residual balances. Both treasury and governance
 state are projections of the same committed journal. See
 [the current organizational resource contract](agent-local-llm.md).
+
+
+S2b.5b adds versioned organizational charters and explicitly ratified
+activity approval rules. Typed motions bind the prior constitution,
+unanimous consent governs amendments, and ordinary activities may
+adopt majority approval. The same journal retains constitutional
+history, governance and resource conservation. See
+[the evolving organization contract](agent-local-llm.md).

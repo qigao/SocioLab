@@ -57,7 +57,7 @@ _PAYLOAD_FIELDS = {
     "collective.proposal.observed": {"proposer", "name", "charter", "invitees"},
     "collective.response.observed": {"proposal_record_id", "actor", "response"},
     "collective.motion.observed": {"proposal_record_id", "proposer", "electorate",
-        "activity_type", "capacity", "resource_budget", "resource_per_attendee"},
+        "kind", "terms", "constitution_record_id", "approval_rule"},
     "collective.vote.observed": {"motion_record_id", "actor", "approve", "resource_units"},
     "collective.motion.executed": {"motion_record_id", "activity"},
     "annotation.recorded": ANNOTATION_FIELDS,
@@ -238,8 +238,10 @@ def _validate_payload(kind: str, payload: object) -> None:
             if len(set(invited))!=len(invited) or payload["proposer"] in invited:
                 raise ValueError("collective invitees must be distinct from the proposer")
         case "collective.motion.observed":
-            for key in ("proposal_record_id","proposer","activity_type"):
+            for key in ("proposal_record_id","proposer","constitution_record_id"):
                 _text(payload[key], "collective motion "+key)
+            _choice(payload["kind"],{"activity","constitution"},"collective motion kind")
+            _choice(payload["approval_rule"],{"unanimous","majority"},"collective approval rule")
             electorate=payload["electorate"]
             if type(electorate) is not list or not 2<=len(electorate)<=8:
                 raise ValueError("collective motion requires a bounded electorate")
@@ -247,10 +249,20 @@ def _validate_payload(kind: str, payload: object) -> None:
                 _text(actor,"collective voter")
             if electorate!=sorted(set(electorate)) or payload["proposer"] not in electorate:
                 raise ValueError("collective motion electorate must be distinct and include proposer")
-            if (type(payload["capacity"]) is not int or not 1<=payload["capacity"]<=len(electorate)
-                    or type(payload["resource_per_attendee"]) is not int or payload["resource_per_attendee"]<1
-                    or type(payload["resource_budget"]) is not int or payload["resource_budget"]<0):
-                raise ValueError("invalid collective activity terms")
+            terms=payload["terms"]
+            if payload["kind"]=="constitution":
+                _fields(terms,{"charter","activity_rule"},"constitution terms")
+                _text(terms["charter"],"collective charter")
+                _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("constitution amendment requires unanimous approval")
+            else:
+                _fields(terms,{"activity_type","capacity","resource_per_attendee","resource_budget"},"activity terms")
+                _text(terms["activity_type"],"collective activity type")
+                if (type(terms["capacity"]) is not int or not 1<=terms["capacity"]<=len(electorate)
+                        or type(terms["resource_per_attendee"]) is not int or terms["resource_per_attendee"]<1
+                        or type(terms["resource_budget"]) is not int or terms["resource_budget"]<0):
+                    raise ValueError("invalid collective activity terms")
         case "collective.vote.observed":
             _text(payload["motion_record_id"],"collective motion")
             _text(payload["actor"],"collective voter")
@@ -382,13 +394,24 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             raise ValueError("collective motion requires an earlier group proposal")
         if not set(payload["electorate"])<={prior["proposer"],*prior["invitees"]}:
             raise ValueError("collective motion electorate requires named participants")
+        constitution_id=payload["constitution_record_id"]
+        if constitution_id!=prior_id:
+            amendment=target(constitution_id,"collective.motion.observed")
+            if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
+                    parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("collective motion must reference a prior constitution of the same group")
     elif record["kind"] in {"collective.vote.observed","collective.motion.executed"}:
         prior_id=payload["motion_record_id"]
         prior=target(prior_id,"collective.motion.observed")
         if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
             raise ValueError("collective vote or execution requires an earlier motion")
-        if record["kind"]=="collective.vote.observed" and payload["actor"] not in prior["electorate"]:
-            raise ValueError("collective vote requires an eligible named member")
+        if record["kind"]=="collective.vote.observed":
+            if payload["actor"] not in prior["electorate"]:
+                raise ValueError("collective vote requires an eligible named member")
+            if prior["kind"]=="constitution" and payload["resource_units"]!=0:
+                raise ValueError("constitution votes cannot pledge resources")
+        elif prior["kind"]!="activity":
+            raise ValueError("only an activity motion can execute an institutional offer")
     elif record["kind"] == "collective.response.observed":
         prior_id=payload["proposal_record_id"]
         prior=target(prior_id,"collective.proposal.observed")
