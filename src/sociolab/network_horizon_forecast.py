@@ -596,7 +596,8 @@ class NetworkForecastConsumer(_LiveObservationReader):
     Pin consecutive registered deadline checkpoints, even during warm-up.
     A forecast is issued only at its actual sampled origin head. A missed
     origin cannot be reconstructed as an online issuance. All state is local,
-    bounded by the frozen schedule; no new worker, journal or persistent model.
+    bounded by the frozen schedule. An explicit persistent session may retain
+    issued artifacts; there is no new worker or source journal.
     """
     def __init__(self,path,address,plan,*,monitor_plan=None,lifecycle_plan=None,tls_config=None):
         _verify_plan(plan)
@@ -614,23 +615,38 @@ class NetworkForecastConsumer(_LiveObservationReader):
         self._scores={}
         self._monitor_plan=deepcopy(monitor_plan)
         self._monitor_cache={}
+        self._checkpoint=None
+
+    def _clear_models(self):
+        self._forecasts.clear()
+        self._scores.clear()
+        self._monitor_cache.clear()
+        if self._lifecycle is not None:
+            self._lifecycle.clear()
 
     def refresh(self,*,cursors):
+        if self._checkpoint is not None:
+            return self._checkpoint.refresh(self,cursors)
+        return self._refresh(cursors)
+
+    def _refresh(self,cursors):
         plan=self._plan
         protocol=plan["frozen"]["protocol"]
         wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
+        if self._checkpoint is not None:
+            self._checkpoint.validate_pins(cursors)
         def bind(current):
             if current["frozen"]!=plan["frozen"]:
                 raise ValueError("store protocol differs from frozen network forecast plan")
             return protocol
         _,current=self._read_points(wanted,cursors,bind,_network_point)
         if self._state["withdrawal"]:
-            self._forecasts.clear()
-            self._scores.clear()
-            self._monitor_cache.clear()
-            if self._lifecycle is not None:
-                self._lifecycle.clear()
+            self._clear_models()
+            if self._checkpoint is not None:
+                self._checkpoint.admit(self,current)
             raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
+        if self._checkpoint is not None:
+            self._checkpoint.admit(self,current)
         selected={i:(point[0],point[2]) for i,point in self._selected.items()}
         forecasts,scores=_advance_network_forecasts(plan,cursors,selected,
             self._forecasts,self._scores,current)

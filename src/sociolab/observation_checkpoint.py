@@ -69,7 +69,7 @@ def _decode_state(value):
         "source_revisions":{tuple(key) for key in value["source_revisions"]}}
 
 
-def _write_cache(root,envelope):
+def _write_checkpoint(root,filename,envelope):
     raw=_canonical(envelope)+b"\n"
     if len(raw)>op.MAX_JSON_BYTES:
         raise ValueError("authenticated checkpoint exceeds byte budget")
@@ -80,7 +80,7 @@ def _write_cache(root,envelope):
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(pending,root/store.STREAM_CACHE)
+        os.replace(pending,root/filename)
         _fsync_directory(root)
     finally:
         try:
@@ -177,7 +177,7 @@ class _Recovery:
         payload={"root":self.root,"runtime":self.runtime,"manifest":self.manifest,
             "state":_encode_state(state),"network":self.projection.checkpoint_state(),
             "behavior":self.projection.behavior.to_dict(),"rows":self.projection.rows}
-        _write_cache(root,{"schema":SCHEMA,"payload":payload,"mac":self._mac(payload)})
+        _write_checkpoint(root,store.STREAM_CACHE,{"schema":SCHEMA,"payload":payload,"mac":self._mac(payload)})
         self.saved=seq
 
     def finish(self,root,state):

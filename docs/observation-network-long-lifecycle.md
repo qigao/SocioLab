@@ -90,8 +90,8 @@ workloads, including the existing checkpoint and derived-record limits.
 No installer/consumer project or redundant workflow. No real-source
 admission, production model qualification or latency SLA.
 
-Exact new HEAD native CI pending. No full local native run performed in
-this slice. Next R6f.6c: persist a bounded, authenticated lifecycle
-checkpoint under explicit owner/retention rules; recover only genuine
-previously issued model and score artifacts, never backfill missed
-issuance, and qualify consumer-process restart plus withdrawal behavior.
+[Native CI #67](https://github.com/qigao/SocioLab/actions/runs/46334325792) SUCCESS at exact HEAD `d00b9d17374bc65cb3f55464835fc770c7ab63e9`. All twelve network tests executed. [Retained native evidence](experiments/2026-11-28-llm/native-run-67-network-long-lifecycle.json) confirms the six prescribed initialization/refit/reuse actions, thirteen issued and matured forecasts, 48 ordinary receipts, owner restart with the surviving consumer and withdrawal clearing.
+
+## Next R6f.6c
+
+[Authenticated lifecycle checkpoint](observation-network-lifecycle-checkpoint.md) preserves genuine issued artifacts across consumer-process loss and maintains the exact source receipt boundary. No backdating or production qualification.

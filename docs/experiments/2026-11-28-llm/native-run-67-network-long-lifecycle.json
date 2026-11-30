@@ -1,0 +1,25 @@
+{
+  "schema": "sociolab.native-network-long-live-lifecycle-evidence.v1",
+  "head_sha": "d00b9d17374bc65cb3f55464835fc770c7ab63e9",
+  "source_run_id": 46334325792,
+  "source_job_id": 141571038220,
+  "network_tests_executed": 12,
+  "actions": {
+    "2": "INITIALIZE",
+    "6": "REFIT",
+    "8": "REFIT",
+    "10": "REUSE_ARCHIVED_EPOCH",
+    "12": "REUSE_ARCHIVED_EPOCH",
+    "14": "REUSE_ARCHIVED_EPOCH"
+  },
+  "checkpoint_sequence": 48,
+  "evicted_epoch_hash": "sha256:3ce5c9293c692438c5f5266448ac6b6e19bcee89f0256d4cbfead5d6cbe8343b",
+  "forecast_count": 13,
+  "initial_epoch_hash": "sha256:7ed7eeb27b1017aa45ae70a5dbdf0cfd44d49d11b68b0ec39ea72fd46a5706e2",
+  "owner_restart_preserved": true,
+  "plan_hash": "sha256:90c4c03bd62192c01b7463f88f0725565c1a8bd779d709feabdc8320c88a761e",
+  "report_hash": "sha256:3fd8d4edb7fb5166ce8e1edcbd9683c26291ec68be9ef11d9131b4082acfb18a",
+  "reused_shock_epoch_hash": "sha256:603a39f372cd385922d5bea881bcb1f5f3b1be1132e16f52e2c4474c958f364f",
+  "scored_count": 13,
+  "withdrawal_cleared": true
+}

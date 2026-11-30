@@ -1,4 +1,5 @@
 """Actual stopped and live R5 receipt forecasts of synthetic relation horizons."""
+from contextlib import ExitStack
 from copy import deepcopy
 import json
 import os
@@ -21,6 +22,7 @@ from sociolab import network_adaptation_sensitivity as sensitivity
 from sociolab import network_recovery_study as recovery
 from sociolab import network_recovery_calibration as recovery_calibration
 from sociolab import network_model_lifecycle as lifecycle
+from sociolab import network_lifecycle_checkpoint as persistent
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -1763,7 +1765,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         out,err=child.communicate(timeout=20)
         self.assertEqual(child.returncode,0,(out,err))
 
-    def test_live_long_schedule_restores_retained_epochs_across_owner_restart(self):
+    def test_live_long_schedule_restores_retained_epochs_across_owner_and_consumer_restart(self):
         evidence_path=Path(__file__).resolve().parents[1]/(
             "docs/experiments/2026-11-28-llm/native-run-65-network-recovery-calibration.json")
         evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
@@ -1796,8 +1798,65 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         address=Path(temp.name)/"long-lifecycle.sock"
         receipts.initialize_observation_store(path,frozen)
         child,call=self._serve(path,address)
-        warm=network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor,lifecycle_plan=registered)
+        root=Path(temp.name)/"consumer"
+        failed_root=Path(temp.name)/"failed-consumer"
+        key=Path(temp.name)/"lifecycle.key"
+        key.write_bytes(os.urandom(32))
+        key.chmod(0o600)
+        wrong_key=Path(temp.name)/"wrong.key"
+        wrong_key.write_bytes(bytes(b^0xff for b in key.read_bytes()))
+        wrong_key.chmod(0o600)
+        arguments={"path":str(path),"address":str(address),"plan":plan,"monitor_plan":monitor,
+            "lifecycle_plan":registered,"checkpoint_directory":str(root),"key_path":str(key)}
+        failed_arguments=arguments|{"checkpoint_directory":str(failed_root)}
+        session=ExitStack()
+        self.addCleanup(session.close)
+        warm=session.enter_context(persistent.open_persistent_network_forecast_consumer(
+            **arguments,mode="initialize"))
+        with self.assertRaisesRegex(ValueError,"already in use"):
+            with persistent.open_persistent_network_forecast_consumer(**arguments,mode="resume"):
+                self.fail("second consumer acquired persistent ownership")
         pins=[]
+        # A distinct Python process restores a durable checkpoint, optionally
+        # verifies zero duplicate computation, and exits without running
+        # the context manager cleanup (the OS releases its writer lock).
+        child_script="""
+import json,os,sys
+from contextlib import ExitStack
+from unittest.mock import patch
+from sociolab import network_horizon_forecast as nf
+from sociolab import network_adaptation_study as ad
+from sociolab import network_recovery_study as rec
+from sociolab import network_lifecycle_checkpoint as cp
+config=json.load(sys.stdin)
+with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="resume") as consumer:
+    with ExitStack() as stack:
+        if config["no_work"]:
+            for module,name in ((nf,"_artifact"),(nf,"_score_horizon"),(nf,"_monitor_window"),
+                    (ad,"_epoch"),(rec._RecoveryState,"score"),(rec._RecoveryState,"issue")):
+                stack.enter_context(patch.object(module,name,side_effect=AssertionError("duplicate "+name)))
+        report=consumer.refresh(cursors=config["pins"])
+    print(json.dumps(report,sort_keys=True),flush=True)
+    os._exit(0)
+"""
+        def run_child(no_work):
+            process=subprocess.run([sys.executable,"-c",child_script],
+                input=json.dumps({"arguments":arguments,"pins":pins,"no_work":no_work}),
+                text=True,capture_output=True,timeout=90)
+            self.assertEqual(process.returncode,0,process.stderr)
+            return json.loads(process.stdout)
+        def restored(expected):
+            nonlocal warm
+            warm=session.enter_context(persistent.open_persistent_network_forecast_consumer(
+                **arguments,mode="resume"))
+            with (patch.object(network,"_artifact",side_effect=AssertionError("duplicate canonical fit")),
+                    patch.object(network,"_score_horizon",side_effect=AssertionError("duplicate canonical score")),
+                    patch.object(network,"_monitor_window",side_effect=AssertionError("duplicate monitor window")),
+                    patch.object(adaptation,"_epoch",side_effect=AssertionError("duplicate epoch fit")),
+                    patch.object(recovery._RecoveryState,"score",side_effect=AssertionError("duplicate shadow score")),
+                    patch.object(recovery._RecoveryState,"issue",side_effect=AssertionError("duplicate activation"))):
+                self.assertEqual(warm.refresh(cursors=pins[:]),expected)
+        filename=root/persistent.FILENAME
         issued={}
         scored={}
         a={(0,1),(1,2),(2,3),(3,0)}
@@ -1823,7 +1882,43 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             self.assertEqual(receipt["sequence"],3*(i+1))
             pins.append({"schema":CURSOR,**{k:receipt[k] for k in
                 ("protocol_hash","sequence","checkpoint_hash")}})
-            live=warm.refresh(cursors=pins[:])
+            if i==10:
+                session.close()
+                # New actual issuance and archive reuse in a separate
+                # process, followed by abrupt process exit.
+                live=run_child(no_work=False)
+                restored(live)
+            else:
+                live=warm.refresh(cursors=pins[:])
+            durable=json.loads(filename.read_text(encoding="utf-8"))["payload"]
+            self.assertEqual(durable["anchor"],pins[-1])
+            self.assertEqual(durable["cursors"],pins)
+            self.assertEqual(durable["report"],live)
+            if i in (2,3):
+                mode="initialize" if i==2 else "resume"
+                with persistent.open_persistent_network_forecast_consumer(
+                        **failed_arguments,mode=mode) as alternate:
+                    self.assertEqual(alternate.refresh(cursors=pins[:]),live)
+            if i==4:
+                failed_file=failed_root/persistent.FILENAME
+                previous_bytes=failed_file.read_bytes()
+                with persistent.open_persistent_network_forecast_consumer(
+                        **failed_arguments,mode="resume") as alternate:
+                    with (patch.object(persistent,"_write_checkpoint",side_effect=OSError("injected publish failure")),
+                            self.assertRaisesRegex(OSError,"injected publish failure")):
+                        alternate.refresh(cursors=pins[:])
+                    self.assertEqual(failed_file.read_bytes(),previous_bytes)
+                    with self.assertRaisesRegex(ValueError,"closed or failed"):
+                        alternate.refresh(cursors=pins[:])
+            if i==5:
+                with persistent.open_persistent_network_forecast_consumer(
+                        **failed_arguments,mode="resume") as alternate:
+                    caught=alternate.refresh(cursors=pins[:])
+                    self.assertEqual(caught["lifecycle"]["folds"][2]["origin_wave_id"],"w4")
+                    self.assertEqual(caught["lifecycle"]["folds"][2]["status"],"MISSED_ISSUANCE")
+                    self.assertIsNone(caught["lifecycle"]["folds"][2]["forecast"])
+                    self.assertIsNone(caught["lifecycle"]["horizons"][0]["matured_summary"])
+                    self.assertEqual(caught["lifecycle"]["folds"][3]["forecast"]["issuance_head"],pins[-1])
             model=live["lifecycle"]
             group=model["horizons"][0]
             self.assertEqual(model["sampled_head"],pins[-1])
@@ -1885,6 +1980,23 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                         patch.object(recovery._RecoveryState,"score",side_effect=AssertionError("owner restart rescore")),
                         patch.object(recovery._RecoveryState,"issue",side_effect=AssertionError("owner restart activation"))):
                     self.assertEqual(warm.refresh(cursors=pins[:]),before)
+                session.close()
+                with self.assertRaisesRegex(ValueError,"closed or failed"):
+                    warm.refresh(cursors=pins[:])
+                authentic=filename.read_bytes()
+                tampered=json.loads(authentic)
+                tampered["payload"]["report"]["lifecycle"]["status"]="PENDING_INITIALIZATION"
+                filename.write_text(json.dumps(tampered),encoding="utf-8")
+                with self.assertRaisesRegex(ValueError,"MAC mismatch"):
+                    with persistent.open_persistent_network_forecast_consumer(**arguments,mode="resume"):
+                        self.fail("tampered checkpoint admitted")
+                filename.write_bytes(authentic)
+                with self.assertRaisesRegex(ValueError,"MAC mismatch"):
+                    with persistent.open_persistent_network_forecast_consumer(
+                            **(arguments|{"key_path":str(wrong_key)}),mode="resume"):
+                        self.fail("wrong key admitted")
+                self.assertEqual(run_child(no_work=True),before)
+                restored(before)
             self.assertLessEqual(len(group["retained_epochs"]),2)
         self.assertEqual(actions,expected_actions)
         self.assertEqual(len(issued),13)
@@ -1908,20 +2020,35 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             if slot["wave_id"]=="w15" and slot["stream"]=="behavior")
         withdrawn={**packet,"source_revision":"behavior-15-withdrawn",
             "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        session.close()
         call("submit",{"request":request("withdraw","revise",at(114),withdrawn,
             predecessor=prior,review="synthetic-review:withdrawal")})
-        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
-            warm.refresh(cursors=pins[:])
-        tracker=warm._lifecycle.tracker
-        self.assertFalse(any((tracker.issued,tracker.scores,tracker.fixed,tracker.active,tracker.refits)))
-        self.assertFalse(any((tracker.recovery.archives,tracker.recovery.initial,tracker.recovery.active,
-            tracker.recovery.last_switch,tracker.recovery.shadows)))
-        print("NETWORK_LONG_LIVE_LIFECYCLE_JSON="+json.dumps({
+        for config in (arguments,failed_arguments):
+            with persistent.open_persistent_network_forecast_consumer(**config,mode="resume") as withdrawn_reader:
+                with (patch.object(persistent,"_restore_report",side_effect=AssertionError("withdrawn restoration")),
+                        self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
+                    withdrawn_reader.refresh(cursors=pins[:])
+                tracker=withdrawn_reader._lifecycle.tracker
+                self.assertFalse(any((tracker.issued,tracker.scores,tracker.fixed,tracker.active,tracker.refits)))
+                self.assertFalse(any((tracker.recovery.archives,tracker.recovery.initial,tracker.recovery.active,
+                    tracker.recovery.last_switch,tracker.recovery.shadows)))
+            tombstone=Path(config["checkpoint_directory"])/persistent.FILENAME
+            payload=json.loads(tombstone.read_text(encoding="utf-8"))["payload"]
+            self.assertTrue(payload["withdrawn"])
+            self.assertIsNone(payload["report"])
+            self.assertEqual(payload["cursors"],[])
+            self.assertEqual(payload["anchor"]["sequence"],49)
+            with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+                with persistent.open_persistent_network_forecast_consumer(**config,mode="resume"):
+                    self.fail("withdrawn checkpoint resumed")
+        print("NETWORK_PERSISTENT_LIFECYCLE_JSON="+json.dumps({
             "plan_hash":registered["plan_hash"],"report_hash":model["result_hash"],
             "forecast_count":len(issued),"scored_count":len(scored),"checkpoint_sequence":receipt["sequence"],
             "actions":actions,"initial_epoch_hash":epochs[2]["epoch_hash"],
             "evicted_epoch_hash":epochs[6]["epoch_hash"],"reused_shock_epoch_hash":epochs[8]["epoch_hash"],
-            "owner_restart_preserved":True,"withdrawal_cleared":True},sort_keys=True),flush=True)
+            "owner_restart_preserved":True,"consumer_process_restart_preserved":True,
+            "child_process_reuse_committed":True,"failed_publication_not_backfilled":True,
+            "wrong_key_and_tamper_rejected":True,"withdrawal_tombstones":2},sort_keys=True),flush=True)
         call("shutdown",{})
         out,err=child.communicate(timeout=20)
         self.assertEqual(child.returncode,0,(out,err))
