@@ -508,6 +508,5 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         add("actor.attribute.observed",{"actor":actor,"name":BEHAVIOR,"value":d["behavior"]})
         add("actor.attribute.observed",{"actor":actor,"name":GOAL,"value":d["goal"]})
     updated=ingest_records(dataset,raw,received_at=received_at)
-    collectives.collective_state(updated.as_known(),tick)
     audit["journal_hash"]=updated.content_hash
     return updated,audit,payloads
