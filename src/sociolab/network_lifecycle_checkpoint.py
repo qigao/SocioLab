@@ -307,3 +307,9 @@ def open_persistent_network_forecast_consumer(path,address,plan,*,monitor_plan,l
         finally:
             checkpoint.close()
             consumer._clear_models()
+            consumer._selected.clear()
+            consumer._commits.clear()
+            consumer._cursors.clear()
+            consumer._state=None
+            consumer._replay_cache.entries.clear()
+            consumer._analysis_cache.entries.clear()

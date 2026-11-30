@@ -44,7 +44,12 @@ def _strata(features):
 STRATA={name:_strata(features) for name,features in MODEL_FEATURES.items()}
 
 
-def freeze_network_forecast_plan(frozen,*,initial_history_waves,horizons):
+def freeze_network_forecast_plan(frozen,*,initial_history_waves,horizons,origin_count=None):
+    """Freeze an exact contiguous issuance window with all of its targets.
+
+    The origin count defaults to the remaining common-origin schedule.
+    Targets may mature after the last issuance in this window.
+    """
     protocol,_=op._replay(frozen)
     if protocol["origin"]!="synthetic":
         raise ValueError("network forecast requires a synthetic protocol")
@@ -56,8 +61,13 @@ def freeze_network_forecast_plan(frozen,*,initial_history_waves,horizons):
     if (type(initial_history_waves) is not int or
             not max(horizons)+1<=initial_history_waves<=len(waves)-max(horizons)-1):
         raise ValueError("at least one historical transition per horizon and two common origins required")
+    available=len(waves)-max(horizons)-initial_history_waves+1
+    if origin_count is None:
+        origin_count=available
+    if type(origin_count) is not int or not 2<=origin_count<=available:
+        raise ValueError("issuance window requires at least two origins within the frozen schedule")
     folds=[]
-    for i in range(initial_history_waves-1,len(waves)-max(horizons)):
+    for i in range(initial_history_waves-1,initial_history_waves-1+origin_count):
         folds.append({"origin_wave_id":waves[i]["wave_id"],"history_wave_count":i+1,
             "issue_as_of":waves[i]["receipt_deadline"],
             "targets":[{"horizon":h,"wave_id":waves[i+h]["wave_id"],
@@ -77,11 +87,34 @@ def freeze_network_forecast_plan(frozen,*,initial_history_waves,horizons):
     return result
 
 
+def freeze_network_forecast_windows(frozen,*,initial_history_waves,horizons,origin_counts):
+    """Partition one registered schedule into consecutive, disjoint origins.
+
+    Each returned plan has its own identity and owns all horizons of its
+    origins, even when the target falls inside a subsequent issuance window.
+    No protocol extension, cross-cohort transfer or pooled metric is implied.
+    """
+    full=freeze_network_forecast_plan(frozen,initial_history_waves=initial_history_waves,
+        horizons=horizons)
+    if (type(origin_counts) is not list or len(origin_counts)<2 or
+            any(type(count) is not int or count<2 for count in origin_counts) or
+            sum(origin_counts)!=len(full["folds"])):
+        raise ValueError("window origin counts must partition the complete common-origin schedule")
+    windows=[]
+    start=initial_history_waves
+    for count in origin_counts:
+        windows.append(freeze_network_forecast_plan(frozen,initial_history_waves=start,
+            horizons=horizons,origin_count=count))
+        start+=count
+    return windows
+
+
 def _verify_plan(plan):
     if type(plan) is not dict or plan.get("schema")!=PLAN:
         raise ValueError("invalid network horizon plan")
     if plan!=freeze_network_forecast_plan(plan["frozen"],
-            initial_history_waves=plan["initial_history_waves"],horizons=plan["horizons"]):
+            initial_history_waves=plan["initial_history_waves"],horizons=plan["horizons"],
+            origin_count=len(plan["folds"])):
         raise ValueError("network horizon plan does not replay exactly")
     return plan["frozen"]["protocol"]
 
@@ -623,6 +656,26 @@ class NetworkForecastConsumer(_LiveObservationReader):
         self._monitor_cache.clear()
         if self._lifecycle is not None:
             self._lifecycle.clear()
+
+    @property
+    def window_phase(self):
+        """Phase of the admitted pin prefix, not wall-clock progress."""
+        if self._checkpoint is not None and self._checkpoint.closed:
+            return "CLOSED"
+        if self._state is not None and self._state["withdrawal"]:
+            return "WITHDRAWN"
+        if self._checkpoint is not None and self._checkpoint.failed:
+            return "FAILED"
+        count=len(self._cursors)
+        first=self._plan["folds"][0]["history_wave_count"]
+        last=self._plan["folds"][-1]["history_wave_count"]
+        if count<first:
+            return "WARMUP"
+        if count<last:
+            return "ISSUING"
+        if count<last+max(self._plan["horizons"]):
+            return "DRAINING"
+        return "COMPLETE"
 
     def refresh(self,*,cursors):
         if self._checkpoint is not None:
