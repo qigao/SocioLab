@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v2"
-RUN="sociolab.agent-llm-run.v2"
+CONFIG="sociolab.agent-llm-society.v3"
+RUN="sociolab.agent-llm-run.v3"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -33,8 +33,17 @@ state or relationship. Do not infer unseen actions or private memory.
 Use the exact selected activity ID from opportunities or null. With null,
 collaborate_with must be empty. Otherwise collaborators must be distinct
 invited people in that exact activity, not yourself. Message targets
-must be previous neighbors or invited people in the selected activity,
-not yourself. Withdraw only from current neighbors. An empty list is a
+must be previous contacts or invited people in the selected activity,
+not yourself. Every message declares its act: statement, proposal,
+accept, reject, counterproposal, or conflict. For accept, reject and
+counterproposal, reply_to must be the exact received earlier proposal
+or counterproposal speech_act_record_id, with reversed endpoints and
+the same topic. For other acts reply_to is null. Express conflict only
+when explicitly choosing conflict; disagreement alone is not conflict.
+Trust_updates is a mapping from eligible people to your own declared
+trust level 0–4; zero removes a positive trust tie. It does not change
+their trust or create cooperation. Leave it empty for no change.
+Withdraw only from current cooperation neighbors. An empty list is a
 valid choice. The institution resolves decisions later; invitation does
 not mean attendance. Return only the requested JSON decision."""
 
@@ -69,22 +78,33 @@ def _integer(low,high):
 
 
 def _personal_schema(view):
-    visible=[p["activity"] for p in view["opportunities"]]
-    contacts=sorted((set(view["neighbors"])|{a for p in view["opportunities"]
-        for a in p["invited"]})-{view["actor"]})
-    invited=sorted({a for p in view["opportunities"] for a in p["invited"]}-{view["actor"]})
-    # Empty permitted sets have only empty arrays, never invented identifiers.
+    """Generate activity-specific choices instead of merging unrelated invitees."""
+    actor=view["actor"]
+    options=[None,*view["opportunities"]]
     def ids(values,limit):
         return _array({"type":"string","enum":values} if values else {"type":"string"},limit if values else 0)
-    message=_object({"target":{"type":"string",**({"enum":contacts} if contacts else {})},
-        "text":{"type":"string","minLength":1,"maxLength":society.MAX_MESSAGE_BYTES},
-        "language":{"type":"string","minLength":1,"maxLength":64},
-        "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]}})
-    return _object({"activity":{"enum":[None,*visible]},
-        "behavior":_integer(0,4),"goal":{"type":"string","minLength":1,"maxLength":1024},
-        "collaborate_with":ids(invited,len(invited)),
-        "withdraw_from":ids(view["neighbors"],len(view["neighbors"])),
-        "messages":_array(message,society.MAX_MESSAGES if contacts else 0)})
+    branches=[]
+    for option in options:
+        activity=None if option is None else option["activity"]
+        invited=[] if option is None else sorted(set(option["invited"])-{actor})
+        contacts=sorted(set(view["contacts"])|set(invited))
+        responses=[m["speech_act_record_id"] for m in view["messages"]
+            if m["target"]==actor and m["sender"] in contacts and m["act"] in {"proposal","counterproposal"}]
+        acts=sorted(society.SPEECH_ACTS if responses else society.SPEECH_ACTS-society.RESPONSE_ACTS)
+        message=_object({"target":{"type":"string",**({"enum":contacts} if contacts else {})},
+            "text":{"type":"string","minLength":1,"maxLength":society.MAX_MESSAGE_BYTES},
+            "language":{"type":"string","minLength":1,"maxLength":64},
+            "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]},
+            "act":{"enum":acts},"reply_to":{"enum":[None,*responses]}})
+        trust_targets=sorted(set(contacts)|set(view["trust"]))
+        branches.append(_object({"activity":{"enum":[activity]},
+            "behavior":_integer(0,4),"goal":{"type":"string","minLength":1,"maxLength":1024},
+            "collaborate_with":ids(invited,len(invited)),
+            "withdraw_from":ids(view["neighbors"],len(view["neighbors"])),
+            "messages":_array(message,society.MAX_MESSAGES if contacts else 0),
+            "trust_updates":{"type":"object","properties":{p:_integer(0,4) for p in trust_targets},
+                "additionalProperties":False}}))
+    return {"anyOf":branches}
 
 
 def _social_schema(actors,profile):
