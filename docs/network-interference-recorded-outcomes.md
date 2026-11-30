@@ -76,7 +76,9 @@ assignment/uptake mismatches, one unknown uptake and one later
 missing outcome. Compare every supported contrast's rational mean,
 range and complete-case-free standard error to independently
 computed values; require late revision parity, incorrect cursor
-rejection, prospective registration and actual withdrawal gating.
+rejection, rejection of a different prospectively frozen random
+allocation schedule against the same actual records, prospective
+registration and actual withdrawal gating.
 No participant-level outcomes are emitted. Preserve the previous
 known-truth controls unchanged. The test does not qualify real
 randomization, cross-person treatment interference assumptions, or

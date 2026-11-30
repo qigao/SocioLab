@@ -231,6 +231,9 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "source_protocols":protocols,"treated_counts":[1,2,3],"seed":32781,
             "analysis_trial_counts":[4,8]}
         plan=interference.freeze_recorded_interference_plan(path,frozen,**options)
+        alternative=interference.freeze_recorded_interference_plan(path,frozen,
+            **{**options,"seed":32782})
+        self.assertNotEqual(alternative["allocation_draw_hash"],plan["allocation_draw_hash"])
         with self.assertRaisesRegex(ValueError,"disjoint"):
             interference.freeze_recorded_interference_plan(path,frozen,
                 **{**options,"sources":{**sources,"receipt":sources["assignment"]}})
@@ -324,9 +327,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     self.assertAlmostEqual(result["sample_standard_error"],(float(variance(a))/n)**.5)
             self.assertFalse(report["empirical_causal_effect_identified"])
             self.assertFalse(report["assignment_exposure_sufficiency_verified"])
-        # A rehashed altered seed cannot make an actual allocation match
-        # the frozen draw sequence. Use the canonical registered builder
-        # on an independent empty set to establish the rejection below.
+        # Both plans were genuinely frozen before collection. The other
+        # randomization must fail on the actual recorded assignments.
+        with self.assertRaisesRegex(ValueError,"recorded assignment differs from registered random draw"):
+            interference.evaluate_recorded_interference(path,alternative,sources=sources,cursors=pins)
         tampered=deepcopy(plan)
         tampered["seed"]+=1
         tampered["plan_hash"]=_digest({k:v for k,v in tampered.items() if k!="plan_hash"})
@@ -352,7 +356,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         print("NETWORK_RECORDED_INTERFERENCE_JSON="+json.dumps({
             "plan_hash":plan["plan_hash"],"interim":first,"final":complete,
             "independent_exact_record_arithmetic":True,"late_revision_preserved_pins":True,
-            "withdrawal_blocked":True},sort_keys=True),flush=True)
+            "mismatched_registered_draw_rejected":True,"withdrawal_blocked":True},sort_keys=True),flush=True)
 
     def test_direct_horizon_controls_coverage_exact_receipts_and_withdrawal(self):
         temp=TemporaryDirectory()
