@@ -532,7 +532,7 @@ class AgentSocietyTest(unittest.TestCase):
                 if tick==3 and actor=="A":
                     self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
                 return {"activity":activity,"behavior":level,"goal":goal,"collaborate_with":partners,
-                    "withdraw_from":withdraw,"messages":messages,"trust_updates":{}}
+                    "withdraw_from":withdraw,"messages":messages,"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
             return decide
         policies={a:personal(a) for a in actors}
         snapshots=[society.observe_society(journal,0)]
@@ -675,7 +675,7 @@ class AgentSocietyTest(unittest.TestCase):
             choice=view["opportunities"][0]["activity"] if view["opportunities"] else None
             return {"activity":choice,"behavior":view["behavior"],"goal":view["goal"],
                 "collaborate_with":[{"B":"C","C":"B"}[actor]] if choice is not None else [],
-                "withdraw_from":[],"messages":[],"trust_updates":{}}
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
         branches=[]
         source_hash=journal.content_hash
         for name,budget in (("experiment-limited",2),("experiment-expanded",4)):
@@ -724,7 +724,7 @@ class AgentSocietyTest(unittest.TestCase):
             goal="continue realized cooperation" if together else view["goal"]
             return {"activity":choice,"behavior":min(4,view["behavior"]+int(together)),
                 "goal":goal,"collaborate_with":[partner] if choice is not None else [],
-                "withdraw_from":[],"messages":messages,"trust_updates":{}}
+                "withdraw_from":[],"messages":messages,"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
         def scenario_spec(name,budget):
             def institution(dataset,tick,public_context):
                 self.assertEqual(dataset.dataset_id,name)
@@ -880,7 +880,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(observer.refresh(journal),report_view)
         before=journal.content_hash
         forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
-            "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{}}}
+            "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{}}}
         with self.assertRaisesRegex(ValueError,"invitation"):
             society.advance_society(journal,{"none":lambda dataset,tick,public_context:None},forged,bodies=bodies,received_at=LATER)
         self.assertEqual(journal.content_hash,before)
@@ -1000,7 +1000,7 @@ class AgentSocietyTest(unittest.TestCase):
                         "behavior":1 if actor=="B" and received else view["behavior"],
                         "goal":"continue cooperation" if actor=="B" and received else view["goal"],
                         "collaborate_with":[partner] if activity is not None and partner in activity["invited"] else [],
-                        "withdraw_from":[],"messages":messages,"trust_updates":{}}
+                        "withdraw_from":[],"messages":messages,"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
                     if failing["collaboration"] and actor=="A" and view["tick"]==3:
                         # Reproduce the class of invalid action from the real
                         # model run: B is not invited to A's selected activity.
@@ -1156,7 +1156,7 @@ class AgentSocietyTest(unittest.TestCase):
             actor,tick=view["actor"],view["tick"]
             chosen=view["opportunities"][0]["activity"] if view["opportunities"] else None
             result={"activity":chosen,"behavior":view["behavior"],"goal":view["goal"],
-                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{}}
+                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
             if tick==1 and actor=="A":
                 result["messages"]=[message("B","Build a shared tool?","tool","proposal"),
                     message("B","Meet every morning?","schedule","proposal"),
