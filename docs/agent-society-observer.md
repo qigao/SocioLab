@@ -149,7 +149,7 @@ rollback rejection, and later valid suffix equality to offline replay.
 No new dependencies or workflows. Embedded JavaScript syntax checked
 but browser execution and native suite are not locally verified.
 
-Next: S1e — researcher-selected observed phenomena, exact evidence
-slices and repeatable agent scenario experiments. No automatic
-prediction evaluation. The pre-R7 model-evaluation removal audit
-remains outstanding.
+S1e.1: [researcher-selected phenomena and independent experiments](agent-phenomenon-experiments.md)
+adds exact case selection and pre-phenomenon fictional experiment forks.
+No automatic prediction evaluation. The pre-R7 model-evaluation removal
+audit remains outstanding.

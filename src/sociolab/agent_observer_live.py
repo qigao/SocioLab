@@ -13,6 +13,7 @@ from urllib.parse import parse_qs,urlsplit
 from ._json import unique_object
 from .events import EventDataset
 from .agent_observer import SocietyObserver
+from .agent_experiments import _case
 from .agent_observer_html import render_society_html
 
 MAX_JOURNAL_BYTES=64*1024*1024
@@ -80,7 +81,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403,{"error":"same-origin access required"})
             return
         target=urlsplit(self.path)
-        if target.path not in ("/","/updates") or target.netloc or target.scheme:
+        if target.path not in ("/","/updates","/case") or target.netloc or target.scheme:
             self._json(404,{"error":"unknown observation endpoint"})
             return
         try:
@@ -88,6 +89,13 @@ class _Handler(BaseHTTPRequestHandler):
                 if target.query:
                     raise ValueError("root endpoint accepts no query")
                 after=None
+            elif target.path=="/case":
+                params=parse_qs(target.query,strict_parsing=True)
+                if set(params)!={"tick","kind","index","anchor"} or any(len(v)!=1 for v in params.values()):
+                    raise ValueError("case requires tick, kind, index and journal anchor")
+                tick,kind,index,anchor=(params[k][0] for k in ("tick","kind","index","anchor"))
+                if any(not v.isascii() or not v.isdecimal() or len(v)>4 for v in (tick,index)):
+                    raise ValueError("invalid case tick or index")
             else:
                 params=parse_qs(target.query,strict_parsing=True)
                 if set(params)!={"after","anchor"} or any(len(v)!=1 for v in params.values()):
@@ -107,6 +115,14 @@ class _Handler(BaseHTTPRequestHandler):
         except (OSError,ValueError,KeyError,TypeError) as error:
             # Never publish an invalid partial tail or silently serve stale data.
             self._json(409,{"error":f"journal admission failed: {type(error).__name__}"})
+            return
+        if target.path=="/case":
+            try:
+                result=_case(report,int(tick),kind,int(index),anchor)
+            except ValueError as error:
+                self._json(409,{"error":str(error)})
+                return
+            self._json(200,result)
             return
         if after is None:
             self._send(200,render_society_html(report,live=True).encode("utf-8"),

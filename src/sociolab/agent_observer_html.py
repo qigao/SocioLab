@@ -43,7 +43,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="communication">Communication events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
-<section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
+<section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
 <section class="panel wide"><h2>Institutions and resources</h2><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </div><p id="source" class="muted"></p>
@@ -98,6 +98,35 @@ function drawTrajectory(frame){
  }
  svg(root,"line",{x1:x(index),x2:x(index),y1:32,y2:236,stroke:"#a6b5c6","stroke-dasharray":"4 4"});text(root,50,260,"T0");text(root,610,260,"T"+frames[count-1].tick,{"text-anchor":"end"});
 }
+const caseKinds=["component_splits","component_merges","articulation_gained","articulation_lost",
+ "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction"];
+function selectCase(){
+ const frame=frames[index], choice=$("case-select").value, link=$("case-link");
+ if(!choice){link.hidden=true;$("case-command").textContent="Select an observed change to retain its evidence.";return}
+ const [kind,item]=choice.split(":");
+ const query=new URLSearchParams({tick:String(frame.tick),kind,index:item,anchor:frame.journal_hash});
+ link.href="/case?"+query;link.hidden=!live;
+ $("case-command").textContent="python -m sociolab society case society.json --tick "+frame.tick+
+  " --kind "+kind+" --index "+item+" --anchor "+frame.journal_hash+" > phenomenon.json";
+}
+let caseSelectionTick=null;
+function caseOptions(frame){
+ const select=$("case-select"), prior=caseSelectionTick===frame.tick?select.value:"";
+ caseSelectionTick=frame.tick;
+ select.replaceChildren();
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Select observed phenomenon";select.append(placeholder);
+ const changes=frame.phenomena.transitions;
+ if(changes)for(const kind of caseKinds){
+  const value=changes[kind];
+  const items=kind==="behavior_dispersion_direction"?(value==="UNCHANGED"?[]:[value]):value;
+  for(const [i,item] of items.entries()){
+   const option=document.createElement("option");option.value=kind+":"+i;
+   option.textContent=kind.replaceAll("_"," ")+" · "+JSON.stringify(item);select.append(option)
+  }
+ }
+ if(Array.from(select.options).some(o=>o.value===prior))select.value=prior;
+ selectCase();
+}
 function showPhenomena(frame){
  const body=$("phenomena"), state=frame.phenomena.state, change=frame.phenomena.transitions;
  body.replaceChildren();
@@ -138,7 +167,7 @@ function showEvents(frame){
  for(const e of selected)tableRow(body,[e.receipt+" / "+e.record_id,e.kind,JSON.stringify(e.payload),e.evidence_ref]);
  if(!selected.length)tableRow(body,["—","No matching event","—","—"]);
 }
-function render(){const f=frames[index];tick.value=index;$("tick-label").textContent="T"+f.tick+" / T"+frames[frames.length-1].tick;drawGraph(f);drawTrajectory(f);showPhenomena(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+data.report_hash}
+function render(){const f=frames[index];tick.value=index;$("tick-label").textContent="T"+f.tick+" / T"+frames[frames.length-1].tick;drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+data.report_hash}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}
@@ -146,7 +175,7 @@ $("prev").addEventListener("click",()=>{historyMode();pause();jump(index-1)});
 $("next").addEventListener("click",()=>{historyMode();pause();jump(index+1)});
 $("play").addEventListener("click",()=>{historyMode();if(timer!==null){pause();return}if(index===frames.length-1)jump(0);$("play").textContent="Pause";timer=setInterval(()=>{if(index===frames.length-1){pause();return}jump(index+1)},850)});
 tick.addEventListener("input",()=>{historyMode();pause();jump(Number(tick.value))});
-actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);render();
+actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);$("case-select").addEventListener("change",selectCase);render();
 if(live){
  $("live-controls").hidden=false;
  $("follow").addEventListener("change",()=>{if($("follow").checked){pause();jump(frames.length-1)}});
