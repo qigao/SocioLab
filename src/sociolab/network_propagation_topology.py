@@ -1,7 +1,7 @@
 """Receipt-bound pretrial topology inputs for rolling propagation research.
 
 The graph is private, fixed within each forecast window, and never inferred
-from later adoption measurements. This stage admits inputs, not forecasts.
+from later adoption measurements.
 """
 from contextlib import ExitStack
 from copy import deepcopy
@@ -102,6 +102,11 @@ def _capture(path,plan,sources,adoption_sources,topology_source,cursors,assignme
         root=locks.enter_context(_locked_store(topology))
         rows=ni._record_stream(root,plan["topology_protocol"],cursors,
             require_current=require_current,stream="relation")
+    return _snapshots(plan,base_dataset,rows,cursors,assignment_prefix)
+
+
+def _snapshots(plan,base_dataset,rows,cursors,assignment_prefix):
+    record=propagation._record_plan(plan["propagation_plan"]["diffusion_plan"])
     snapshots=[]
     n=len(base_dataset.actors)
     full=(1<<n)-1
