@@ -1097,7 +1097,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 "variants":[{"variant_id":v["variant_id"],"conditions":v["conditions"]}
                     for v in x["variants"]]} for x in report["scenario_results"]]},sort_keys=True),flush=True)
 
-def test_prospective_archived_epoch_recovery_and_matched_future_scores(self):
+    def test_prospective_archived_epoch_recovery_and_matched_future_scores(self):
         evidence_path=Path(__file__).resolve().parents[1]/(
             "docs/experiments/2026-11-28-llm/native-run-62-network-adaptation-phases.json")
         evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
