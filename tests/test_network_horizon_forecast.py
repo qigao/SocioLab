@@ -19,6 +19,7 @@ from sociolab import network_monitor_calibration as calibration
 from sociolab import network_adaptation_study as adaptation
 from sociolab import network_adaptation_sensitivity as sensitivity
 from sociolab import network_recovery_study as recovery
+from sociolab import network_recovery_calibration as recovery_calibration
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -1347,4 +1348,231 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
             "scenarios":[{"scenario_id":s["scenario_id"],"phase_ranges":s["phase_ranges"],
                 "conditions":s["conditions"]} for s in report["scenarios"]]},sort_keys=True),flush=True)
+
+    def test_recovery_policy_calibration_then_untouched_holdout(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-64-network-recovery.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["head_sha"],"60ed8b998de03dd10c0cbb95b3f52b799c5781e0")
+        self.assertEqual(evidence["source_run_id"],46329547111)
+        self.assertEqual(evidence["report_hash"],
+            "sha256:5abca8181fe3422e092d550e8eecd99f90d0e617cde9d374cb35767172df9328")
+        policy=evidence["selected_policy"]
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(160)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(20)]
+        forecast_plan=network.freeze_network_forecast_plan(op.freeze_observation_protocol(spec),
+            initial_history_waves=4,horizons=[1,2,3])
+        monitor=network.freeze_network_monitor_plan(forecast_plan,reference_origins=2,rolling_origins=2,
+            **policy["thresholds"])
+        calibration_profiles=[
+            ("transient",1400,[{"phase_id":"pulse","flip_rates":[.45]*2},
+                {"phase_id":"recovery","flip_rates":[.06]*8}]),
+            ("recurring",1500,[{"phase_id":"pulse","flip_rates":[.45]*2},
+                {"phase_id":"quiet","flip_rates":[.06]*3},
+                {"phase_id":"recur","flip_rates":[.45]*2},
+                {"phase_id":"recovery","flip_rates":[.06]*3}])]
+        holdout_profiles=[
+            ("transient",1600,[{"phase_id":"pulse","flip_rates":[.35]*3},
+                {"phase_id":"recovery","flip_rates":[.06]*7}]),
+            ("recurring",1700,[{"phase_id":"pulse","flip_rates":[.40]*2},
+                {"phase_id":"quiet","flip_rates":[.06]*3},
+                {"phase_id":"recur","flip_rates":[.35]},
+                {"phase_id":"recovery","flip_rates":[.06]*4}])]
+        def scenarios(profiles):
+            rows=[]
+            for name,offset,phases in profiles:
+                frozen=study.freeze_network_monitor_study(forecast_plan,monitor,
+                    seeds={"stationary":[offset+1,offset+2],"regime_change":[offset+11,offset+12],
+                        "observation_loss":[offset+21,offset+22]},change_wave_index=10,
+                    baseline_flip_rate=.06,regime_phases=phases,missing_rows=3)
+                base=adaptation.freeze_network_adaptation_study(frozen,selected_policy=policy,
+                    excluded_seeds=evidence["declared_prior_seeds"],rolling_history_waves=4,
+                    minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2)
+                rows.append({"scenario_id":name,"adaptation_plan":base})
+            return rows
+        train=scenarios(calibration_profiles)
+        held=scenarios(holdout_profiles)
+        candidates=[{"candidate_id":name,"shadow_origins":window,
+            "minimum_brier_gain":margin,"archive_capacity":capacity}
+            for name,window,margin,capacity in (("compact",2,.01,2),("reference",2,.01,3),
+                ("cautious",3,.03,3))]
+        gates={"maximum_recovery_brier_excess":.35,"maximum_all_origin_brier_excess":.2,
+            "maximum_null_switches":6,"maximum_shadow_scores_per_origin":2.5}
+        design=recovery_calibration.freeze_network_recovery_calibration(train,held,
+            candidates=candidates,**gates)
+        self.assertEqual(design["calibration_trajectory_count"],12)
+        self.assertEqual(design["holdout_trajectory_count"],12)
+        with self.assertRaisesRegex(ValueError,"disjoint"):
+            recovery_calibration.freeze_network_recovery_calibration(train,train,candidates=candidates,**gates)
+        with self.assertRaisesRegex(ValueError,"distinct recovery candidate"):
+            recovery_calibration.freeze_network_recovery_calibration(train,held,
+                candidates=candidates+[dict(candidates[0],candidate_id="duplicate")],**gates)
+        tampered=deepcopy(design)
+        tampered["maximum_null_switches"]=1
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            recovery_calibration.run_network_recovery_calibration(tampered)
+        # Inspect the actual shared receipt runner and keep the two completed
+        # raw reports for independent metric and gate reconstruction below.
+        original=recovery._run_recovery_studies
+        actual=[]
+        def execute(registered):
+            rows=original(registered)
+            actual.append((deepcopy(registered),rows))
+            return rows
+        with (patch.object(recovery,"_run_recovery_studies",side_effect=execute) as executions,
+                patch.object(study,"_run_replication",wraps=study._run_replication) as runs):
+            result=recovery_calibration.run_network_recovery_calibration(design)
+        self.assertEqual(executions.call_count,2)
+        self.assertEqual(runs.call_count,24)
+        self.assertEqual(list(actual[0][0]),[c["candidate_id"] for c in candidates])
+        self.assertTrue(all(p["scenarios"]==train for p in actual[0][0].values()))
+        chosen=result["selected_policy"]
+        self.assertIsNotNone(chosen)
+        name=chosen["candidate_id"]
+        self.assertEqual(list(actual[1][0]),[name])
+        self.assertEqual(actual[1][0][name]["scenarios"],held)
+        self.assertEqual(chosen["holdout_plan_hash"],actual[1][0][name]["plan_hash"])
+        self.assertEqual(chosen["policy_hash"],_digest({k:v for k,v in chosen.items() if k!="policy_hash"}))
+        self.assertEqual(chosen["calibration_report_hash"],actual[0][1][name]["result_hash"])
+        def check_metrics(entry,raw):
+            metrics=entry["metrics"]
+            self.assertEqual(metrics["source_report_hash"],raw["result_hash"])
+            self.assertEqual(metrics["source_plan_hash"],raw["plan_hash"])
+            self.assertEqual(metrics["trajectory_count"],12)
+            recovery_means,all_means,null_counts,loss_counts,work=[],[],[],[],[]
+            for compact,source in zip(metrics["scenarios"],raw["scenarios"]):
+                change=source["phase_ranges"][0]["stop_wave_index"]
+                return_names={p["phase_id"] for p in source["phase_ranges"]
+                    if p["phase_id"]!="prechange" and p["rate_kind"]=="BASELINE_RATE"}
+                self.assertEqual(len(compact["replicates"]),6)
+                for row,original_row in zip(compact["replicates"],source["replicates"]):
+                    self.assertEqual(row["seed"],original_row["seed"])
+                    self.assertEqual(row["final_checkpoint_hash"],original_row["final_checkpoint_hash"])
+                    self.assertEqual(row["committed_request_count"],40)
+                    self.assertEqual(row["canonical_forecast_hashes"],
+                        [f["canonical_forecast_hash"] for f in original_row["forecasts"]])
+                    self.assertEqual(row["canonical_score_hashes"],
+                        [s["canonical_score_hash"] for s in original_row["scores"]])
+                    for group,base,actions in zip(row["horizons"],original_row["horizons"],
+                            original_row["recovery_actions"]):
+                        h=group["horizon"]
+                        scores=[s["shadow_evaluation"] for s in original_row["scores"] if s["horizon"]==h]
+                        count=sum(len(s["candidates"]) for s in scores)
+                        self.assertEqual(len(scores),14)
+                        self.assertEqual(group["work"]["shadow_candidate_scores"],count)
+                        self.assertEqual(group["work"]["additional_inactive_candidate_scores"],count-14)
+                        self.assertEqual(group["work"]["shadow_scored_dyads"],
+                            sum(v["n_scored"] for s in scores for v in s["candidates"].values()))
+                        self.assertEqual(group["work"]["mean_shadow_candidate_scores_per_origin"],count/14)
+                        self.assertLessEqual(group["work"]["peak_scored_archive_size"],
+                            entry["settings"]["archive_capacity"])
+                        work.append(count/14)
+                        switches=[a for a in actions["decisions"] if a["status"] in
+                            ("REFIT","REUSE_ARCHIVED_EPOCH")]
+                        null=sum(row["condition"]=="stationary" or a["origin_wave_index"]<change
+                            for a in switches)
+                        loss=sum(row["condition"]=="observation_loss" and a["origin_wave_index"]>=change
+                            for a in switches)
+                        self.assertEqual(group["null_switches"],null)
+                        self.assertEqual(group["post_loss_switches"],loss)
+                        null_counts.append(null)
+                        loss_counts.append(loss)
+                        phases=[p for p in base["phase_evaluation"]
+                            if p["phase_id"] in return_names and p["origins"]]
+                        n=sum(len(p["origins"]) for p in phases)
+                        values=[(len(p["origins"]),p["metrics"]["paired_brier_differences"][
+                            "recovery_aware_minus_drift_triggered"]) for p in phases]
+                        expected=None if not n or any(v is None for _,v in values) else (
+                            sum(k*v for k,v in values)/n)
+                        returned=group["baseline_return_targets"]
+                        self.assertEqual(returned["origin_count"],n)
+                        self.assertEqual(returned["n_universe_dyads"],132*n)
+                        if expected is None:
+                            self.assertIsNone(returned["brier_difference"])
+                        else:
+                            self.assertAlmostEqual(returned["brier_difference"],expected)
+                        if row["condition"]=="observation_loss":
+                            self.assertIsNone(returned["brier_difference"])
+                for condition in compact["conditions"]:
+                    kind=condition["condition"]
+                    members=[r for r in compact["replicates"] if r["condition"]==kind]
+                    for i,group in enumerate(condition["horizons"]):
+                        items=[r["horizons"][i] for r in members]
+                        for key,values in (("all_origins",[x["all_origin_brier_difference"] for x in items]),
+                                ("baseline_return_targets",[x["baseline_return_targets"]["brier_difference"]
+                                    for x in items])):
+                            expected=None if any(v is None for v in values) else sum(values)/len(values)
+                            self.assertEqual(group[key]["n_available"],sum(v is not None for v in values))
+                            if expected is None:
+                                self.assertIsNone(group[key]["mean_difference"])
+                            else:
+                                self.assertAlmostEqual(group[key]["mean_difference"],expected)
+                        if kind!="observation_loss":
+                            all_means.append(group["all_origins"]["mean_difference"])
+                        if kind=="regime_change":
+                            recovery_means.append(group["baseline_return_targets"]["mean_difference"])
+            self.assertAlmostEqual(metrics["worst_recovery_brier_excess"],max(recovery_means))
+            self.assertAlmostEqual(metrics["worst_all_origin_brier_excess"],max(all_means))
+            self.assertEqual(metrics["worst_null_switches"],max(null_counts))
+            self.assertEqual(metrics["total_post_loss_switches"],sum(loss_counts))
+            self.assertEqual(metrics["worst_shadow_scores_per_origin"],max(work))
+            expected_gates={"maximum_recovery_brier_excess":max(recovery_means)<=.35,
+                "maximum_all_origin_brier_excess":max(all_means)<=.2,
+                "maximum_null_switches":max(null_counts)<=6,
+                "maximum_shadow_scores_per_origin":max(work)<=2.5,
+                "zero_post_loss_switches":sum(loss_counts)==0}
+            self.assertEqual(entry["gates"],expected_gates)
+            self.assertEqual(entry["eligible"],all(expected_gates.values()))
+        rows=result["calibration_candidates"]
+        reference=rows[0]["metrics"]["scenarios"]
+        for row in rows:
+            check_metrics(row,actual[0][1][row["candidate_id"]])
+            for scenario,other in zip(row["metrics"]["scenarios"],reference):
+                for replicate,baseline in zip(scenario["replicates"],other["replicates"]):
+                    for key in ("final_checkpoint_hash","canonical_forecast_hashes",
+                            "canonical_score_hashes","monitor_report_hash"):
+                        self.assertEqual(replicate[key],baseline[key])
+        def rank(row):
+            metrics=row["metrics"]
+            return (metrics["worst_recovery_brier_excess"],metrics["worst_all_origin_brier_excess"],
+                metrics["worst_shadow_scores_per_origin"],metrics["worst_null_switches"],row["candidate_id"])
+        self.assertEqual(name,min((r for r in rows if r["eligible"]),key=rank)["candidate_id"])
+        validation=result["holdout_validation"]
+        check_metrics(validation,actual[1][1][name])
+        self.assertEqual(validation["candidate_id"],name)
+        self.assertEqual(validation["settings"],chosen["settings"])
+        self.assertEqual(result["status"],"HELDOUT_GATES_MET" if validation["eligible"]
+            else "HELDOUT_GATES_NOT_MET")
+        train_hashes={r["final_checkpoint_hash"] for scenario in reference for r in scenario["replicates"]}
+        held_hashes={r["final_checkpoint_hash"] for scenario in validation["metrics"]["scenarios"]
+            for r in scenario["replicates"]}
+        self.assertFalse(train_hashes&held_hashes)
+        # Impossible acceptance ceiling: reuse the real matched calibration
+        # reports and prove that the holdout runner is never called.
+        refused=recovery_calibration.freeze_network_recovery_calibration(train,held,
+            candidates=candidates,**(gates|{"maximum_recovery_brier_excess":-1.0}))
+        with patch.object(recovery,"_run_recovery_studies",return_value=actual[0][1]) as blocked:
+            failure=recovery_calibration.run_network_recovery_calibration(refused)
+        blocked.assert_called_once_with(actual[0][0])
+        self.assertEqual(failure["status"],"NO_ELIGIBLE_POLICY")
+        self.assertIsNone(failure["selected_policy"])
+        self.assertIsNone(failure["holdout_validation"])
+        self.assertFalse(result["holdout_used_for_selection"])
+        self.assertFalse(result["thresholds_reselected_after_holdout"])
+        self.assertFalse(result["production_model_update"])
+        self.assertEqual(result["result_hash"],_digest({k:v for k,v in result.items() if k!="result_hash"}))
+        def compact_candidate(row):
+            return {"candidate_id":row["candidate_id"],"settings":row["settings"],
+                "eligible":row["eligible"],"gates":row["gates"],
+                "metrics":{k:v for k,v in row["metrics"].items() if k!="scenarios"},
+                "scenarios":[{k:v for k,v in scenario.items() if k!="replicates"}
+                    for scenario in row["metrics"]["scenarios"]]}
+        print("NETWORK_RECOVERY_CALIBRATION_JSON="+json.dumps({
+            "plan_hash":design["plan_hash"],"report_hash":result["result_hash"],
+            "policy":chosen,"status":result["status"],
+            "calibration_candidates":[compact_candidate(r) for r in rows],
+            "holdout_validation":compact_candidate(validation)},sort_keys=True),flush=True)
 

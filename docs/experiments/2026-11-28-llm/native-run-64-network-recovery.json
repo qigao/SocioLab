@@ -1,0 +1,1154 @@
+{
+  "schema": "sociolab.native-network-recovery-evidence.v1",
+  "head_sha": "60ed8b998de03dd10c0cbb95b3f52b799c5781e0",
+  "source_run_id": 46329547111,
+  "source_job_id": 141555941823,
+  "network_tests_executed": 9,
+  "plan_hash": "sha256:8d55e1392a5eec7d248adf031167923a7fbbaf54b8a1d5455db5bf219997c98b",
+  "report_hash": "sha256:5abca8181fe3422e092d550e8eecd99f90d0e617cde9d374cb35767172df9328",
+  "selected_policy": {
+    "calibration_plan_hash": "sha256:8e2faa931a0f6425c8802b9ed450944497fa627f4a2d49ba005b68872c477cfb",
+    "calibration_report_hash": "sha256:35e227734de0e10de2450b010aba9f42f958e3fab11434eecffb51ebd4abaf6a",
+    "holdout_monitor_plan_hash": "sha256:14989a090f12da32570e2ba3616c30c738db76f6317a837cd1b703b85c46b330",
+    "holdout_study_plan_hash": "sha256:7a77e0d118e6e333e692cd0099c2d0d58cf4821c63bf577fb0dbcac406730d77",
+    "policy_hash": "sha256:9edd169b802d78ee8395a73715c8ee9cfb313564a5c0f65d884d2698b00cbbbb",
+    "schema": "sociolab.network-monitor-selected-policy.v1",
+    "thresholds": {
+      "brier_increase": 0.12,
+      "coverage_drop": 0.1,
+      "transition_rate_change": 0.2
+    }
+  },
+  "declared_prior_seeds": [
+    101,
+    102,
+    103,
+    104,
+    201,
+    202,
+    203,
+    204,
+    301,
+    302,
+    303,
+    304,
+    401,
+    402,
+    403,
+    411,
+    412,
+    413,
+    421,
+    422,
+    423,
+    501,
+    502,
+    503,
+    511,
+    512,
+    513,
+    521,
+    522,
+    523,
+    601,
+    602,
+    603,
+    611,
+    612,
+    613,
+    621,
+    622,
+    623,
+    701,
+    702,
+    711,
+    712,
+    721,
+    722,
+    801,
+    802,
+    811,
+    812,
+    821,
+    822,
+    901,
+    902,
+    911,
+    912,
+    921,
+    922,
+    1001,
+    1002,
+    1011,
+    1012,
+    1021,
+    1022,
+    1101,
+    1102,
+    1111,
+    1112,
+    1121,
+    1122,
+    1201,
+    1202,
+    1211,
+    1212,
+    1221,
+    1222,
+    1301,
+    1302,
+    1311,
+    1312,
+    1321,
+    1322
+  ],
+  "seed_source": "prior native run 62 seed record plus corrected R6f.5d registered test at exact HEAD",
+  "scenarios": [
+    {
+      "scenario_id": "transient",
+      "phase_ranges": [
+        {
+          "phase_id": "prechange",
+          "rate_kind": "BASELINE_RATE",
+          "start_wave_index": 0,
+          "stop_wave_index": 10
+        },
+        {
+          "phase_id": "pulse",
+          "rate_kind": "ELEVATED_RATE",
+          "start_wave_index": 10,
+          "stop_wave_index": 12
+        },
+        {
+          "phase_id": "recovery",
+          "rate_kind": "BASELINE_RATE",
+          "start_wave_index": 12,
+          "stop_wave_index": 20
+        }
+      ],
+      "conditions": {
+        "observation_loss": [
+          {
+            "horizon": 1,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": null,
+              "mean_difference": null,
+              "minimum_difference": null,
+              "n_available": 0,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 2,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": null,
+              "mean_difference": null,
+              "minimum_difference": null,
+              "n_available": 0,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 3,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": null,
+              "mean_difference": null,
+              "minimum_difference": null,
+              "n_available": 0,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          }
+        ],
+        "regime_change": [
+          {
+            "horizon": 1,
+            "n_refits": 4,
+            "n_reuses": 2,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": -0.02611482341127022,
+              "mean_difference": -0.02827563735714962,
+              "minimum_difference": -0.030436451303029022,
+              "n_available": 2,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 2,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": -0.060934587959630526,
+                  "mean_difference": -0.06597648716668245,
+                  "minimum_difference": -0.07101838637373438,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.058667961559187465,
+                  "mean_difference": 0.054326679129853124,
+                  "minimum_difference": 0.04998539670051878,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 2,
+            "n_refits": 4,
+            "n_reuses": 2,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": -0.03273610689224571,
+              "mean_difference": -0.03592140297481662,
+              "minimum_difference": -0.039106699057387534,
+              "n_available": 2,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 2,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": -0.07638424941523997,
+                  "mean_difference": -0.0838166069412388,
+                  "minimum_difference": -0.09124896446723763,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.04152911765654464,
+                  "mean_difference": 0.04145232356927248,
+                  "minimum_difference": 0.04137552948200032,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 3,
+            "n_refits": 3,
+            "n_reuses": 1,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0.01703958407498196,
+              "mean_difference": 0.01461018853038809,
+              "minimum_difference": 0.01218079298579422,
+              "n_available": 2,
+              "n_equal": 0,
+              "n_higher": 2,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0.03975902950829119,
+                  "mean_difference": 0.03409043990423884,
+                  "minimum_difference": 0.028421850300186485,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.09397166514938879,
+                  "mean_difference": 0.08880506582877254,
+                  "minimum_difference": 0.08363846650815629,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          }
+        ],
+        "stationary": [
+          {
+            "horizon": 1,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0,
+              "mean_difference": 0,
+              "minimum_difference": 0,
+              "n_available": 2,
+              "n_equal": 2,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 2,
+            "n_refits": 1,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0,
+              "mean_difference": 0,
+              "minimum_difference": 0,
+              "n_available": 2,
+              "n_equal": 2,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.004176154032058552,
+                  "mean_difference": 0.002088077016029276,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 1,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 3,
+            "n_refits": 1,
+            "n_reuses": 1,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0,
+              "mean_difference": -0.0001573458933261107,
+              "minimum_difference": -0.0003146917866522214,
+              "n_available": 2,
+              "n_equal": 1,
+              "n_higher": 0,
+              "n_lower": 1,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 6,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": -0.0003671404177609111,
+                  "minimum_difference": -0.0007342808355218222,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 0,
+                  "n_lower": 1,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.00745123834438674,
+                  "mean_difference": 0.00372561917219337,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 1,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "scenario_id": "recurring",
+      "phase_ranges": [
+        {
+          "phase_id": "prechange",
+          "rate_kind": "BASELINE_RATE",
+          "start_wave_index": 0,
+          "stop_wave_index": 10
+        },
+        {
+          "phase_id": "pulse",
+          "rate_kind": "ELEVATED_RATE",
+          "start_wave_index": 10,
+          "stop_wave_index": 12
+        },
+        {
+          "phase_id": "quiet",
+          "rate_kind": "BASELINE_RATE",
+          "start_wave_index": 12,
+          "stop_wave_index": 15
+        },
+        {
+          "phase_id": "recur",
+          "rate_kind": "ELEVATED_RATE",
+          "start_wave_index": 15,
+          "stop_wave_index": 17
+        },
+        {
+          "phase_id": "recovery",
+          "rate_kind": "BASELINE_RATE",
+          "start_wave_index": 17,
+          "stop_wave_index": 20
+        }
+      ],
+      "conditions": {
+        "observation_loss": [
+          {
+            "horizon": 1,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": null,
+              "mean_difference": null,
+              "minimum_difference": null,
+              "n_available": 0,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 3,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 2,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": null,
+              "mean_difference": null,
+              "minimum_difference": null,
+              "n_available": 0,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 2,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 3,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": null,
+              "mean_difference": null,
+              "minimum_difference": null,
+              "n_available": 0,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          }
+        ],
+        "regime_change": [
+          {
+            "horizon": 1,
+            "n_refits": 4,
+            "n_reuses": 4,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0.02092465875609409,
+              "mean_difference": 0.01573938138740001,
+              "minimum_difference": 0.010554104018705934,
+              "n_available": 2,
+              "n_equal": 0,
+              "n_higher": 2,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 3,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.06892214905159212,
+                  "mean_difference": 0.05374412723027024,
+                  "minimum_difference": 0.038566105408948365,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0.10859957041580226,
+                  "mean_difference": 0.0787673420335913,
+                  "minimum_difference": 0.04893511365138034,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.12535273305329633,
+                  "mean_difference": 0.09080351631422504,
+                  "minimum_difference": 0.056254299575153724,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 2,
+            "n_refits": 5,
+            "n_reuses": 1,
+            "n_evictions": 1,
+            "all_origins": {
+              "maximum_difference": 0.0054875634904523185,
+              "mean_difference": -0.01035019044882704,
+              "minimum_difference": -0.0261879443881064,
+              "n_available": 2,
+              "n_equal": 0,
+              "n_higher": 1,
+              "n_lower": 1,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 2,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": -0.0057968435575928845,
+                  "mean_difference": -0.06954827253675148,
+                  "minimum_difference": -0.13329970151591009,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.03186798743609842,
+                  "mean_difference": 0.017570718427278503,
+                  "minimum_difference": 0.003273449418458585,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0.11419561925585198,
+                  "mean_difference": 0.07081205335553571,
+                  "minimum_difference": 0.027428487455219447,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.14664551206878768,
+                  "mean_difference": 0.09581596713343463,
+                  "minimum_difference": 0.04498642219808156,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 3,
+            "n_refits": 3,
+            "n_reuses": 2,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": -0.003605035555027697,
+              "mean_difference": -0.006221690113576081,
+              "minimum_difference": -0.008838344672124465,
+              "n_available": 2,
+              "n_equal": 0,
+              "n_higher": 0,
+              "n_lower": 2,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.0886263591123281,
+                  "mean_difference": 0.05954687243324251,
+                  "minimum_difference": 0.030467385754156917,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0.01079963235294118,
+                  "mean_difference": -0.06414466234139589,
+                  "minimum_difference": -0.13908895703573296,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 1,
+                  "n_lower": 1,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0.11826250386518242,
+                  "mean_difference": 0.06225986181963545,
+                  "minimum_difference": 0.006257219774088482,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          }
+        ],
+        "stationary": [
+          {
+            "horizon": 1,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0,
+              "mean_difference": 0,
+              "minimum_difference": 0,
+              "n_available": 2,
+              "n_equal": 2,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 3,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 2,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0,
+              "mean_difference": 0,
+              "minimum_difference": 0,
+              "n_available": 2,
+              "n_equal": 2,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 2,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          },
+          {
+            "horizon": 3,
+            "n_refits": 0,
+            "n_reuses": 0,
+            "n_evictions": 0,
+            "all_origins": {
+              "maximum_difference": 0,
+              "mean_difference": 0,
+              "minimum_difference": 0,
+              "n_available": 2,
+              "n_equal": 2,
+              "n_higher": 0,
+              "n_lower": 0,
+              "n_planned": 2
+            },
+            "baseline_return_phases": [
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "quiet",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              },
+              {
+                "origin_count_per_trajectory": 1,
+                "phase_id": "recovery",
+                "recovery_minus_drift_triggered": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "recovery_minus_fixed": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

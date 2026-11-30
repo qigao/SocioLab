@@ -285,13 +285,13 @@ def _aggregate(rows):
     return {"replicate_count":len(rows),"horizons":horizons}
 
 
-def _run_policies(study,plans,*,tracker_factory=_AdaptiveRun):
+def _run_policies(study,plans,*,tracker_factory=lambda name,plan:_AdaptiveRun(plan)):
     """Share each actual committed trajectory and monitor across registered policies."""
     results={name:[] for name in plans}
     with TemporaryDirectory(prefix="sociolab-adaptation-") as tmp:
         for condition in ns.CONDITIONS:
             for seed in study["seeds"][condition]:
-                trackers={name:tracker_factory(plan) for name,plan in plans.items()}
+                trackers={name:tracker_factory(name,plan) for name,plan in plans.items()}
                 def advance(*args):
                     for tracker in trackers.values():
                         tracker.advance(*args)

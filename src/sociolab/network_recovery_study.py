@@ -269,22 +269,7 @@ def _condition_summary(rows):
     return {"replicate_count":len(rows),"horizons":horizons}
 
 
-def run_network_recovery_study(plan):
-    """Compare the archive policy to the original drift-triggered arm."""
-    _verify(plan)
-    scenarios=[]
-    for scenario in plan["scenarios"]:
-        base=scenario["adaptation_plan"]
-        study=base["study"]
-        rows=adaptation._run_policies(study,{"matched":base},
-            tracker_factory=lambda registered:adaptation._AdaptiveRun(registered,
-                recovery=_RecoveryState(plan)))["matched"]
-        for row in rows:
-            row["recovery_actions"]=_recovery_summary(row,study)
-        scenarios.append({"scenario_id":scenario["scenario_id"],"adaptation_plan_hash":base["plan_hash"],
-            "phase_ranges":ns._phase_ranges(study),"replicates":rows,
-            "conditions":{condition:_condition_summary([r for r in rows if r["condition"]==condition])
-                for condition in ns.CONDITIONS}})
+def _report(plan,scenarios):
     result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "trajectory_count":plan["trajectory_count"],"scenarios":scenarios,
         "policy_selected":False,"production_model_update":False,"empirical_accuracy_established":False,
@@ -292,3 +277,32 @@ def run_network_recovery_study(plan):
         "work_unit":"LOGICAL_EPOCH_FITS_NOT_SHADOW_SCORING_COST_OR_WALL_TIME"}
     result["result_hash"]=_digest(result)
     return result
+
+
+def _run_recovery_studies(plans):
+    """Execute registered parameter variants on one canonical receipt stream per seed."""
+    for plan in plans.values():
+        _verify(plan)
+    registered=next(iter(plans.values()))["scenarios"]
+    if any(plan["scenarios"]!=registered for plan in plans.values()):
+        raise ValueError("recovery variants require identical registered scenarios")
+    results={name:[] for name in plans}
+    for scenario in registered:
+        base=scenario["adaptation_plan"]
+        study=base["study"]
+        executed=adaptation._run_policies(study,{name:base for name in plans},
+            tracker_factory=lambda name,policy:adaptation._AdaptiveRun(policy,
+                recovery=_RecoveryState(plans[name])))
+        for name,rows in executed.items():
+            for row in rows:
+                row["recovery_actions"]=_recovery_summary(row,study)
+            results[name].append({"scenario_id":scenario["scenario_id"],
+                "adaptation_plan_hash":base["plan_hash"],"phase_ranges":ns._phase_ranges(study),
+                "replicates":rows,"conditions":{condition:_condition_summary([r for r in rows
+                    if r["condition"]==condition]) for condition in ns.CONDITIONS}})
+    return {name:_report(plan,results[name]) for name,plan in plans.items()}
+
+
+def run_network_recovery_study(plan):
+    """Compare the archive policy to the original drift-triggered arm."""
+    return _run_recovery_studies({"registered":plan})["registered"]
