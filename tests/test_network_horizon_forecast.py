@@ -929,7 +929,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     "known_cell_brier_gain":ratio(Fraction(gain,len(rows))),
                     "complete_planned_brier_gain":ratio(Fraction(gain,planned)) if len(rows)==planned else None,
                     "planned_gain_completion_range":{"lower":ratio(Fraction(gain-planned+len(rows),planned)),
-                        "upper":ratio(Fraction(gain+planned-len(rows),planned)}})
+                        "upper":ratio(Fraction(gain+planned-len(rows),planned))}})
             row=check["paired_brier_gain"]["pooled"]
             self.assertEqual(row["planned_cells"],18*(stop-4))
             self.assertEqual(row["scored_cells"],36)
