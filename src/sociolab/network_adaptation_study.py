@@ -84,7 +84,7 @@ def _complete_history(history,start,stop):
         for known,_ in history[i][0].masks) for i in range(start,stop))
 
 
-def _decision(plan,monitor,h,cursor,index,active,rolling):
+def _decision(plan,monitor,h,cursor,index,active,rolling,*,last_switch=None):
     group=next(row for row in monitor["horizons"] if row["horizon"]==h)
     latest=group["comparisons"][-1] if group["comparisons"] else None
     result={"monitor_report_hash":monitor["result_hash"],"comparison_hash":None,
@@ -97,7 +97,7 @@ def _decision(plan,monitor,h,cursor,index,active,rolling):
         result["status"]="KEEP_UNAVAILABLE_SENTINEL"
     elif signal["status"]!="THRESHOLD_CROSSED":
         result["status"]="KEEP_WITHIN_THRESHOLD"
-    elif index-active["end_wave_index"]<plan["minimum_refit_gap_waves"]:
+    elif index-(active["end_wave_index"] if last_switch is None else last_switch)<plan["minimum_refit_gap_waves"]:
         result["status"]="KEEP_MINIMUM_REFIT_GAP"
     elif not rolling["complete_training_history"]:
         result["status"]="KEEP_INCOMPLETE_HISTORY"
@@ -110,8 +110,10 @@ def _decision(plan,monitor,h,cursor,index,active,rolling):
 
 class _AdaptiveRun:
     """Research-only tracker invoked at actual committed synthetic deadlines."""
-    def __init__(self,plan):
+    def __init__(self,plan,*,recovery=None):
         self.plan=plan
+        self.recovery=recovery
+        self.arms=ARMS if recovery is None else (*ARMS,"recovery_aware")
         self.issued={}
         self.scores={}
         self.fixed={}
@@ -138,6 +140,8 @@ class _AdaptiveRun:
                     "target_cursor":deepcopy(base["target_cursor"]),
                     "canonical_score_hash":_digest(base),"universe":estimate["universe"],
                     "transition_counts":deepcopy(base["transition_counts"]),"models":scored}
+                if self.recovery is not None:
+                    value["shadow_evaluation"]=self.recovery.score(forecast,estimate,base)
                 value["score_hash"]=_digest(value)
                 self.scores[key]=value
         fold=next((f for f in forecast_plan["folds"] if f["history_wave_count"]==n),None)
@@ -171,10 +175,15 @@ class _AdaptiveRun:
                     self.active[h]=rolling
                     self.refits.append({"horizon":h,"origin_wave_index":index,
                         "epoch_hash":rolling["epoch_hash"],"decision":deepcopy(decision)})
-            horizons.append({"horizon":h,"universe":universe,
+            estimate={"horizon":h,"universe":universe,
                 "origin_risk":deepcopy(base["model_origin_risk_counts"]["direct_transition_frequency"]),
                 "decision":decision,"arms":deepcopy({"fixed":self.fixed[h],"expanding":expanding,
-                    "rolling":rolling,"drift_triggered":self.active[h]})})
+                    "rolling":rolling,"drift_triggered":self.active[h]})}
+            if self.recovery is not None:
+                recovery=self.recovery.issue(self.plan,monitor,h,current,index,expanding,rolling)
+                estimate["arms"]["recovery_aware"]=deepcopy(recovery["active_epoch"])
+                estimate["recovery"]=recovery
+            horizons.append(estimate)
         result={"schema":FORECAST,"study_plan_hash":self.plan["plan_hash"],
             "forecast_plan_hash":forecast_plan["plan_hash"],"canonical_forecast_hash":baseline["forecast_hash"],
             "origin_wave_id":origin,"origin_wave_index":index,"issuance_head":deepcopy(current),
@@ -184,7 +193,7 @@ class _AdaptiveRun:
 
     def _summary(self,origins,h):
         models={}
-        for arm in ARMS:
+        for arm in self.arms:
             values=[(self.scores[origin,h]["universe"],self.scores[origin,h]["models"][arm])
                 for origin in origins]
             planned=sum(size for size,_ in values)
@@ -196,10 +205,11 @@ class _AdaptiveRun:
                 "unavailable_origins":unavailable,"brier_full_universe":None if unavailable or not planned else
                     fsum(size*score["brier_complete"] for size,score in values)/planned}
         differences={}
-        for arm in ARMS[:-1]:
-            a=models["drift_triggered"]["brier_full_universe"]
-            b=models[arm]["brier_full_universe"]
-            differences["drift_triggered_minus_"+arm]=None if a is None or b is None else a-b
+        for candidate in self.arms[3:]:
+            for arm in self.arms[:self.arms.index(candidate)]:
+                a=models[candidate]["brier_full_universe"]
+                b=models[arm]["brier_full_universe"]
+                differences[candidate+"_minus_"+arm]=None if a is None or b is None else a-b
         return {"origin_count":len(origins),"models":models,"paired_brier_differences":differences}
 
     def _phase_evaluation(self,origins,h):
@@ -243,7 +253,7 @@ class _AdaptiveRun:
         horizons=[]
         for h in forecast_plan["horizons"]:
             epochs={}
-            for arm in ARMS:
+            for arm in self.arms:
                 unique={estimate["arms"][arm]["epoch_hash"]:estimate["arms"][arm]
                     for origin in origins for estimate in self.issued[origin]["horizons"]
                     if estimate["horizon"]==h}
@@ -275,13 +285,13 @@ def _aggregate(rows):
     return {"replicate_count":len(rows),"horizons":horizons}
 
 
-def _run_policies(study,plans):
+def _run_policies(study,plans,*,tracker_factory=_AdaptiveRun):
     """Share each actual committed trajectory and monitor across registered policies."""
     results={name:[] for name in plans}
     with TemporaryDirectory(prefix="sociolab-adaptation-") as tmp:
         for condition in ns.CONDITIONS:
             for seed in study["seeds"][condition]:
-                trackers={name:_AdaptiveRun(plan) for name,plan in plans.items()}
+                trackers={name:tracker_factory(plan) for name,plan in plans.items()}
                 def advance(*args):
                     for tracker in trackers.values():
                         tracker.advance(*args)
