@@ -40,6 +40,8 @@ _PAYLOAD_FIELDS = {
     "membership.changed": {"actor", "population", "status"},
     "actor.attribute.observed": {"actor", "name", "value"},
     "activity.observed": {"activity", "status", "activity_type"},
+    "activity.opportunity.observed": {"activity", "organizer", "invited", "capacity",
+        "resource_budget", "resource_per_attendee"},
     "participation.observed": {"actor", "activity", "role", "status"},
     "interaction.observed": {"actor", "target", "action", "topic"},
     "relation.observed": {"layer", "source", "target", "directed", "strength"},
@@ -151,6 +153,20 @@ def _validate_payload(kind: str, payload: object) -> None:
             _text(payload["activity"], "activity ID")
             _text(payload["activity_type"], "activity type")
             _choice(payload["status"], {"scheduled", "held", "cancelled"}, "activity status")
+        case "activity.opportunity.observed":
+            _text(payload["activity"], "activity ID")
+            _text(payload["organizer"], "organizer ID")
+            invited=payload["invited"]
+            if type(invited) is not list or not invited:
+                raise ValueError("opportunity requires an ordered invitation list")
+            for actor in invited:
+                _text(actor,"invited actor")
+            if len(set(invited))!=len(invited):
+                raise ValueError("opportunity invitations must be distinct")
+            capacity,budget,cost=(payload[k] for k in ("capacity","resource_budget","resource_per_attendee"))
+            if (type(capacity) is not int or not 1<=capacity<=len(invited) or
+                    type(budget) is not int or budget<0 or type(cost) is not int or cost<1):
+                raise ValueError("opportunity capacity and resource constraints must be explicit integers")
         case "participation.observed":
             _text(payload["actor"], "participation actor")
             _text(payload["activity"], "participation activity")
@@ -211,7 +227,7 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         start = parse_time(interval[0], clock)
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
-        if record["kind"] in {"content.observed", "annotation.recorded", blocks.KIND}:
+        if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed", blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -313,6 +329,11 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
         entity(payload["actor"], "person")
     elif kind == "activity.observed":
         entity(payload["activity"], "activity")
+    elif kind == "activity.opportunity.observed":
+        entity(payload["activity"], "activity")
+        invited=[entity(actor,"person") for actor in payload["invited"]]
+        if len(set(invited))!=len(invited):
+            raise ValueError("opportunity invitations duplicate an identity after resolution")
     elif kind == "participation.observed":
         entity(payload["actor"], "person")
         entity(payload["activity"], "activity")
