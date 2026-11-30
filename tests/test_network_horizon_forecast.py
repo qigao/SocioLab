@@ -2656,6 +2656,10 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         third_forecasts={}
         third_scores={}
         prior_hashes=set(owners.values())|{f["forecast_hash"] for f in successor_forecasts.values()}
+        root_head=pins[-1]
+        unchanged_ancestor_checks=0
+        changed_ancestor_replays=0
+        replayed_ancestor_receipts=0
         for i in range(10):
             for kind,values in (("relation",relation_rows(b if i<5 else a)),("behavior",[1,2,4,5])):
                 third_packet=op.observation_packet_template(third_frozen,stream=kind,wave_id=f"w{i}")
@@ -2666,16 +2670,46 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                 at(7*(27+i),2))})["receipt"]
             third_pins.append({"schema":CURSOR,**{k:third_receipt[k] for k in
                 ("protocol_hash","sequence","checkpoint_hash")}})
+            if i==3:
+                # One genuine late, unpinned ancestor receipt changes the
+                # live head. Retired prediction identity is not rewritten.
+                late=call("submit",{"request":request("archive-tail","advance",at(114))})["receipt"]
+                root_head={"schema":CURSOR,**{k:late[k] for k in
+                    ("protocol_hash","sequence","checkpoint_hash")}}
             if i==5:
                 renew_stack.close()
-                session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
-            with patch("sociolab.observation_alignment.call_observation_service",
-                    wraps=call_observation_service) as sampled:
+                with patch.object(receipts,"_replay_paths",wraps=receipts._replay_paths) as restarted:
+                    session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
+                replay_roots={c.args[0][0].parent for c in restarted.call_args_list}
+                self.assertEqual(replay_roots,{path,successor_path})
+            with (patch("sociolab.observation_alignment.call_observation_service",
+                    wraps=call_observation_service) as sampled,
+                    patch.object(receipts,"_replay_paths",wraps=receipts._replay_paths) as replayed):
                 chain_report=session.refresh(cursors=third_pins[:])
             self.assertEqual(sampled.call_count,3)
             self.assertEqual(chain_report["handoffs"],chain_initial["handoffs"])
             self.assertEqual([x["sampled_head"] for x in chain_report["ancestors"]],
-                [pins[-1],successor_pins[-1]])
+                [root_head,successor_pins[-1]])
+            ancestor_replays=[c for c in replayed.call_args_list
+                if c.args[0][0].parent in (path,successor_path)]
+            modes=[x["governance_verification"] for x in chain_report["ancestors"]]
+            counts=[x["replayed_receipt_count"] for x in chain_report["ancestors"]]
+            if i==3:
+                self.assertEqual(modes,["EXACT_REPLAY","UNCHANGED_HEAD"])
+                self.assertEqual(len(ancestor_replays),1)
+                self.assertEqual(ancestor_replays[0].args[0][0].parent,path)
+                self.assertEqual(counts,[len(ancestor_replays[0].args[0]),0])
+                self.assertEqual(counts,[root_head["sequence"]+1,0])
+                manifest=supervised["checkpoint_directory"]/windows.FILENAME
+                self.assertNotEqual(manifest.read_bytes(),old_files[manifest])
+                old_files[manifest]=manifest.read_bytes()
+                changed_ancestor_replays+=1
+            else:
+                self.assertEqual(modes,["UNCHANGED_HEAD","UNCHANGED_HEAD"])
+                self.assertEqual(counts,[0,0])
+                self.assertEqual(ancestor_replays,[])
+            unchanged_ancestor_checks+=modes.count("UNCHANGED_HEAD")
+            replayed_ancestor_receipts+=sum(counts)
             self.assertEqual(chain_report["successor"]["sampled_head"],third_pins[-1])
             self.assertEqual(chain_report["reserved_checkpoint_bytes"],24*1024*1024)
             actual=sum(p.stat().st_size for config in chain["generations"]
@@ -2719,6 +2753,29 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         self.assertEqual(len(third_scores),8)
         self.assertTrue(all(w["phase"]=="COMPLETE" for w in chain_report["successor"]["windows"]))
         third_files={p:p.read_bytes() for p in third_config["checkpoint_directory"].rglob("*.json")}
+        self.assertEqual(unchanged_ancestor_checks,19)
+        self.assertEqual(changed_ancestor_replays,1)
+        # An unchanged sequence with a contradictory receipt must not use
+        # the archive or proceed to any descendant. This is a response
+        # fault injection, not a second source admission path.
+        def contradictory(address,method,params,**kwargs):
+            response=call_observation_service(address,method,params,**kwargs)
+            if address==supervised["address"] and method=="head":
+                response=deepcopy(response)
+                response["receipt"]["withdrawal_seen"]=True
+            return response
+        with (patch("sociolab.observation_alignment.call_observation_service",
+                side_effect=contradictory) as sampled,
+                patch.object(receipts,"_replay_paths",side_effect=AssertionError("contradictory replay")),
+                self.assertRaisesRegex(ValueError,"receipt differs at unchanged sequence")):
+            session.refresh(cursors=third_pins[:])
+        self.assertEqual(sampled.call_count,1)
+        self.assertTrue(session.failed)
+        self.assertEqual({p:p.read_bytes() for p in old_files},old_files)
+        self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
+        renew_stack.close()
+        session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
         # Both checkpoints have the same withdrawal scope, including the
         # retired window. Revisit each on source withdrawal before expansion.
         prior=next(slot["active_packet_hash"] for slot in closed["slots"]
@@ -2789,6 +2846,14 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             self.assertTrue(payload["withdrawn"])
             self.assertEqual(payload["epochs"],{})
             self.assertIsNone(payload["report"])
+        print("NETWORK_ARCHIVED_GOVERNANCE_JSON="+json.dumps({
+            "unchanged_ancestor_checks":unchanged_ancestor_checks,
+            "changed_ancestor_replays":changed_ancestor_replays,
+            "replayed_ancestor_receipts":replayed_ancestor_receipts,
+            "zero_replay_on_unchanged_head":True,"exact_replay_after_restart":True,
+            "same_sequence_contradiction_rejected":True,
+            "actual_ancestor_withdrawal_blocked_tip":True,
+            "resident_ancestor_readers":0},sort_keys=True),flush=True)
         print("NETWORK_PROTOCOL_CHAIN_JSON="+json.dumps({
             "generation_count":3,"wave_count":36,
             "forecast_count":len(owners)+len(successor_forecasts)+len(third_forecasts),

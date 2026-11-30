@@ -284,23 +284,29 @@ class _LiveObservationReader:
         self._replay_cache=timeline._TimelineCache()
         self._analysis_cache=timeline._TimelineCache()
 
-    def _read_points(self,wanted,cursors,bind,capture_point):
-        if cursors[:len(self._cursors)]!=self._cursors:
-            raise ValueError("previously pinned observation cursors cannot change")
+    def _sample_head(self):
+        """Sample the authorized service and verify the owned source identity."""
         receipt=call_observation_service(self._address,"head",{},tls_config=self._tls_config)["receipt"]
         seq=receipt["sequence"]
         if type(seq) is not int or not 0<=seq<=receipts.MAX_REQUESTS:
             raise ValueError("invalid live observation head sequence")
         head_cursor={"schema":CURSOR,**{k:receipt[k] for k in
             ("protocol_hash","sequence","checkpoint_hash")}}
-        state=self._state
-        old_seq=-1 if state is None else state["head"]["sequence"]
-        if seq<old_seq:
-            raise ValueError("live observation head moved backwards")
         info=self._root.lstat()
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or
                 stat.S_IMODE(info.st_mode)&0o077 or (info.st_dev,info.st_ino)!=self._identity):
             raise ValueError("live observation directory identity or ownership changed")
+        return receipt,head_cursor
+
+    def _read_points(self,wanted,cursors,bind,capture_point,*,sample=None):
+        if cursors[:len(self._cursors)]!=self._cursors:
+            raise ValueError("previously pinned observation cursors cannot change")
+        receipt,head_cursor=self._sample_head() if sample is None else sample
+        seq=head_cursor["sequence"]
+        state=self._state
+        old_seq=-1 if state is None else state["head"]["sequence"]
+        if seq<old_seq:
+            raise ValueError("live observation head moved backwards")
         selected=dict(self._selected)
         commits=dict(self._commits)
         bound=None

@@ -17,7 +17,7 @@ from .observation_alignment import _LiveObservationReader
 from .semantic_llm import _digest
 
 PLAN="sociolab.network-protocol-renewal-plan.v1"
-REPORT="sociolab.network-protocol-renewal-report.v2"
+REPORT="sociolab.network-protocol-renewal-report.v3"
 MAX_GENERATIONS=16
 
 
@@ -62,15 +62,49 @@ def _verify_config(config):
     return config["window_plans"][0]["frozen"]
 
 
-def _gate(owner,pins):
-    # All source waves, not merely completed issued forecasts, are needed
-    # to establish the boundary. Missing forecasts remain missing.
-    if len(pins)!=len(owner.plans[0]["frozen"]["protocol"]["waves"]):
-        raise ValueError("renewal requires all predecessor deadline pins")
-    report=owner.refresh(cursors=pins)
-    if any(w["phase"]!="COMPLETE" or w["report_hash"] is None for w in report["windows"]):
-        raise ValueError("renewal requires every predecessor window to be drained")
-    return report
+class _ArchivedGate:
+    """Process-local compact proof of a completely verified retired source.
+
+    The live service and immutable owned receipt directory remain the trust
+    boundary. A new context or an advanced head requires exact replay. The
+    unchanged-head path retains no source points, models or receipt payload.
+    """
+    def __init__(self,owner,pins):
+        if len(pins)!=len(owner.plans[0]["frozen"]["protocol"]["waves"]):
+            raise ValueError("renewal requires all predecessor deadline pins")
+        self.owner=owner
+        self.pins=deepcopy(pins)
+        self.receipt_hash=None
+        self.summary=None
+
+    def verify(self):
+        owner=self.owner
+        if owner.closed or owner.failed:
+            raise ValueError("window supervisor is closed or failed; reopen explicitly")
+        try:
+            sample=owner.reader._sample_head()
+            receipt,head=sample
+            fingerprint=_digest(receipt)
+            if self.summary is not None:
+                prior=self.summary["sampled_head"]
+                if head["sequence"]<prior["sequence"]:
+                    raise ValueError("archived observation head moved backwards")
+                if head["sequence"]==prior["sequence"]:
+                    if head!=prior or fingerprint!=self.receipt_hash:
+                        raise ValueError("archived observation receipt differs at unchanged sequence")
+                    return deepcopy(self.summary),"UNCHANGED_HEAD",0
+            # First or advanced source head: verify all exact receipts,
+            # anchors, pins and withdrawal using the sole supervisor path.
+            report=owner._refresh(self.pins,sample=sample)
+            if any(w["phase"]!="COMPLETE" or w["report_hash"] is None for w in report["windows"]):
+                raise ValueError("renewal requires every predecessor window to be drained")
+            self.summary={"sampled_head":deepcopy(report["sampled_head"]),
+                "checkpoint_bytes":report["checkpoint_bytes"],
+                "windows":[{"report_hash":w["report_hash"]} for w in report["windows"]]}
+            self.receipt_hash=fingerprint
+            return deepcopy(self.summary),"EXACT_REPLAY",head["sequence"]+1
+        finally:
+            cp._release_reader(owner.reader)
 
 
 def _binding(plan,owner,pins,report,policy):
@@ -114,20 +148,11 @@ def _chain_policy(generations,renewal_plans,predecessor_cursors,generation_limit
     return {"generation_limit":generation_limit,"chain_budget_bytes":chain_budget_bytes}
 
 
-def _gate_and_release(owner,pins):
-    # Retired protocols need no resident replay cache between governance
-    # checks. The next gate replays its exact bounded source again.
-    try:
-        return _gate(owner,pins)
-    finally:
-        cp._release_reader(owner.reader)
-
-
 class _ProtocolRenewal:
-    def __init__(self,plans,owners,pins,bindings,policy):
+    def __init__(self,plans,owners,gates,bindings,policy):
         self.plans=deepcopy(plans)
         self.owners=owners
-        self.pins=deepcopy(pins)
+        self.gates=gates
         self.bindings=deepcopy(bindings)
         self.policy=deepcopy(policy)
         self.failed=False
@@ -140,13 +165,15 @@ class _ProtocolRenewal:
         self.failed=True
         try:
             ancestors=[]
-            for plan,owner,pins,binding in zip(self.plans,self.owners,self.pins,self.bindings):
-                report=_gate_and_release(owner,pins)
-                if _binding(plan,owner,pins,report,self.policy)!=binding:
+            for plan,gate,binding in zip(self.plans,self.gates,self.bindings):
+                owner=gate.owner
+                report,verification,replayed=gate.verify()
+                if _binding(plan,owner,gate.pins,report,self.policy)!=binding:
                     raise ValueError("authenticated predecessor handoff identity differs")
                 ancestors.append({"protocol_hash":owner.plans[0]["frozen"]["protocol_hash"],
                     "sampled_head":report["sampled_head"],"checkpoint_bytes":report["checkpoint_bytes"],
-                    "report_hashes":[w["report_hash"] for w in report["windows"]]})
+                    "report_hashes":[w["report_hash"] for w in report["windows"]],
+                    "governance_verification":verification,"replayed_receipt_count":replayed})
             tip=self.owners[-1].refresh(cursors=cursors)
             result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
                 "generation_count":len(self.owners),"generation_limit":self.policy["generation_limit"],
@@ -189,6 +216,7 @@ def open_network_protocol_renewal(*,renewal_plans,generations,predecessor_cursor
     with ExitStack() as stack:
         owners=[]
         bindings=[]
+        gates=[]
         binding=None
         for i,config in enumerate(generations):
             last=i==len(generations)-1
@@ -205,11 +233,12 @@ def open_network_protocol_renewal(*,renewal_plans,generations,predecessor_cursor
                 mode=mode if last else "resume",_renewal_binding=binding))
             owners.append(owner)
             if not last:
-                pins=predecessor_cursors[i]
-                report=_gate_and_release(owner,pins)
-                binding=_binding(renewal_plans[i],owner,pins,report,policy)
+                gate=_ArchivedGate(owner,predecessor_cursors[i])
+                report,_,_=gate.verify()
+                binding=_binding(renewal_plans[i],owner,gate.pins,report,policy)
                 bindings.append(binding)
-        session=_ProtocolRenewal(renewal_plans,owners,predecessor_cursors,bindings,policy)
+                gates.append(gate)
+        session=_ProtocolRenewal(renewal_plans,owners,gates,bindings,policy)
         try:
             yield session
         finally:

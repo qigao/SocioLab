@@ -145,12 +145,15 @@ class _WindowSupervisor:
         Return expanded reports only for windows advanced in this call;
         retired windows thereafter expose their authenticated identity.
         """
+        return self._refresh(cursors)
+
+    def _refresh(self,cursors,*,sample=None):
         if self.closed or self.failed:
             raise ValueError("window supervisor is closed or failed; reopen explicitly")
         self.failed=True
         _selected_sequences(cursors,len(self.plans[0]["frozen"]["protocol"]["waves"]),0)
         cp._validate_pin_prefix(self.manifest["cursors"],self.manifest["anchor"],cursors)
-        current=nf._read_network_points(self.reader,self.plans[0],cursors)
+        current=nf._read_network_points(self.reader,self.plans[0],cursors,sample=sample)
         cp._verify_source_anchor(self.reader,self.manifest["anchor"])
         for item in self.metadata:
             cp._verify_source_anchor(self.reader,item["anchor"])
