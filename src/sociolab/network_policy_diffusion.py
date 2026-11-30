@@ -18,6 +18,14 @@ PLAN="sociolab.network-policy-diffusion-plan.v1"
 REPORT="sociolab.network-policy-diffusion-report.v1"
 
 
+def _opportunity_dataset(actors,masks,source_revision,time_index):
+    """Project outgoing observation dyads into incoming NDlib opportunity edges."""
+    edges=tuple(sorted((actors[j],actors[i]) for i,mask in enumerate(masks)
+        for j in range(len(actors)) if mask&(1<<j)))
+    return NetworkDataset("synthetic-threshold-policy","synthetic",source_revision,
+        time_index,"contact_opportunity",actors,edges)
+
+
 def _prepare(parent,baseline,logging,*,thresholds,steps,random_seed):
     allocations,support,_=policy._verify_sensitivity_plan(parent,baseline,logging)
     if (type(thresholds) is not list or not 2<=len(thresholds)<=4 or
@@ -38,10 +46,7 @@ def _prepare(parent,baseline,logging,*,thresholds,steps,random_seed):
     # NDlib directed thresholds use incoming neighbors. A prior observation
     # i -> j meant j was an outgoing neighbor of i; explicitly project
     # j -> i as a synthetic influence opportunity, not a source assertion.
-    edges=tuple(sorted((actors[j],actors[i]) for i,mask in enumerate(masks)
-        for j in range(len(actors)) if mask&(1<<j)))
-    dataset=NetworkDataset("synthetic-threshold-policy", "synthetic",record["baseline_hash"],
-        wave["time_index"],"contact_opportunity",actors,edges)
+    dataset=_opportunity_dataset(actors,masks,record["baseline_hash"],wave["time_index"])
     result={"schema":PLAN,"profile":"SYNTHETIC_DIFFUSION_ONLY",
         "sensitivity_plan":deepcopy(parent),"sensitivity_plan_hash":parent["plan_hash"],
         "baseline_hash":record["baseline_hash"],"dataset_hash":dataset.content_hash,
