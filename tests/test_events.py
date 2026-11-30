@@ -440,6 +440,8 @@ class AgentSocietyTest(unittest.TestCase):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html
         from sociolab.agent_observer_live import _SocietyHTTPServer
+        from sociolab import agent_experiments as experiments
+        from sociolab.snapshots import content_hash
         from http.client import HTTPConnection
         from threading import Thread
         from urllib.parse import urlencode
@@ -638,6 +640,69 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(frame["institutional"],snapshots[tick]["institutional"])
             self.assertEqual(frame["receipt_cutoff"],len([r for r in journal.records if r["occurred_at"]<=tick]))
             self.assertTrue(all(e["receipt"]<=frame["receipt_cutoff"] for e in frame["events"]))
+        selector={"tick":2,"kind":"component_splits","index":0,"anchor":frames[2]["journal_hash"]}
+        case=experiments.select_phenomenon(journal,**selector)
+        self.assertEqual(case["observation"],shift["component_splits"][0])
+        self.assertEqual(case["before"],frames[1])
+        self.assertEqual(case["after"],frames[2])
+        self.assertEqual(experiments.select_phenomenon(journals[2],**selector),case)
+        self.assertFalse(case["future_frames_included"])
+        with self.assertRaisesRegex(ValueError,"anchor"):
+            experiments.select_phenomenon(journal,**{**selector,"anchor":frames[1]["journal_hash"]})
+        with self.assertRaisesRegex(ValueError,"observed change"):
+            experiments.select_phenomenon(journal,**{**selector,"index":10})
+        forged_case=deepcopy(case)
+        forged_case["observation"]={"before":["A","B"],"after":[["A"],["B"]]}
+        forged_case["case_hash"]=content_hash({k:v for k,v in forged_case.items() if k!="case_hash"})
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            experiments.fork_phenomenon_experiment(journal,forged_case,run_id="forged",bodies=bodies)
+        with self.assertRaisesRegex(ValueError,"pre-case message"):
+            experiments.fork_phenomenon_experiment(journal,case,run_id="missing",bodies={})
+        with self.assertRaisesRegex(ValueError,"distinct"):
+            experiments.fork_phenomenon_experiment(journal,case,run_id=journal.dataset_id,bodies=bodies)
+        def experimental_policy(view):
+            # Both alternatives use the same explicitly declared personal policy.
+            actor=view["actor"]
+            if actor=="B":
+                self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
+            if actor=="C":
+                self.assertEqual(view["messages"],[])
+            choice=view["opportunities"][0]["activity"] if view["opportunities"] else None
+            return {"activity":choice,"behavior":view["behavior"],"goal":view["goal"],
+                "collaborate_with":[{"B":"C","C":"B"}[actor]] if choice is not None else [],
+                "withdraw_from":[],"messages":[]}
+        branches=[]
+        source_hash=journal.content_hash
+        for name,budget in (("experiment-limited",2),("experiment-expanded",4)):
+            fork,inherited,lineage=experiments.fork_phenomenon_experiment(
+                journal,case,run_id=name,bodies=bodies)
+            self.assertEqual(fork.records,journals[1].records)
+            self.assertEqual(set(inherited.values()),{"一起合作吧。"})
+            self.assertEqual(lineage["source_prefix_hash"],frames[1]["journal_hash"])
+            self.assertEqual(lineage["start_tick"],1)
+            self.assertEqual(lineage["experiment_initial_journal_hash"],fork.content_hash)
+            self.assertFalse(lineage["future_source_records_inherited"])
+            def institution(dataset,tick):
+                self.assertEqual(dataset.content_hash,fork.content_hash)
+                self.assertEqual(tick,2)
+                return offer("alternative-workshop",["B","C"],2,budget)
+            evolved,experiment_audit,retained=society.advance_society(fork,
+                {"alternative":institution},{a:experimental_policy for a in actors},
+                bodies=inherited,received_at=LATER)
+            self.assertEqual(evolved.records[:len(fork.records)],fork.records)
+            self.assertEqual(retained,inherited)
+            experiment_observation=observation.SocietyObserver().refresh(evolved)
+            self.assertEqual(experiment_observation["frames"][1]["personal"],frames[1]["personal"])
+            self.assertEqual(experiment_observation["frames"][1]["graphs"]["relation"]["edges"],
+                frames[1]["graphs"]["relation"]["edges"])
+            final_edges=experiment_observation["frames"][2]["graphs"]["relation"]["edges"]
+            branches.append({"lineage":lineage,"journal_hash":evolved.content_hash,
+                "edge_count":len(final_edges),"attended":experiment_audit["activities"][0]["attended"],
+                "components":experiment_observation["frames"][2]["phenomena"]["state"]["components"]})
+        self.assertEqual([b["edge_count"] for b in branches],[1,2])
+        self.assertEqual([b["attended"] for b in branches],[["B"],["B","C"]])
+        self.assertEqual([len(b["components"]) for b in branches],[3,2])
+        self.assertEqual(journal.content_hash,source_hash)
         self.assertFalse(report_view["message_bodies_exported"])
         self.assertNotIn("一起合作吧。",json.dumps(report_view,ensure_ascii=False))
         html=render_society_html(report_view)
@@ -659,6 +724,11 @@ class AgentSocietyTest(unittest.TestCase):
             with redirect_stdout(output):
                 self.assertEqual(main(["society","observe",str(path),"--format","html"]),0)
             self.assertEqual(output.getvalue(),html)
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["society","case",str(path),"--tick","2",
+                    "--kind","component_splits","--index","0","--anchor",selector["anchor"]]),0)
+            self.assertEqual(json.loads(output.getvalue()),case)
             # Use the real loopback HTTP endpoint and atomic file publications.
             live_path=Path(directory)/"live.json"
             def publish(value):
@@ -696,6 +766,10 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertEqual(status,200)
                     self.assertEqual(delta["frames"],frames[1:3])
                     self.assertEqual(delta["report_hash"],observed_history[2]["report_hash"])
+                    status,body=get("/case?"+urlencode(selector))
+                    self.assertEqual(status,200)
+                    self.assertEqual(json.loads(body),case)
+                    self.assertEqual(get("/case?"+urlencode({**selector,"anchor":"incorrect"}))[0],409)
                     self.assertEqual(updates(2,"incorrect")[0],409)
                     self.assertEqual(get("/",{"Host":"untrusted.invalid"})[0],403)
                     self.assertEqual(get("/",{"Sec-Fetch-Site":"cross-site"})[0],403)
@@ -751,6 +825,8 @@ class AgentSocietyTest(unittest.TestCase):
             "component_counts":[len(f["phenomena"]["state"]["components"]) for f in frames],
             "articulation_points_final":frames[-1]["phenomena"]["state"]["articulation_points"],
             "behavior_dispersion_sums":[f["phenomena"]["state"]["behavior_pairwise_absolute_distance"]["sum"] for f in frames],
+            "phenomenon_case_hash":case["case_hash"],"independent_experiments":branches,
+            "case_cli_live_parity":True,"future_memory_excluded":True,
             "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
 
 
