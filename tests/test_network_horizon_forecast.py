@@ -29,6 +29,7 @@ from sociolab import network_interference as interference
 from sociolab import network_policy as policy
 from sociolab import network_policy_diffusion as policy_diffusion
 from sociolab import network_propagation_observation as propagation
+from sociolab import network_propagation_topology as topology
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -445,6 +446,31 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         propagation_options={"sources":sources,"adoption_sources":adoption_sources}
         propagation_plan=propagation.freeze_propagation_observation_plan(path,diffusion_plan,
             **propagation_options,adoption_protocols=adoption_protocols)
+        graph_spec=deepcopy(spec)
+        graph_spec["study_id"]="rolling-propagation-topology"
+        graph_spec["registered_at"]=at(7,3)
+        graph_spec["authorization"]["decision_at"]=at(7,3)
+        graph_spec["relation"]["source_system"]="rolling-opportunity-observer"
+        graph_spec["behavior"]["source_system"]="rolling-unused-behavior"
+        graph_spec["waves"]=[{"wave_id":f"t{i}","time_index":i,
+            "observed_at":at(7+4*i,4),"receipt_deadline":at(7+4*i,6)} for i in range(8)]
+        graph_protocol=op.freeze_observation_protocol(graph_spec)
+        graph_source=root/"rolling-topology"
+        receipts.initialize_observation_store(graph_source,graph_protocol)
+        graph_options={**propagation_options,"topology_source":graph_source}
+        graph_plan=topology.freeze_rolling_topology_plan(path,propagation_plan,
+            **graph_options,topology_protocol=graph_protocol)
+        with self.assertRaisesRegex(ValueError,"disjoint"):
+            topology.freeze_rolling_topology_plan(path,propagation_plan,
+                **{**graph_options,"topology_source":adoption_sources[0]},topology_protocol=graph_protocol)
+        wrong_spec=deepcopy(graph_spec)
+        wrong_spec["waves"][0]["receipt_deadline"]=at(8,1)
+        wrong_protocol=op.freeze_observation_protocol(wrong_spec)
+        with self.assertRaisesRegex(ValueError,"before|between"):
+            topology.freeze_rolling_topology_plan(path,propagation_plan,
+                **graph_options,topology_protocol=wrong_protocol)
+        graph_pins=[]
+        saved_graphs=[]
         with self.assertRaisesRegex(ValueError,"disjoint"):
             propagation.freeze_propagation_observation_plan(path,diffusion_plan,
                 sources=sources,adoption_sources=[sources["outcome"]]+adoption_sources[1:],
@@ -520,6 +546,31 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             return raw,saved[-1]
         actual=[]
         for i,z in enumerate(draws):
+            graph_edges=edges if i not in (1,2) else (
+                edges|{(3,2)} if i==1 else edges-{(2,3)})
+            unknown=[(2,3)] if i==3 else []
+            raw=packet(graph_protocol,"relation",f"t{i}",relation_rows(graph_edges,n=6,unknown=unknown))
+            _,closed=stream(graph_source,request(f"graph-{i}","submit",at(7+4*i,5),raw),
+                request(f"graph-close-{i}","advance",at(7+4*i,6)))
+            graph_pins.append(cursor(closed[-1]))
+            snapshots=topology.capture_rolling_topology(path,graph_plan,**graph_options,
+                cursors=graph_pins,assignment_prefix=pins["assignment"][:])
+            self.assertEqual(snapshots[:-1],saved_graphs)
+            snapshot=snapshots[-1]
+            saved_graphs.append(snapshot)
+            if i==3:
+                self.assertEqual(snapshot["status"],"INCOMPLETE_TOPOLOGY")
+                self.assertEqual(snapshot["known_dyads"],29)
+                self.assertIsNone(snapshot["dataset"])
+                self.assertIsNone(snapshot["adjacent_edge_additions"])
+            else:
+                self.assertEqual(snapshot["status"],"COMPLETE")
+                self.assertEqual(snapshot["known_dyads"],30)
+                self.assertEqual(snapshot["dataset"]["edges"],
+                    sorted([[spec["actors"][b],spec["actors"][a]] for a,b in graph_edges]))
+                self.assertEqual((snapshot["adjacent_edge_additions"],snapshot["adjacent_edge_removals"]),
+                    (None,None) if i in (0,4) else (1,0) if i==1 else (0,2) if i==2 else (0,0))
+            last_graph_packet,last_graph_receipt=raw,closed[-1]
             assigned=[int(j in z) for j in range(6)]
             uptake=assigned[:]
             if i==1:
@@ -535,6 +586,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 _,saved=stream(sources[role],request(f"measure-{i}","submit",at(day,1),raw),
                     request(f"close-{i}","advance",at(day,2)))
                 pins[role].append(cursor(saved[-1]))
+                if i==0 and role=="assignment":
+                    with self.assertRaisesRegex(ValueError,"empty source"):
+                        topology.capture_rolling_topology(path,graph_plan,**graph_options,
+                            cursors=graph_pins,assignment_prefix=[])
                 if role=="receipt":
                     initial=uptake[:]
                     if i==6:
@@ -633,6 +688,40 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"actual source head"):
                     propagation.calibrate_propagation_forecasts(path,propagation_plan,
                         **propagation_options,cursors=first_adoption_pins,forecasts=saved_forecasts[:4])
+        graph_assignment_prefix=pins["assignment"][:-1]
+        self.assertEqual(saved_graphs,topology.replay_rolling_topology(path,graph_plan,**graph_options,
+            cursors=graph_pins,assignment_prefix=graph_assignment_prefix))
+        with self.assertRaisesRegex(ValueError,"before any source collection"):
+            topology.freeze_rolling_topology_plan(path,propagation_plan,
+                **graph_options,topology_protocol=graph_protocol)
+        wrong_graph_pins=deepcopy(graph_pins)
+        wrong_graph_pins[-1]["checkpoint_hash"]="sha256:"+"0"*64
+        with self.assertRaisesRegex(ValueError,"exact replayed commit"):
+            topology.replay_rolling_topology(path,graph_plan,**graph_options,
+                cursors=wrong_graph_pins,assignment_prefix=graph_assignment_prefix)
+        previous=next(x["active_packet_hash"] for x in last_graph_receipt["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="relation")
+        revised_graph={**last_graph_packet,"source_revision":"graph-corrected",
+            "measurements":relation_rows(edges|{(3,2)},n=6)}
+        _,[revised_receipt]=stream(graph_source,request("graph-revise","revise",at(39),revised_graph,
+            predecessor=previous,review="synthetic-review:correction"))
+        self.assertEqual(saved_graphs,topology.replay_rolling_topology(path,graph_plan,**graph_options,
+            cursors=graph_pins,assignment_prefix=graph_assignment_prefix))
+        previous=next(x["active_packet_hash"] for x in revised_receipt["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="relation")
+        withdrawn_graph={**revised_graph,"source_revision":"graph-withdrawn",
+            "actor_status":["WITHDRAWN"]+["PRESENT"]*5,
+            "measurements":relation_rows(edges|{(3,2)},n=6,
+                unknown=[(a,b) for a in range(6) for b in range(6) if a!=b and (a==0 or b==0)])}
+        stream(graph_source,request("graph-withdraw","revise",at(40),withdrawn_graph,
+            predecessor=previous,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            topology.replay_rolling_topology(path,graph_plan,**graph_options,
+                cursors=graph_pins[:1],assignment_prefix=[])
+        print("NETWORK_PROPAGATION_TOPOLOGY_JSON="+json.dumps({
+            "plan_hash":graph_plan["plan_hash"],"snapshots":[{k:v for k,v in g.items() if k!="dataset"}
+                for g in saved_graphs],"late_capture_rejected":True,"revision_preserved_pins":True,
+            "withdrawal_blocked":True,"dynamic_forecast_executed":False},sort_keys=True),flush=True)
         propagation_pins=adoption_cursors()
         propagation_report=propagation.evaluate_propagation_forecasts(path,propagation_plan,
             **propagation_options,cursors=propagation_pins,forecasts=saved_forecasts)
