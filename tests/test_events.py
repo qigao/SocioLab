@@ -435,5 +435,87 @@ class FixedRosterAdmissionTests(unittest.TestCase):
         self.assertEqual(owner.dataset,result)
 
 
+class AgentSocietyTest(unittest.TestCase):
+    def test_social_opportunity_individual_choices_and_observed_feedback(self):
+        from sociolab import agent_society as society
+        from sociolab.changes import compare_snapshots
+        actors=("A","B","C","D")
+        journal=society.initialize_society("fictional-agent-society",{a:0 for a in actors},received_at=RECEIPT)
+        origin=journal
+        def social(dataset,tick):
+            # The institution changes the opportunity, not personal choices.
+            prior=society.observe_society(dataset,tick-1)
+            self.assertEqual(prior["tick"],tick-1)
+            if tick==1:
+                return {"activity_type":"workshop","invited":list(actors),"capacity":3}
+            if tick==2:
+                return {"activity_type":"joint-task","invited":list(actors),"capacity":4}
+            return {"activity_type":"community-meeting","invited":["A","C","D"],"capacity":3}
+        def personal(actor):
+            def decide(view):
+                self.assertEqual(view["actor"],actor)
+                self.assertNotIn("other_actor_behavior",view)
+                tick=view["tick"]
+                partners={
+                    1:{"A":["B"],"B":["A"],"C":["B"],"D":["C"]},
+                    2:{"B":["C"],"C":["B"]},
+                    3:{"A":["C"],"C":["A","D"],"D":["C"]}
+                }[tick].get(actor,[])
+                attend=bool(partners)
+                # B's own realized interaction history drives a later
+                # declared behavior update; the institution cannot set it.
+                level=min(4,view["behavior"]+int(bool(view["history"])))
+                if tick==2 and actor=="B":
+                    self.assertIn("A",view["neighbors"])
+                    self.assertTrue(any(r["kind"]=="interaction.observed" for r in view["history"]))
+                withdraw=["B"] if actor=="A" and tick==2 else []
+                return {"attend":attend,"behavior":level,"collaborate_with":partners,"withdraw_from":withdraw}
+            return decide
+        policies={a:personal(a) for a in actors}
+        snapshots=[society.observe_society(journal,0)]
+        audits=[]
+        for tick in range(1,4):
+            previous=journal
+            journal,audit=society.advance_society(journal,social,policies,received_at=LATER)
+            audits.append(audit)
+            snapshots.append(society.observe_society(journal,tick))
+            self.assertEqual(journal.records[:len(previous.records)],previous.records)
+            self.assertEqual(audit["previous_journal_hash"],previous.content_hash)
+            self.assertEqual(audit["journal_hash"],journal.content_hash)
+            self.assertTrue(all(r["source"]["evidence_ref"]==audit["decision_hash"]
+                for r in journal.records[len(previous.records):]))
+        expected=[set(),{("A","B")},{("B","C")},{("A","C"),("B","C"),("C","D")}]
+        for snapshot,edges in zip(snapshots,expected):
+            self.assertTrue(snapshot["relation"].coverage_complete)
+            self.assertEqual({tuple(sorted(e)) for e in snapshot["relation"].to_graph().edges},edges)
+        self.assertEqual(audits[0]["attended"],["A","B","C"])
+        self.assertEqual(audits[0]["capacity_denied"],["D"])
+        self.assertEqual(audits[0]["realized_collaborations"],[["A","B"]])
+        self.assertEqual(audits[1]["removed_relations"],[["A","B"]])
+        self.assertEqual(audits[1]["added_relations"],[["B","C"]])
+        self.assertEqual(snapshots[1]["behavior"]["B"],0)
+        self.assertEqual(snapshots[2]["behavior"]["B"],1)
+        self.assertEqual(snapshots[3]["behavior"]["B"],2)
+        participation=snapshots[1]["participation"].to_graph()
+        self.assertEqual(set(participation.neighbors("@activity:1")),{"A","B","C"})
+        self.assertEqual(set(snapshots[1]["interactions"].to_graph().edges),{("A","B"),("B","A")})
+        report=compare_snapshots(snapshots[1]["relation"],snapshots[2]["relation"],algorithm="greedy")
+        self.assertFalse(report["causal_effect_identified"])
+        historical=society.observe_society(EventDataset.from_mapping(journal.to_dict()),1)
+        self.assertEqual(historical["behavior"],snapshots[1]["behavior"])
+        self.assertEqual(set(historical["relation"].to_graph().edges),set(snapshots[1]["relation"].to_graph().edges))
+        self.assertEqual(origin.origin,"simulation_export")
+        before=journal.content_hash
+        forged={**policies,"A":lambda view:{"attend":True,"behavior":0,"collaborate_with":[],"withdraw_from":[]}}
+        with self.assertRaisesRegex(ValueError,"invitation"):
+            society.advance_society(journal,lambda dataset,tick:None,forged,received_at=LATER)
+        self.assertEqual(journal.content_hash,before)
+        print("AGENT_SOCIETY_EVOLUTION_JSON="+json.dumps({
+            "ticks":[s["tick"] for s in snapshots],"edge_counts":[len(e) for e in expected],
+            "behavior_B":[s["behavior"]["B"] for s in snapshots],
+            "capacity_denied":audits[0]["capacity_denied"],"explicit_withdrawal":audits[1]["removed_relations"],
+            "journal_hash":journal.content_hash,"forecast_or_evaluation_required":False},sort_keys=True),flush=True)
+
+
 if __name__ == "__main__":
     unittest.main()
