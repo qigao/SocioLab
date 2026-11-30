@@ -271,6 +271,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     key_score = key_actions.add_parser("score", help="score a supplied group using original NetworkX")
     key_score.add_argument("snapshot")
     key_score.add_argument("--members", nargs="+", required=True)
+    society = commands.add_parser("society", help="observe an executed fictional agent society")
+    society_actions = society.add_subparsers(dest="action", required=True)
+    society_observe = society_actions.add_parser("observe", help="replay committed society rounds as JSON or standalone HTML")
+    society_observe.add_argument("dataset", help="private current agent society journal JSON")
+    society_observe.add_argument("--format", choices=("json","html"), default="json")
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -513,7 +518,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     threshold.add_argument("--steps", type=int, required=True)
     threshold.add_argument("--random-seed", type=int, default=0)
     args = parser.parse_args(argv)
-    if args.command == "tracking":
+    if args.command == "society":
+        from .agent_observer import SocietyObserver
+        from .events import load_event_dataset
+        try:
+            report = SocietyObserver().refresh(load_event_dataset(args.dataset))
+            if args.format == "html":
+                from .agent_observer_html import render_society_html
+                sys.stdout.write(render_society_html(report))
+                return 0
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    elif args.command == "tracking":
         from .events import load_event_dataset
         from .tracking_store import initialize_tracking_store, consume_tracking_stream, inspect_tracking_store
 
