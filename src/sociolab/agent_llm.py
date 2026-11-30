@@ -94,7 +94,7 @@ not mean attendance. Return only the requested JSON decision."""
 
 SOCIAL_SYSTEM="""You are one fictional institution in a social experiment.
 Use your charter, explicit resource and capacity limits, public roster,
-previous cooperation graph, public context and your own remembered prior
+previous cooperation graph, public organization_context, public context and your own remembered prior
 institutional decisions (including declines) to choose whether to offer
 one activity. Consider how your past decisions relate to your charter.
 Choose one first invitee from the public roster. Under additional, give

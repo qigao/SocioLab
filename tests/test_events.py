@@ -1935,10 +1935,10 @@ class AgentSocietyTest(unittest.TestCase):
                 options=group["organization_relation_options"]
                 kind=None
                 terms=None
-                if actor=="A" and tick in (3,11):
+                if actor=="A" and tick in (3,11,15):
                     kind="alliance_offer"
                     terms={"counterparties":options["alliance_counterparties"],
-                        "purpose":"share knowledge" if tick==3 else "second invitation"}
+                        "purpose":{3:"share knowledge",11:"second invitation",15:"third invitation"}[tick]}
                 if (actor,tick) in (("C",5),("E",7),("C",13),("E",13),("E",9)):
                     kind={5:"alliance_accept",7:"alliance_accept",9:"alliance_exit",
                         13:"alliance_accept" if actor=="C" else "alliance_decline"}[tick]
@@ -1959,12 +1959,12 @@ class AgentSocietyTest(unittest.TestCase):
                         "kind":kind,"terms":terms}
                     schema=llm._personal_schema(view)
                     self.assertIn(kind,json.dumps(schema))
-                ballots={4:"AB",6:"CDEF",8:"CDEF",10:"CDEF",12:"ABEF",14:"CDEF"}
+                ballots={4:"AB",6:"CDEF",8:"CDEF",10:"CDEF",12:"ABEF",14:"CDEF",16:"AB"}
                 if actor in ballots.get(tick,""):
                     ids=group["allowed_motion_votes"]
                     self.assertEqual(len(ids),1)
                     result["collective_votes"]={ids[0]:{"approve":True,"resource_units":0}}
-                if actor=="D" and tick==15:
+                if actor=="D" and tick==17:
                     result["collective_responses"]={group["proposal_record_id"]:"withdraw"}
             if actor=="A" and view["organization_context"]["alliances"]:
                 result["behavior"]=2
@@ -1972,7 +1972,7 @@ class AgentSocietyTest(unittest.TestCase):
             return result
 
         policies={a:policy for a in actors}
-        for tick in range(1,17):
+        for tick in range(1,19):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
             report=observer.refresh(journal)
@@ -2006,9 +2006,11 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(networks[12]["stance_edges"],[])
         self.assertEqual(networks[14]["alliances"][1]["status"],"declined")
         self.assertEqual(len(networks[14]["alliances"][1]["authorizations"]),1)
-        self.assertEqual(networks[15]["alliances"][0]["status"],"terminated")
-        self.assertEqual(networks[15]["alliances"][0]["departures"][-1]["reason"],"dissolution")
-        self.assertEqual(networks[15]["alliance_memberships"],[])
+        self.assertEqual(networks[16]["alliances"][2]["status"],"offered")
+        self.assertEqual(networks[17]["alliances"][2]["status"],"cancelled_authority")
+        self.assertEqual(networks[17]["alliances"][0]["status"],"terminated")
+        self.assertEqual(networks[17]["alliances"][0]["departures"][-1]["reason"],"dissolution")
+        self.assertEqual(networks[17]["alliance_memberships"],[])
         for f in frames:
             self.assertEqual(f["graphs"]["relation"]["edges"],[])
             self.assertEqual(f["organization_network"]["edges"],[])

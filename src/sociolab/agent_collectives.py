@@ -97,6 +97,7 @@ def _vote_terms(vote,motion):
         raise ValueError("invalid collective approval or resource pledge")
     if motion["kind"]!="activity" and units!=0:
         raise ValueError("constitution votes cannot pledge resources" if motion["kind"]=="constitution"
+            else "organization relation votes cannot pledge resources" if motion["kind"] in organization_relations.KINDS
             else "agreement votes cannot pledge resources")
 
 
@@ -133,7 +134,7 @@ def agreement_options(groups,group_id):
     return {"counterparties":peers,"accept":accept,"end":end}
 
 
-def _agreement_reference(motion,groups):
+def _external_relation_reference(motion,groups):
     kind=motion["kind"]
     if kind in organization_relations.KINDS:
         organization_relations.validate_reference(motion,groups)
@@ -323,7 +324,7 @@ def _governance_intents(groups,rows):
                 raise ValueError("collective motion electorate must match prior membership")
             group=groups[group_id]
             _motion_terms(p,group["members"])
-            _agreement_reference(p,groups)
+            _external_relation_reference(p,groups)
             if (p["constitution_record_id"]!=group["constitution_record_id"] or
                     p["approval_rule"]!=_approval_rule(group,p)):
                 raise ValueError("collective motion must bind the governing constitution and approval rule")
@@ -490,7 +491,7 @@ def validate_governance_decision(motion,votes,actor,groups):
         if type(key) is not str or key not in by_id or not can_propose_motion(by_id[key],actor):
             raise ValueError("collective motion is not eligible at the prior committed tick")
         _motion_terms(motion,by_id[key]["members"])
-        _agreement_reference(motion,by_id)
+        _external_relation_reference(motion,by_id)
     if type(votes) is not dict or len(votes)>MAX_RESPONSES:
         raise ValueError("collective vote budget exceeded")
     allowed={m["motion_record_id"]:m for g in groups for m in g["motions"] if can_vote(m,actor)}

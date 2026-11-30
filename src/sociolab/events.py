@@ -466,6 +466,7 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                 raise ValueError("collective vote requires an eligible named member")
             if prior["kind"]!="activity" and payload["resource_units"]!=0:
                 raise ValueError("constitution votes cannot pledge resources" if prior["kind"]=="constitution"
+                    else "organization relation votes cannot pledge resources" if prior["kind"] in organization_relations.KINDS
                     else "agreement votes cannot pledge resources")
         elif prior["kind"]!="activity":
             raise ValueError("only an activity motion can execute an institutional offer")
