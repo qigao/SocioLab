@@ -917,5 +917,124 @@ class AgentSocietyTest(unittest.TestCase):
             "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
 
 
+    def test_local_llm_society_http_actions_and_committed_publication(self):
+        """Exercise actual HTTP, not actual inference: the server scripts decisions."""
+        from contextlib import redirect_stdout
+        from http.server import BaseHTTPRequestHandler,HTTPServer
+        from io import StringIO
+        from tempfile import TemporaryDirectory
+        from threading import Thread
+        from pathlib import Path
+        from sociolab import agent_llm as llm,agent_society as society
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.cli import main
+        from sociolab.events import load_event_dataset
+        from sociolab.snapshots import content_hash
+        calls=[]
+        failing={"tick":None}
+        alias="fixture-local-chat"
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):
+                pass
+            def do_POST(self):
+                request=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                context=json.loads(request["messages"][1]["content"])
+                calls.append({"path":self.path,"request":request,"context":context})
+                if "organizer" in context:
+                    value={"opportunity":{"activity_type":"joint workshop","invited":["A","B"],
+                        "capacity":2,"resource_budget":5 if failing["tick"]==context["tick"] else 4,
+                        "resource_per_attendee":2}}
+                else:
+                    view=context["perception"]
+                    actor=view["actor"]
+                    messages=[]
+                    if actor=="A" and view["tick"]==1:
+                        messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop"}]
+                    received=any(m["sender"]=="A" and m["text"]=="一起合作。" for m in view["messages"])
+                    value={"activity":view["opportunities"][0]["activity"],
+                        "behavior":1 if actor=="B" and received else view["behavior"],
+                        "goal":"continue cooperation" if actor=="B" and received else view["goal"],
+                        "collaborate_with":["B" if actor=="A" else "A"],
+                        "withdraw_from":[],"messages":messages}
+                result={"model":alias,"choices":[{"finish_reason":"stop",
+                    "message":{"content":json.dumps(value,ensure_ascii=False),
+                    "reasoning_content":"fixture hidden reasoning, never exported"}}]}
+                data=json.dumps(result,ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        configuration={"schema":llm.CONFIG,"run_id":"llm-fictional-fixture","rounds":2,
+            "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
+                "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
+            "social_agents":{"workshop":{"charter":"provide cooperation opportunities",
+                "resource_limit":4,"capacity_limit":2}}}
+        with TemporaryDirectory() as directory, HTTPServer(("127.0.0.1",0),Handler) as server:
+            directory=Path(directory)
+            model=directory/"fixture.gguf"
+            # Deliberately not a model. This verifies transport/identity metadata.
+            model.write_bytes(b"fictional test file, no actual inference")
+            config_path=directory/"configuration.json"
+            config_path.write_text(json.dumps(configuration),encoding="utf-8")
+            destination=directory/"run"
+            worker=Thread(target=server.serve_forever,kwargs={"poll_interval":.01})
+            worker.start()
+            try:
+                output=StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(["society","run",str(config_path),str(destination),
+                        "--port",str(server.server_port),"--model",alias,"--model-file",str(model)]),0)
+                summary=json.loads(output.getvalue())
+                journal=load_event_dataset(destination/"society.json")
+                private=json.loads((destination/"private-run.json").read_text(encoding="utf-8"))
+                self.assertEqual(summary["completed_rounds"],2)
+                self.assertEqual(summary["journal_hash"],journal.content_hash)
+                self.assertEqual(private["journal_hash"],journal.content_hash)
+                self.assertEqual(private["evidence_hash"],content_hash(
+                    {k:v for k,v in private.items() if k!="evidence_hash"}))
+                self.assertEqual(len(calls),6)
+                self.assertEqual([c["path"] for c in calls],["/v1/chat/completions"]*6)
+                for c in calls:
+                    self.assertEqual(c["request"]["model"],alias)
+                    self.assertEqual(c["request"]["response_format"]["type"],"json_object")
+                    self.assertFalse(c["request"]["chat_template_kwargs"]["enable_thinking"])
+                for c in (calls[0],calls[3]):
+                    self.assertNotIn("persona",c["context"])
+                    self.assertNotIn("B-private-goal",json.dumps(c["context"],ensure_ascii=False))
+                    self.assertNotIn("一起合作。",json.dumps(c["context"],ensure_ascii=False))
+                self.assertEqual(calls[2]["context"]["perception"]["messages"],[])
+                self.assertNotIn("B-private-persona",json.dumps(calls[1]["context"]))
+                self.assertEqual([m["text"] for m in calls[5]["context"]["perception"]["messages"]],
+                    ["一起合作。"])
+                self.assertNotIn("fixture hidden reasoning",json.dumps(private))
+                self.assertEqual([len(r["inference_traces"]) for r in private["rounds"]],[3,3])
+                observed=SocietyObserver().refresh(journal)
+                self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in observed["frames"]],[0,1,1])
+                self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
+                    for f in observed["frames"]],[0,0,1])
+                self.assertEqual(set(private["bodies"].values()),{"一起合作。"})
+                # Reject invalid institutional model output, retaining only the
+                # prior successful observation head; no substitute policy.
+                failing["tick"]=2
+                rejected=directory/"rejected"
+                provider=llm.LocalSocietyChat(server.server_port,alias,str(model))
+                with self.assertRaisesRegex(ValueError,"exceeded declared institutional limits"):
+                    llm.run_local_society_directory(configuration,provider,rejected)
+                retained=load_event_dataset(rejected/"society.json")
+                retained_evidence=json.loads((rejected/"private-run.json").read_text(encoding="utf-8"))
+                self.assertEqual(max(r["occurred_at"] for r in retained.records),1)
+                self.assertEqual(len(retained_evidence["rounds"]),1)
+                self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
+                print("AGENT_LOCAL_LLM_HTTP_JSON="+json.dumps({
+                    "transport_fixture_not_model_inference":True,"completed_rounds":2,
+                    "decisions":6,"failed_round_not_committed":True,
+                    "private_memory_and_social_context_separated":True,
+                    "observer_journal_hash":journal.content_hash},sort_keys=True),flush=True)
+            finally:
+                server.shutdown()
+                worker.join(timeout=10)
+
+
 if __name__ == "__main__":
     unittest.main()
