@@ -153,3 +153,17 @@ S1e.1: [researcher-selected phenomena and independent experiments](agent-phenome
 adds exact case selection and pre-phenomenon fictional experiment forks.
 No automatic prediction evaluation. The pre-R7 model-evaluation removal
 audit remains outstanding.
+
+
+### Organizational evolution (S2b.5c)
+
+Every frame now includes an `organization_network` derived from committed
+collective motions and votes: formed/dissolved organization identities,
+current person–organization memberships, historical agreement states and
+active organization edges. The organization panel presents these layers
+alongside the existing personal networks, governance and activity views.
+Each agreement references its exact offer and acceptance motion records;
+treasuries separately expose member contributions, actual spending,
+transferred in/out, reservations and remaining balance. The deterministic
+fixture is fictional evidence only; it does not evaluate an LLM or infer
+real-world causal effects.

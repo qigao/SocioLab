@@ -1514,7 +1514,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(groups[6]["motions"][0]["status"],"approved")
         self.assertEqual(groups[6]["motions"][0]["terms"]["resource_budget"],4)
         self.assertEqual(groups[6]["motions"][0]["credited_units"],8)
-        self.assertEqual(groups[6]["treasury"],{"contributed":8,"spent":0,"reserved":4,
+        self.assertEqual(groups[6]["treasury"],{"contributed":8,"spent":0,"reserved":4,"transferred_in":0,"transferred_out":0,
             "balance":8,"available":4,"frozen":False})
         self.assertEqual(groups[7]["motions"][0]["status"],"executed")
         self.assertEqual(groups[7]["motions"][0]["executed_tick"],7)
@@ -1522,7 +1522,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(frames[7]["institutional"][0]["attended"],["A","B"])
         self.assertEqual(frames[7]["institutional"][0]["resource_used"],4)
         self.assertEqual(frames[7]["institutional"][0]["resource_remaining"],0)
-        self.assertEqual(groups[7]["treasury"],{"contributed":8,"spent":4,"reserved":0,
+        self.assertEqual(groups[7]["treasury"],{"contributed":8,"spent":4,"reserved":0,"transferred_in":0,"transferred_out":0,
             "balance":4,"available":4,"frozen":False})
         self.assertEqual(audits[6]["activities"][0]["denied"],[
             {"actor":"C","reason":"RESOURCE_BUDGET"}])
@@ -1534,23 +1534,23 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(groups[11]["treasury"],groups[7]["treasury"])
         self.assertEqual(groups[13]["motions"][3]["status"],"approved")
         self.assertEqual(groups[13]["motions"][3]["credited_units"],0)
-        self.assertEqual(groups[13]["treasury"],{"contributed":8,"spent":4,"reserved":3,
+        self.assertEqual(groups[13]["treasury"],{"contributed":8,"spent":4,"reserved":3,"transferred_in":0,"transferred_out":0,
             "balance":4,"available":1,"frozen":False})
         self.assertEqual(groups[14]["motions"][3]["status"],"executed")
         self.assertEqual(groups[14]["motions"][3]["resource_used"],1)
         self.assertEqual(frames[14]["institutional"][0]["attended"],["A"])
         self.assertEqual(frames[14]["institutional"][0]["resource_remaining"],2)
-        self.assertEqual(groups[14]["treasury"],{"contributed":8,"spent":5,"reserved":0,
+        self.assertEqual(groups[14]["treasury"],{"contributed":8,"spent":5,"reserved":0,"transferred_in":0,"transferred_out":0,
             "balance":3,"available":3,"frozen":False})
         self.assertEqual(groups[16]["motions"][4]["status"],"unfunded")
         self.assertEqual(groups[16]["motions"][4]["credited_units"],0)
         self.assertEqual(groups[16]["treasury"],groups[14]["treasury"])
         self.assertEqual(groups[17]["status"],"dissolved")
-        self.assertEqual(groups[18]["treasury"],{"contributed":8,"spent":5,"reserved":0,
+        self.assertEqual(groups[18]["treasury"],{"contributed":8,"spent":5,"reserved":0,"transferred_in":0,"transferred_out":0,
             "balance":3,"available":0,"frozen":True})
         for group in groups[1:]:
             account=group["treasury"]
-            self.assertEqual(account["contributed"]-account["spent"],account["balance"])
+            self.assertEqual(account["contributed"]+account["transferred_in"]-account["transferred_out"]-account["spent"],account["balance"])
             self.assertLessEqual(account["reserved"],account["balance"])
         self.assertEqual([len(f["institutional"]) for f in frames],
             [int(i in (1,7,14)) for i in range(19)])
@@ -1758,6 +1758,139 @@ class AgentSocietyTest(unittest.TestCase):
         output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
         if output_dir:
             root=Path(output_dir)/"constitution"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+    def test_bilateral_organization_agreements_and_transfer_conservation(self):
+        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab.agent_observer_html import render_society_html
+        actors=("A","B","C","D")
+        journal=society.initialize_society("fictional-bilateral-organizations",
+            {a:{"behavior":0,"goal":"voluntary cooperation"} for a in actors},received_at=RECEIPT)
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"founding discussion","invited":list(actors),
+                "capacity":4,"resource_budget":4,"resource_per_attendee":1}
+
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            groups=view["collectives"]
+            result={"activity":view["opportunities"][0]["activity"] if tick==1 else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},
+                "collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in ("A","C"):
+                result["collective_proposal"]={"name":"studio" if actor=="A" else "library",
+                    "charter":"Voluntary resource sharing","invitees":["B" if actor=="A" else "D"]}
+            if tick==2 and actor in ("B","D"):
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if tick==3 and actor=="A":
+                result["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
+                    "kind":"activity","terms":{"activity_type":"treasury funding","capacity":2,
+                        "resource_budget":0,"resource_per_attendee":1}}
+            if tick in (6,13,17,19) and actor=="A":
+                peer=groups[0]["agreement_options"]["counterparties"][0]["proposal_record_id"]
+                result["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
+                    "kind":"agreement_offer","terms":{"counterparty":peer,"purpose":"share tools",
+                        "resource_units":{6:3,13:99,17:2,19:1}[tick]}}
+            if tick in (8,15,21) and actor=="C":
+                offers=groups[0]["agreement_options"]["accept"]
+                self.assertEqual(len(offers),1)
+                result["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
+                    "kind":"agreement_accept","terms":{"offer_record_id":offers[0]["offer_record_id"]}}
+            if tick==11 and actor=="C":
+                ends=groups[0]["agreement_options"]["end"]
+                self.assertEqual(len(ends),1)
+                result["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
+                    "kind":"agreement_end","terms":{"offer_record_id":ends[0]["offer_record_id"]}}
+            ballots={4:("A","B"),7:("A","B"),9:("C",),10:("D",),12:("C","D"),
+                14:("A","B"),16:("C","D"),18:("A","B"),20:("A","B"),22:("C","D")}
+            if actor in ballots.get(tick,()):
+                ids=groups[0]["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                result["collective_votes"]={ids[0]:{"approve":not(tick==18 and actor=="B"),
+                    "resource_units":(6 if actor=="A" else 4) if tick==4 else 0}}
+            if tick==22 and actor=="B":
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"withdraw"}
+            return result
+
+        policies={a:policy for a in actors}
+        for tick in range(1,23):
+            journal,audit,bodies=society.advance_society(journal,
+                {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==7:
+                offer=frames[-1]["organization_network"]["agreements"][0]["offer_record_id"]
+                def unauthorized(view):
+                    result=policy(view)
+                    result["collective_motion"]={"proposal_record_id":view["collectives"][0]["proposal_record_id"],
+                        "kind":"agreement_accept","terms":{"offer_record_id":offer}}
+                    return result
+                with self.assertRaisesRegex(ValueError,"not authorized for the prior offer"):
+                    society.advance_society(journal,{}, {**policies,"A":unauthorized},bodies=bodies,received_at=LATER)
+            if tick==8:
+                def pledged(view):
+                    result=policy(view)
+                    next(iter(result["collective_votes"].values()))["resource_units"]=1
+                    return result
+                with self.assertRaisesRegex(ValueError,"agreement votes cannot pledge"):
+                    society.advance_society(journal,{}, {**policies,"C":pledged},bodies=bodies,received_at=LATER)
+
+        def groups(tick):
+            return {g["name"]:g for g in frames[tick]["collectives"]}
+        self.assertEqual(len(frames[2]["organization_network"]["memberships"]),4)
+        self.assertEqual(groups(5)["studio"]["treasury"]["balance"],10)
+        self.assertEqual(frames[7]["organization_network"]["agreements"][0]["status"],"offered")
+        self.assertEqual(groups(9)["studio"]["treasury"]["balance"],10)
+        self.assertEqual(groups(9)["library"]["treasury"]["balance"],0)
+        self.assertEqual(len(frames[9]["organization_network"]["edges"]),0)
+        self.assertEqual(groups(10)["studio"]["treasury"]["balance"],7)
+        self.assertEqual(groups(10)["library"]["treasury"]["balance"],3)
+        self.assertEqual(len(frames[10]["organization_network"]["edges"]),1)
+        self.assertEqual(frames[12]["organization_network"]["agreements"][0]["status"],"terminated")
+        self.assertEqual(len(frames[12]["organization_network"]["edges"]),0)
+        self.assertEqual([a["status"] for a in frames[22]["organization_network"]["agreements"]],
+            ["terminated","unfunded","rejected","cancelled_membership"])
+        self.assertEqual(groups(22)["studio"]["treasury"]["available"],0)
+        self.assertEqual(groups(22)["studio"]["treasury"]["balance"],7)
+        self.assertEqual(groups(22)["library"]["treasury"]["balance"],3)
+        for frame in frames:
+            accounts=[g["treasury"] for g in frame["collectives"]]
+            self.assertEqual(sum(a["transferred_in"] for a in accounts),sum(a["transferred_out"] for a in accounts))
+            self.assertEqual(sum(a["balance"] for a in accounts),sum(a["contributed"]-a["spent"] for a in accounts))
+            self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in accounts))
+            self.assertEqual(frame["graphs"]["relation"]["edges"],[])
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        corrupted=journal.to_dict()
+        motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
+            and r["payload"]["kind"]=="agreement_accept")
+        motion["payload"]["terms"]["offer_record_id"]=motion["record_id"]
+        with self.assertRaises(ValueError):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        html=render_society_html(report)
+        self.assertIn("Organization network and agreements",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
+            "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
+            "active_edges":[len(f["organization_network"]["edges"]) for f in frames],
+            "agreements":frames[-1]["organization_network"]["agreements"],
+            "accounts":{name:g["treasury"] for name,g in groups(22).items()},
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_AGREEMENTS_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"agreements"
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
                     ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):

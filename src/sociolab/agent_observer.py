@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v8"
+SCHEMA="sociolab.agent-society-observation.v9"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -111,6 +111,7 @@ def _frame(dataset,tick,records,previous):
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],
+        "organization_network":observed["organization_network"],
         "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous),
         "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],

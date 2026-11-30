@@ -19,6 +19,7 @@ ORGANIZER_PREFIX="@collective:"
 MAX_MEMBER_UNITS=125000
 MAX_RESOURCE_UNITS=1000000
 ACTIVITY_RULES=("unanimous","majority")
+AGREEMENT_KINDS=("agreement_offer","agreement_accept","agreement_end")
 
 
 def allowed_responses(group,actor):
@@ -55,6 +56,18 @@ def _motion_terms(motion,members):
                 len(charter.encode("utf-8"))>1024 or terms["activity_rule"] not in ACTIVITY_RULES):
             raise ValueError("invalid collective constitution terms")
         return
+    if motion["kind"] in AGREEMENT_KINDS:
+        if motion["kind"]=="agreement_offer":
+            if (type(terms) is not dict or set(terms)!={"counterparty","purpose","resource_units"} or
+                    type(terms["counterparty"]) is not str or not terms["counterparty"] or
+                    type(terms["purpose"]) is not str or not terms["purpose"] or
+                    terms["purpose"].strip()!=terms["purpose"] or len(terms["purpose"].encode("utf-8"))>256 or
+                    type(terms["resource_units"]) is not int or not 0<=terms["resource_units"]<=MAX_RESOURCE_UNITS):
+                raise ValueError("invalid organizational agreement offer terms")
+        elif (type(terms) is not dict or set(terms)!={"offer_record_id"} or
+                type(terms["offer_record_id"]) is not str or not terms["offer_record_id"]):
+            raise ValueError("organizational agreement requires an exact offer record")
+        return
     if (motion["kind"]!="activity" or type(terms) is not dict or
             set(terms)!={"activity_type","capacity","resource_budget","resource_per_attendee"}):
         raise ValueError("collective motion requires typed activity or constitution terms")
@@ -78,12 +91,136 @@ def _vote_terms(vote,motion):
     if (type(vote["approve"]) is not bool or type(units) is not int or
             not 0<=units<=MAX_MEMBER_UNITS or (not vote["approve"] and units!=0)):
         raise ValueError("invalid collective approval or resource pledge")
-    if motion["kind"]=="constitution" and units!=0:
-        raise ValueError("constitution votes cannot pledge resources")
+    if motion["kind"]!="activity" and units!=0:
+        raise ValueError("constitution votes cannot pledge resources" if motion["kind"]=="constitution"
+            else "agreement votes cannot pledge resources")
 
 
 def _approval_rule(group,motion):
-    return "unanimous" if motion["kind"]=="constitution" else group["activity_rule"]
+    return group["activity_rule"] if motion["kind"]=="activity" else "unanimous"
+
+
+def _available(treasury):
+    return (treasury["contributed"]+treasury["transferred_in"]-treasury["transferred_out"]
+        -treasury["spent"]-treasury["reserved"])
+
+
+def _offers(groups):
+    return {m["motion_record_id"]:(g,m) for g in groups.values() for m in g["motions"]
+        if m["kind"]=="agreement_offer"}
+
+
+def agreement_options(groups,group_id):
+    """Public formed counterpart identities and exact actionable bilateral offers."""
+    peers=[{"proposal_record_id":key,"name":g["name"],"charter":g["charter"]}
+        for key,g in sorted(groups.items()) if key!=group_id and g["status"]=="formed"]
+    accept=[]
+    end=[]
+    for key,(g,m) in sorted(_offers(groups).items()):
+        source=g["proposal_record_id"]
+        target=m["terms"]["counterparty"]
+        item={"offer_record_id":key,"source":source,"target":target,
+            "purpose":m["terms"]["purpose"],"resource_units":m["terms"]["resource_units"]}
+        if m["status"]=="offered" and target==group_id:
+            accept.append(item)
+        if (m["status"]=="offered" and source==group_id or
+                m["status"]=="active" and group_id in (source,target)):
+            end.append(item)
+    return {"counterparties":peers,"accept":accept,"end":end}
+
+
+def _agreement_reference(motion,groups):
+    kind=motion["kind"]
+    if kind not in AGREEMENT_KINDS:
+        return
+    key=motion["proposal_record_id"]
+    options=agreement_options(groups,key)
+    if kind=="agreement_offer":
+        if motion["terms"]["counterparty"] not in {g["proposal_record_id"] for g in options["counterparties"]}:
+            raise ValueError("agreement requires a distinct formed counterparty")
+    else:
+        action="accept" if kind=="agreement_accept" else "end"
+        if motion["terms"]["offer_record_id"] not in {m["offer_record_id"] for m in options[action]}:
+            raise ValueError("agreement motion is not authorized for the prior offer")
+
+
+def organization_network(groups):
+    """Typed organization and affiliation graph; evidence is the original motion/vote journal."""
+    by_id={g["proposal_record_id"]:g for g in groups}
+    nodes=[{"id":key,"name":g["name"],"status":g["status"]}
+        for key,g in sorted(by_id.items()) if g["formed_tick"] is not None]
+    memberships=[{"person":a,"organization":g["proposal_record_id"]}
+        for g in groups if g["status"]=="formed" for a in g["members"]]
+    agreements=[]
+    for key,(g,m) in sorted(_offers(by_id).items()):
+        agreements.append({"offer_record_id":key,"source":g["proposal_record_id"],
+            "target":m["terms"]["counterparty"],"purpose":m["terms"]["purpose"],
+            "resource_units":m["terms"]["resource_units"],"status":m["status"],
+            "offered_tick":m["approved_tick"],"activated_tick":m.get("activated_tick"),
+            "acceptance_record_id":m.get("acceptance_record_id"),"ended_tick":m.get("ended_tick"),
+            "termination_record_ids":m.get("termination_record_ids",[]),
+            "resource_transferred":m.get("resource_transferred",0)})
+    return {"nodes":nodes,"memberships":memberships,"agreements":agreements,
+        "edges":[{"source":a["source"],"target":a["target"],"offer_record_id":a["offer_record_id"],
+            "acceptance_record_id":a["acceptance_record_id"]} for a in agreements if a["status"]=="active"]}
+
+
+def _resolve_agreements(groups,at):
+    offers=_offers(groups)
+    # Pending external commitments are invalidated if the authorizing constitution
+    # or electorate changes. Executed transfers are never undone on dissolution.
+    for key,(source,offer) in offers.items():
+        target=groups[offer["terms"]["counterparty"]]
+        if offer["status"]=="offered":
+            if (source["status"]!="formed" or target["status"]!="formed" or
+                    source["members"]!=offer["electorate"]):
+                offer.update(status="cancelled_membership",ended_tick=at)
+            elif source["constitution_record_id"]!=offer["constitution_record_id"]:
+                offer.update(status="cancelled_constitution",ended_tick=at)
+        elif offer["status"]=="active" and (source["status"]!="formed" or target["status"]!="formed"):
+            offer.update(status="terminated_dissolution",ended_tick=at)
+    # End authorizations win over simultaneous acceptances; all are recorded.
+    ratified=[(g,m) for g in groups.values() for m in g["motions"] if m["status"]=="ratified"]
+    endings={}
+    for group,m in ratified:
+        if m["kind"]=="agreement_end":
+            endings.setdefault(m["terms"]["offer_record_id"],[]).append(m)
+    for key,ends in sorted(endings.items()):
+        _,offer=offers[key]
+        if offer["status"] in {"offered","active"}:
+            status="terminated" if offer["status"]=="active" else "cancelled_authorization"
+            offer.update(status=status,ended_tick=at,
+                termination_record_ids=sorted(m["motion_record_id"] for m in ends))
+            for m in ends:
+                m.update(status="executed",executed_tick=at)
+        else:
+            for m in ends:
+                m["status"]="cancelled_agreement"
+    # Each source's simultaneous outgoing batch either fits the pre-transfer
+    # available balance or does not execute. Incoming units cannot fund that batch.
+    outgoing={}
+    for group,m in ratified:
+        if m["kind"]!="agreement_accept":
+            continue
+        source,offer=offers[m["terms"]["offer_record_id"]]
+        if offer["status"]!="offered":
+            m["status"]="cancelled_agreement"
+            continue
+        outgoing.setdefault(source["proposal_record_id"],[]).append((group,m,offer))
+    funded={key:sum(offer["terms"]["resource_units"] for _,_,offer in batch)
+        <=_available(groups[key]["treasury"]) for key,batch in outgoing.items()}
+    for key,batch in sorted(outgoing.items()):
+        for group,m,offer in batch:
+            if not funded[key]:
+                m["status"]="unfunded"
+                offer.update(status="unfunded",ended_tick=at)
+                continue
+            units=offer["terms"]["resource_units"]
+            groups[key]["treasury"]["transferred_out"]+=units
+            group["treasury"]["transferred_in"]+=units
+            offer.update(status="active",activated_tick=at,acceptance_record_id=m["motion_record_id"],
+                resource_transferred=units)
+            m.update(status="executed",executed_tick=at,resource_used=units)
 
 
 def approved_activities(groups):
@@ -178,6 +315,7 @@ def _governance_intents(groups,rows):
                 raise ValueError("collective motion electorate must match prior membership")
             group=groups[group_id]
             _motion_terms(p,group["members"])
+            _agreement_reference(p,groups)
             if (p["constitution_record_id"]!=group["constitution_record_id"] or
                     p["approval_rule"]!=_approval_rule(group,p)):
                 raise ValueError("collective motion must bind the governing constitution and approval rule")
@@ -207,10 +345,14 @@ def _resolve_governance(groups,motions,votes,proposals,at):
                 group["constitution_history"].append({"record_id":key,"effective_tick":at,
                     "charter":terms["charter"],"activity_rule":terms["activity_rule"]})
                 motion.update(status="adopted",approved_tick=at)
+            elif motion["kind"]=="agreement_offer":
+                motion.update(status="offered",approved_tick=at)
+            elif motion["kind"] in AGREEMENT_KINDS:
+                motion.update(status="ratified",approved_tick=at)
             else:
                 pledged=sum(v["resource_units"] for v in motion["votes"].values())
                 treasury=group["treasury"]
-                available=treasury["contributed"]-treasury["spent"]-treasury["reserved"]
+                available=_available(treasury)
                 budget=motion["terms"]["resource_budget"]
                 if budget>available+pledged:
                     motion["status"]="unfunded"
@@ -272,6 +414,7 @@ def collective_state(records,tick):
                     group["closed_tick"]=at
                     group["members"]=[]
         _resolve_governance(groups,motions,votes,proposals,at)
+        _resolve_agreements(groups,at)
         for record in rows:
             if record["kind"]!=PROPOSAL:
                 continue
@@ -286,10 +429,10 @@ def collective_state(records,tick):
                 "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
                 "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
                 "closed_tick":None,"last_change_tick":at,"response_records":[],"motions":[],
-                "treasury":{"contributed":0,"spent":0,"reserved":0}}
+                "treasury":{"contributed":0,"spent":0,"reserved":0,"transferred_in":0,"transferred_out":0}}
     for group in groups.values():
         treasury=group["treasury"]
-        balance=treasury["contributed"]-treasury["spent"]
+        balance=_available(treasury)+treasury["reserved"]
         treasury.update(balance=balance,available=balance-treasury["reserved"] if group["status"]=="formed" else 0,
             frozen=group["status"]=="dissolved")
     return list(groups.values())
@@ -299,6 +442,7 @@ def personal_collectives(groups,actor):
     """Expose only actionable groups and the actor's own allowed responses."""
     return [{**group,"allowed_responses":allowed_responses(group,actor),
         "can_propose_motion":can_propose_motion(group,actor),
+        "agreement_options":agreement_options({g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
         "allowed_motion_votes":[m["motion_record_id"] for m in group["motions"] if can_vote(m,actor)]}
         for group in groups
         if (group["status"]=="pending" and actor in group["consents"] or
@@ -335,6 +479,7 @@ def validate_governance_decision(motion,votes,actor,groups):
         if type(key) is not str or key not in by_id or not can_propose_motion(by_id[key],actor):
             raise ValueError("collective motion is not eligible at the prior committed tick")
         _motion_terms(motion,by_id[key]["members"])
+        _agreement_reference(motion,by_id)
     if type(votes) is not dict or len(votes)>MAX_RESPONSES:
         raise ValueError("collective vote budget exceeded")
     allowed={m["motion_record_id"]:m for g in groups for m in g["motions"] if can_vote(m,actor)}

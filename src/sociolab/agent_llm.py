@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v7"
-RUN="sociolab.agent-llm-run.v7"
+CONFIG="sociolab.agent-llm-society.v8"
+RUN="sociolab.agent-llm-run.v8"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -54,7 +54,16 @@ eligible proposal_record_id, kind and terms, or null. Activity terms
 specify activity_type, capacity, resource_budget (0–1000000) and positive
 resource_per_attendee. Constitution terms specify a new charter and
 activity_rule (unanimous or majority); constitution changes always require
-unanimous consent and zero resource pledges. For collective_votes, use
+unanimous consent and zero resource pledges. To establish an organizational
+agreement, choose agreement_offer with counterparty (formed group ID),
+purpose, and resource_units (0–1000000 from your own group to the other).
+Only its named counterparty can propose agreement_accept with the exact
+offer_record_id. Either party can authorize agreement_end for an active
+agreement, and the source can withdraw an outstanding offer. Use only
+the listed agreement_options. All such motions need unanimous votes
+with zero pledges, and no transfer occurs until both approvals and funds
+are present. Ending an agreement does not reverse a settled transfer.
+For collective_votes, use
 eligible motion IDs from allowed_motion_votes, each with approve and
 resource_units. Activity votes approve with 0–125000 fictional resource
 units; rejection pledges zero. Follow the motion's frozen approval_rule:
@@ -139,10 +148,20 @@ def _personal_schema(view):
                 motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["constitution"]},
                     "terms":_object({"charter":{"type":"string","minLength":1,"maxLength":1024},
                         "activity_rule":{"enum":list(society.collectives.ACTIVITY_RULES)}})}))
+                options=g["agreement_options"]
+                if options["counterparties"]:
+                    motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["agreement_offer"]},
+                        "terms":_object({"counterparty":{"enum":[p["proposal_record_id"] for p in options["counterparties"]]},
+                            "purpose":{"type":"string","minLength":1,"maxLength":256},
+                            "resource_units":_integer(0,society.collectives.MAX_RESOURCE_UNITS)})}))
+                for action in ("accept","end"):
+                    if options[action]:
+                        motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["agreement_"+action]},
+                            "terms":_object({"offer_record_id":{"enum":[p["offer_record_id"] for p in options[action]]}})}))
             for m in g["motions"]:
                 if m["motion_record_id"] not in g["allowed_motion_votes"]:
                     continue
-                units={"enum":[0]} if m["kind"]=="constitution" else _integer(0,society.collectives.MAX_MEMBER_UNITS)
+                units={"enum":[0]} if m["kind"]!="activity" else _integer(0,society.collectives.MAX_MEMBER_UNITS)
                 vote_options[m["motion_record_id"]]={"anyOf":[_object({"approve":{"enum":[True]},"resource_units":units}),
                     _object({"approve":{"enum":[False]},"resource_units":{"enum":[0]}})]}
         branches.append(_object({"activity":{"enum":[activity]},
