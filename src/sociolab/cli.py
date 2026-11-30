@@ -290,6 +290,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_compare.add_argument("case", help="selected phenomenon JSON")
     society_compare.add_argument("manifest", help="scenario manifest with journal paths and exact fork lineages")
     society_compare.add_argument("--format", choices=("json","html"), default="json")
+    society_run = society_actions.add_parser("run", help="execute a fictional society with an explicit local LLM")
+    society_run.add_argument("configuration")
+    society_run.add_argument("output_directory")
+    society_run.add_argument("--port", type=int, required=True)
+    society_run.add_argument("--model", required=True, help="local server model alias")
+    society_run.add_argument("--model-file", required=True, help="absolute operator-declared GGUF path")
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -539,6 +545,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.action == "serve":
                 from .agent_observer_live import serve_society
                 serve_society(args.dataset,port=args.port)
+                return 0
+            if args.action == "run":
+                from .agent_llm import LocalSocietyChat,run_local_society_directory
+                with Path(args.configuration).open(encoding="utf-8") as stream:
+                    configuration=json.load(stream,object_pairs_hook=unique_object)
+                report=run_local_society_directory(configuration,
+                    LocalSocietyChat(args.port,args.model,args.model_file),args.output_directory)
+                print(json.dumps(report,ensure_ascii=False,sort_keys=True))
                 return 0
             dataset = load_event_dataset(args.dataset)
             if args.action == "case":
