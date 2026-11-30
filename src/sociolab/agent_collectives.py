@@ -152,7 +152,7 @@ def organization_network(groups):
     memberships=[{"person":a,"organization":g["proposal_record_id"]}
         for g in groups if g["status"]=="formed" for a in g["members"]]
     agreements=[]
-    for key,(g,m) in sorted(_offers(by_id).items()):
+    for key,(g,m) in sorted(_offers(by_id).items(),key=lambda entry:(entry[1][1]["proposed_tick"],entry[0])):
         agreements.append({"offer_record_id":key,"source":g["proposal_record_id"],
             "target":m["terms"]["counterparty"],"purpose":m["terms"]["purpose"],
             "resource_units":m["terms"]["resource_units"],"status":m["status"],
