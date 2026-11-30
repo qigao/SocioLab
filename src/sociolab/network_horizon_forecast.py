@@ -623,6 +623,17 @@ def _advance_network_forecasts(plan,cursors,selected,forecasts,scores,current):
     return forecasts,scores
 
 
+def _read_network_points(reader,plan,cursors):
+    protocol=plan["frozen"]["protocol"]
+    wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
+    def bind(current):
+        if current["frozen"]!=plan["frozen"]:
+            raise ValueError("store protocol differs from frozen network forecast plan")
+        return protocol
+    _,current=reader._read_points(wanted,cursors,bind,_network_point)
+    return current
+
+
 class NetworkForecastConsumer(_LiveObservationReader):
     """Caller-driven online issuance and per-horizon scoring over R5 receipts.
 
@@ -682,17 +693,20 @@ class NetworkForecastConsumer(_LiveObservationReader):
             return self._checkpoint.refresh(self,cursors)
         return self._refresh(cursors)
 
-    def _refresh(self,cursors):
+    def _refresh(self,cursors,*,sample=None):
         plan=self._plan
-        protocol=plan["frozen"]["protocol"]
-        wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
         if self._checkpoint is not None:
             self._checkpoint.validate_pins(cursors)
-        def bind(current):
-            if current["frozen"]!=plan["frozen"]:
-                raise ValueError("store protocol differs from frozen network forecast plan")
-            return protocol
-        _,current=self._read_points(wanted,cursors,bind,_network_point)
+        if sample is None:
+            current=_read_network_points(self,plan,cursors)
+        else:
+            # The owning window supervisor already admitted this exact
+            # source sample and complete pin prefix using the same reader.
+            reader,current=sample
+            self._state=reader._state
+            self._commits=dict(reader._commits)
+            self._selected=dict(reader._selected)
+            self._cursors=deepcopy(cursors)
         if self._state["withdrawal"]:
             self._clear_models()
             if self._checkpoint is not None:

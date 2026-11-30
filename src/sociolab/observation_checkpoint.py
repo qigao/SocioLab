@@ -69,9 +69,9 @@ def _decode_state(value):
         "source_revisions":{tuple(key) for key in value["source_revisions"]}}
 
 
-def _write_checkpoint(root,filename,envelope):
+def _write_checkpoint(root,filename,envelope,*,byte_limit=op.MAX_JSON_BYTES):
     raw=_canonical(envelope)+b"\n"
-    if len(raw)>op.MAX_JSON_BYTES:
+    if len(raw)>byte_limit:
         raise ValueError("authenticated checkpoint exceeds byte budget")
     pending=root/f".pending-{uuid4().hex}.json"
     try:

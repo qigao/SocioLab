@@ -1,0 +1,50 @@
+{
+  "schema": "sociolab.native-network-window-rollover-evidence.v1",
+  "head_sha": "ef69416eaf71ca14a17448638899ab888e243302",
+  "source_run_id": 46342278464,
+  "source_job_id": 141596479977,
+  "network_tests_executed": 14,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "cross_window_targets": [
+    [
+      "w5",
+      3
+    ],
+    [
+      "w6",
+      2
+    ],
+    [
+      "w6",
+      3
+    ],
+    [
+      "w7",
+      1
+    ],
+    [
+      "w7",
+      2
+    ],
+    [
+      "w7",
+      3
+    ]
+  ],
+  "forecast_count": 10,
+  "old_window_resources_released": true,
+  "old_window_restart_during_drain": true,
+  "protocol_hash": "sha256:9f920cdf7b693a9cab66b492c1326e609d805790797bed0c21b5ff35b262e7a1",
+  "report_hashes": [
+    "sha256:02c25e7ecc0c3df2df5a9cdf2d0d3cffe1060eff12e6140f063906ad73fd3b4c",
+    "sha256:259a106557508e258a8e3b4ada27d4ec9c2867b2066b1645b7b870de352801de"
+  ],
+  "score_count": 30,
+  "wave_count": 16,
+  "window_plan_hashes": [
+    "sha256:4b08142473295eb55533a2067e669cff9ca2808f94ad3a5fa350df4b8fe9d57b",
+    "sha256:00edd7280988a9ec22907c32b1d5f1a84196a984be6388ef04a75d0686edeef8"
+  ],
+  "withdrawal_tombstones": 2
+}
