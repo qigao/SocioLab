@@ -471,6 +471,8 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 **graph_options,topology_protocol=wrong_protocol)
         graph_pins=[]
         saved_graphs=[]
+        rolling_forecasts=[]
+        rolling_reference=[]
         with self.assertRaisesRegex(ValueError,"disjoint"):
             propagation.freeze_propagation_observation_plan(path,diffusion_plan,
                 sources=sources,adoption_sources=[sources["outcome"]]+adoption_sources[1:],
@@ -518,7 +520,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             for m in propagation_plan["models"]},denominators)
         forecast_dir=root/"private-propagation-forecasts"
         forecast_dir.mkdir(mode=0o700)
-        def reference_trace(initial,threshold):
+        def reference_trace(initial,threshold,graph=edges):
             # Independent test-only simultaneous endpoint arithmetic on
             # the declared six-node fixture; not a production simulator.
             active={j for j,value in enumerate(initial) if value}
@@ -526,7 +528,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             for _ in range(3):
                 added=set()
                 for j in range(6):
-                    neighbors={k for a,k in edges if a==j}
+                    neighbors={k for a,k in graph if a==j}
                     if neighbors and Fraction(len(neighbors&active),len(neighbors))>=threshold:
                         added.add(j)
                 active|=added
@@ -546,9 +548,8 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             return raw,saved[-1]
         actual=[]
         for i,z in enumerate(draws):
-            graph_edges=edges if i not in (1,2) else (
-                edges|{(3,2)} if i==1 else edges-{(2,3)})
-            unknown=[(2,3)] if i==3 else []
+            graph_edges={1:edges|{(3,2)},2:edges-{(2,3)},4:edges-{(0,1)}}.get(i,edges)
+            unknown=[(2,3)] if i in (3,6) else []
             raw=packet(graph_protocol,"relation",f"t{i}",relation_rows(graph_edges,n=6,unknown=unknown))
             _,closed=stream(graph_source,request(f"graph-{i}","submit",at(7+4*i,5),raw),
                 request(f"graph-close-{i}","advance",at(7+4*i,6)))
@@ -558,7 +559,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             self.assertEqual(snapshots[:-1],saved_graphs)
             snapshot=snapshots[-1]
             saved_graphs.append(snapshot)
-            if i==3:
+            if i in (3,6):
                 self.assertEqual(snapshot["status"],"INCOMPLETE_TOPOLOGY")
                 self.assertEqual(snapshot["known_dyads"],29)
                 self.assertIsNone(snapshot["dataset"])
@@ -569,7 +570,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 self.assertEqual(snapshot["dataset"]["edges"],
                     sorted([[spec["actors"][b],spec["actors"][a]] for a,b in graph_edges]))
                 self.assertEqual((snapshot["adjacent_edge_additions"],snapshot["adjacent_edge_removals"]),
-                    (None,None) if i in (0,4) else (1,0) if i==1 else (0,2) if i==2 else (0,0))
+                    (None,None) if i in (0,4,7) else (1,0) if i in (1,5) else (0,2) if i==2 else (0,0))
             last_graph_packet,last_graph_receipt=raw,closed[-1]
             assigned=[int(j in z) for j in range(6)]
             uptake=assigned[:]
@@ -620,6 +621,29 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                         target=forecast_dir/f"{i}.json"
                         target.write_text(json.dumps(forecast,sort_keys=True),encoding="utf-8")
                         saved_forecasts.append(json.loads(target.read_text(encoding="utf-8")))
+                    if i>=4:
+                        if i in (6,7):
+                            with self.assertRaisesRegex(ValueError,
+                                    "INCOMPLETE_TOPOLOGY" if i==6 else "INCOMPLETE_INITIAL_OR_UPTAKE"):
+                                topology.issue_rolling_propagation_forecast(path,graph_plan,prop_cal,
+                                    saved_forecasts[:4],**graph_options,cursors=issue_pins,snapshots=saved_graphs)
+                            rolling_forecasts.append(None)
+                            rolling_reference.append(None)
+                        else:
+                            pair=topology.issue_rolling_propagation_forecast(path,graph_plan,prop_cal,
+                                saved_forecasts[:4],**graph_options,cursors=issue_pins,snapshots=saved_graphs)
+                            traces=[reference_trace(initial,Fraction(th),graph_edges) for th in (.25,.5,1.0)]
+                            expected_current=[[traces[0][step][j]+traces[1][step][j]+2*traces[2][step][j]
+                                for j in range(6)] for step in range(3)]
+                            expected_pair={"seed_persistence":reference["seed_persistence"],
+                                "fixed_topology":reference["mixture_emphasis_2"],"current_topology":expected_current}
+                            self.assertEqual(pair["models"],expected_pair)
+                            self.assertEqual(pair["topology_snapshot_hash"],snapshot["snapshot_hash"])
+                            self.assertEqual(pair["calibration_hash"],prop_cal["calibration_hash"])
+                            target=forecast_dir/f"rolling-{i}.json"
+                            target.write_text(json.dumps(pair,sort_keys=True),encoding="utf-8")
+                            rolling_forecasts.append(json.loads(target.read_text(encoding="utf-8")))
+                            rolling_reference.append(expected_pair)
                     # Test-only heterogeneous global threshold schedule, fixed
                     # before collection. Independent held-out trial targets
                     # use .5 rather than selecting another validation model.
@@ -636,6 +660,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                             with self.assertRaisesRegex(ValueError,"actual source head|empty source"):
                                 propagation.issue_propagation_forecast(path,propagation_plan,
                                     **propagation_options,cursors=issue_pins)
+                        if i==4 and step==1:
+                            with self.assertRaisesRegex(ValueError,"actual source head"):
+                                topology.issue_rolling_propagation_forecast(path,graph_plan,prop_cal,
+                                    saved_forecasts[:4],**graph_options,cursors=issue_pins,snapshots=saved_graphs)
                 if role=="outcome":
                     last_packet,last_receipt=raw,saved[-1]
             actual.append((z,y))
@@ -667,6 +695,24 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             if i==5:
                 validation_pins=adoption_cursors()
                 validation_forecasts=saved_forecasts[:]
+                rolling_complete=topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
+                    **graph_options,cursors=validation_pins,snapshots=saved_graphs,forecasts=rolling_forecasts)
+                self.assertEqual(rolling_complete["validation_status"],"SYNTHETIC_TOPOLOGY_IMPROVEMENT")
+                self.assertEqual(rolling_complete["paired_brier_gain"]["fixed_topology"]["pooled"]
+                    ["complete_planned_brier_gain"],{"numerator":5,"denominator":144})
+                self.assertEqual(rolling_complete["scores"]["fixed_topology"]["pooled"]["squared_loss_sum"],
+                    {"numerator":4,"denominator":1})
+                self.assertEqual(rolling_complete["scores"]["current_topology"]["pooled"]["squared_loss_sum"],
+                    {"numerator":11,"denominator":4})
+                self.assertEqual(rolling_complete["scores"]["seed_persistence"]["pooled"]["squared_loss_sum"],
+                    {"numerator":16,"denominator":1})
+                rolling_missing=topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
+                    **graph_options,cursors=validation_pins,snapshots=saved_graphs,
+                    forecasts=[rolling_forecasts[0],None])
+                self.assertEqual(rolling_missing["validation_status"],"INCOMPLETE_VALIDATION")
+                self.assertEqual({v["pooled"]["scored_cells"] for v in rolling_missing["scores"].values()},{18})
+                self.assertIsNone(rolling_missing["paired_brier_gain"]["fixed_topology"]["pooled"]
+                    ["complete_planned_brier_gain"])
                 validation=propagation.validate_propagation_calibration(path,propagation_plan,prop_cal,
                     **propagation_options,cursors=validation_pins,forecasts=validation_forecasts)
                 self.assertEqual(validation["validation_status"],"SYNTHETIC_HELD_OUT_IMPROVEMENT")
@@ -688,6 +734,31 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"actual source head"):
                     propagation.calibrate_propagation_forecasts(path,propagation_plan,
                         **propagation_options,cursors=first_adoption_pins,forecasts=saved_forecasts[:4])
+        rolling_pins=adoption_cursors()
+        rolling_final=topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
+            **graph_options,cursors=rolling_pins,snapshots=saved_graphs,forecasts=rolling_forecasts)
+        self.assertEqual(rolling_final["validation_status"],"INCOMPLETE_VALIDATION")
+        self.assertEqual([r["input_status"] for r in rolling_final["trial_bindings"]],
+            ["ELIGIBLE","ELIGIBLE","INCOMPLETE_TOPOLOGY","INCOMPLETE_INITIAL_OR_UPTAKE"])
+        self.assertEqual({v["pooled"]["scored_cells"] for v in rolling_final["scores"].values()},{36})
+        self.assertEqual({v["pooled"]["planned_cells"] for v in rolling_final["scores"].values()},{72})
+        self.assertIsNone(rolling_final["paired_brier_gain"]["fixed_topology"]["pooled"]
+            ["complete_planned_brier_gain"])
+        changed_pair=deepcopy(rolling_forecasts)
+        changed_pair[0]["models"]["current_topology"][0][0]^=1
+        changed_pair[0]["forecast_hash"]=_digest({k:v for k,v in changed_pair[0].items() if k!="forecast_hash"})
+        with self.assertRaisesRegex(ValueError,"rolling forecast does not replay exactly"):
+            topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
+                **graph_options,cursors=rolling_pins,snapshots=saved_graphs,forecasts=changed_pair)
+        changed_graph=deepcopy(saved_graphs)
+        changed_graph[4]["dataset_hash"]="sha256:"+"0"*64
+        changed_graph[4]["snapshot_hash"]=_digest({k:v for k,v in changed_graph[4].items() if k!="snapshot_hash"})
+        with self.assertRaisesRegex(ValueError,"topology snapshots do not replay exactly"):
+            topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
+                **graph_options,cursors=rolling_pins,snapshots=changed_graph,forecasts=rolling_forecasts)
+        self.assertEqual(rolling_complete,topology.validate_rolling_propagation(path,graph_plan,prop_cal,
+            saved_forecasts[:4],**graph_options,cursors=validation_pins,
+            snapshots=saved_graphs[:6],forecasts=rolling_forecasts[:2]))
         graph_assignment_prefix=pins["assignment"][:-1]
         self.assertEqual(saved_graphs,topology.replay_rolling_topology(path,graph_plan,**graph_options,
             cursors=graph_pins,assignment_prefix=graph_assignment_prefix))
@@ -707,6 +778,9 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             predecessor=previous,review="synthetic-review:correction"))
         self.assertEqual(saved_graphs,topology.replay_rolling_topology(path,graph_plan,**graph_options,
             cursors=graph_pins,assignment_prefix=graph_assignment_prefix))
+        self.assertEqual(rolling_final,topology.validate_rolling_propagation(path,graph_plan,prop_cal,
+            saved_forecasts[:4],**graph_options,cursors=rolling_pins,
+            snapshots=saved_graphs,forecasts=rolling_forecasts))
         previous=next(x["active_packet_hash"] for x in revised_receipt["slots"]
             if x["wave_id"]=="t7" and x["stream"]=="relation")
         withdrawn_graph={**revised_graph,"source_revision":"graph-withdrawn",
@@ -718,10 +792,13 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             topology.replay_rolling_topology(path,graph_plan,**graph_options,
                 cursors=graph_pins[:1],assignment_prefix=[])
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
+                **graph_options,cursors=validation_pins,snapshots=saved_graphs[:6],forecasts=rolling_forecasts[:2])
         print("NETWORK_PROPAGATION_TOPOLOGY_JSON="+json.dumps({
             "plan_hash":graph_plan["plan_hash"],"snapshots":[{k:v for k,v in g.items() if k!="dataset"}
                 for g in saved_graphs],"late_capture_rejected":True,"revision_preserved_pins":True,
-            "withdrawal_blocked":True,"dynamic_forecast_executed":False},sort_keys=True),flush=True)
+            "withdrawal_blocked":True,"dynamic_forecast_executed":True},sort_keys=True),flush=True)
         propagation_pins=adoption_cursors()
         propagation_report=propagation.evaluate_propagation_forecasts(path,propagation_plan,
             **propagation_options,cursors=propagation_pins,forecasts=saved_forecasts)
@@ -980,6 +1057,40 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
+        # Compare every rolling pair score and gain to independent per-cell
+        # arithmetic, retaining all planned validation cells at both looks.
+        for stop,report in ((6,rolling_complete),(8,rolling_final)):
+            for steps,location in [([s],s) for s in range(3)]+[(range(3),None)]:
+                expected_losses={}
+                count=0
+                for key in ("seed_persistence","fixed_topology","current_topology"):
+                    denominator=1 if key=="seed_persistence" else 4
+                    pairs=[(Fraction(rolling_reference[i-4][key][step][j],denominator),y)
+                        for i in range(4,stop) if rolling_reference[i-4] is not None
+                        for step in steps for j,y in enumerate(adoption_truth[i][step]) if y is not None]
+                    count=len(pairs)
+                    loss=sum(((p-y)**2 for p,y in pairs),Fraction(0))
+                    expected_losses[key]=loss
+                    row=report["scores"][key]["pooled"] if location is None else report["scores"][key]["horizons"][location]
+                    self.assertEqual(row["squared_loss_sum"],ratio(loss))
+                    self.assertEqual(row["scored_cells"],count)
+                    for bin_row in row["reliability"]:
+                        p=Fraction(bin_row["probability"]["numerator"],bin_row["probability"]["denominator"])
+                        ys=[y for q,y in pairs if p==q]
+                        self.assertEqual(bin_row["scored_cells"],len(ys))
+                        self.assertEqual(bin_row["positive_outcomes"],sum(ys))
+                planned=6*(stop-4)*len(steps)
+                for key in ("seed_persistence","fixed_topology"):
+                    gain=expected_losses[key]-expected_losses["current_topology"]
+                    row=report["paired_brier_gain"][key]["pooled"] if location is None else report["paired_brier_gain"][key]["horizons"][location]
+                    self.assertEqual(row["known_cell_brier_gain"],ratio(gain/count))
+                    self.assertEqual(row["complete_planned_brier_gain"],ratio(gain/planned) if count==planned else None)
+                    self.assertEqual(row["planned_gain_completion_range"],
+                        {"lower":ratio((gain-planned+count)/planned),"upper":ratio((gain+planned-count)/planned)})
+        print("NETWORK_PROPAGATION_ROLLING_JSON="+json.dumps({
+            "complete":rolling_complete,"final":rolling_final,"missing":rolling_missing,
+            "independent_paired_arithmetic":True,"late_issuance_and_tamper_rejected":True,
+            "revision_preserved_pins_and_withdrawal_blocked":True},sort_keys=True),flush=True)
         # Independent cell-by-cell fractional scoring and reliability oracle.
         def reference_score(key,start,stop,steps):
             denominator=denominators[key]
