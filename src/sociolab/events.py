@@ -503,10 +503,10 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                     parse_time(records_by_id[key]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
                 raise ValueError("negotiation mandate requires exact earlier strategy or grant")
             if granting:
-                peer=terms["counterparty"]
-                target(peer,"collective.proposal.observed")
-                if peer==prior_id or parse_time(records_by_id[peer]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
-                    raise ValueError("negotiation grant requires a distinct earlier counterparty")
+                for peer in terms["counterparties"]:
+                    target(peer,"collective.proposal.observed")
+                    if peer==prior_id or parse_time(records_by_id[peer]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+                        raise ValueError("negotiation grant requires distinct earlier counterparties")
         elif payload["kind"] in organization_delegation.KINDS:
             terms=payload["terms"]
             granting=payload["kind"]=="mandate_grant"

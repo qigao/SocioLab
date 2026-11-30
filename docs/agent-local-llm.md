@@ -694,3 +694,28 @@ or counterparty dissolution; completed agreements/transfers and approved
 activity contracts are not retroactively undone. Action-count exhaustion
 prevents new actions without cancelling still-valid pending commitments.
 Journal v15, LLM v13, observer v14 and scenario/live v7 replace prior contracts.
+
+
+### S2b.5i — scoped multilateral organizational negotiation
+
+The canonical negotiation grant now names a distinct set of one to seven
+formed counterparties, rather than one counterparty. It still requires
+unanimous member authorization under the adopted strategy, constitution
+and electorate. In addition to bilateral agreements, its allowed_kinds
+may include stance_declare/stance_end, alliance_offer/accept/decline/exit
+and joint activities under active bilateral or alliance relations. The
+existing relation and activity option functions are the eligibility owner;
+delegation filters those choices to the named scope and commitment limits.
+A directed stance expresses the declaring organization only. Alliance offers
+require at least two other scoped organizations, and each must separately
+authorize the exact offer. Pending alliance authorizations are invalidated
+by expiry, revocation or lost authority; already active alliances persist
+until their existing authorized exit/dissolution rules apply. Exit from an
+active alliance is scoped to its current members. Dissolution of any named
+counterparty invalidates the grant. Every admitted action consumes one
+action count; only its own resource commitment consumes the cumulative
+resource authorization. No fabricated bilateral clique, pooled treasury or
+implied personal ties. Joint activity approval requires all current relation
+parties and uses the original atomic reservation and attendance settlement.
+New journal v16, LLM v14, observer v15 and scenario/live v8 replace earlier
+contracts; old scalar counterparty grants are not accepted.

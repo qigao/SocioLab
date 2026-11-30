@@ -10,8 +10,8 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v7"
-FORK="sociolab.society-experiment-fork.v7"
+CASE="sociolab.society-phenomenon-case.v8"
+FORK="sociolab.society-experiment-fork.v8"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
     "simultaneous_behavior_degree_changes","behavior_dispersion_direction")
@@ -104,7 +104,7 @@ def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
     return fork,_inherited_bodies(prior,lineage,bodies),lineage
 
 
-SCENARIOS="sociolab.society-scenario-observation.v7"
+SCENARIOS="sociolab.society-scenario-observation.v8"
 MAX_SCENARIOS=8
 MAX_EXPERIMENT_ROUNDS=32
 

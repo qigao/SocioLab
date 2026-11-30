@@ -177,7 +177,8 @@ def resolve(groups,at):
                 if m["kind"]=="alliance_exit" and p in offer["members"]:
                     departures[p]={"organization":p,"tick":at,"reason":"authorized_exit",
                         "motion_record_id":m["motion_record_id"],
-                        "evidence_record_ids":[v["vote_record_id"] for v in m["votes"].values()]}
+                        "evidence_record_ids":([m["authority"]["mandate_record_id"],m["authority"]["decision_record_id"]]
+                            if m["authority"] is not None else [v["vote_record_id"] for v in m["votes"].values()])}
                     _finish(m,at)
                 else:
                     m["status"]="cancelled_relation"
@@ -198,7 +199,7 @@ def network(groups,agreements):
     for key,(g,m) in sorted(_motions(groups,"stance_declare").items(),key=chronological):
         stances.append({"declaration_record_id":key,"source":g["proposal_record_id"],
             "target":m["terms"]["counterparty"],"relation":m["terms"]["relation"],
-            "purpose":m["terms"]["purpose"],"status":m["status"],
+            "purpose":m["terms"]["purpose"],"status":m["status"],"authority":m["authority"],
             "activated_tick":m.get("activated_tick"),"ended_tick":m.get("ended_tick"),
             "termination_record_id":m.get("termination_record_id")})
     for key,(g,m) in sorted(_motions(groups,"alliance_offer").items(),key=chronological):

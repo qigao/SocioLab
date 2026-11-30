@@ -2675,7 +2675,7 @@ class AgentSocietyTest(unittest.TestCase):
             action=None
             if (name,tick) in (("studio",10),("studio",15),("studio",16),("library",20)):
                 self.assertIsNotNone(allowed)
-                action=decision(allowed,"agreement_offer",{"counterparty":allowed["counterparty"],
+                action=decision(allowed,"agreement_offer",{"counterparty":allowed["counterparties"][0],
                     "purpose":"share tools","resource_units":{10:3,15:1,16:0,20:1}[tick]})
             elif name=="library" and tick in (11,17):
                 offers=allowed["choices"]["agreement_accept"]
@@ -2686,7 +2686,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(len(relations),1)
                 action=decision(allowed,"joint_activity_offer",{"relation_record_id":relations[0]["relation_record_id"],
                     "activity_type":"workshop","capacity":3,"resource_per_attendee":2,
-                    "allocations":{allowed["organization"]:4,allowed["counterparty"]:2}})
+                    "allocations":{allowed["organization"]:4,allowed["counterparties"][0]:2}})
             elif name=="library" and tick==13:
                 offers=allowed["choices"]["joint_activity_accept"]
                 self.assertEqual(len(offers),1)
@@ -2728,7 +2728,7 @@ class AgentSocietyTest(unittest.TestCase):
                     kind="negotiation_grant"
                     options=g["negotiation_options"]
                     terms={"strategy_record_id":options["grant_strategy_record_id"],
-                        "counterparty":options["counterparties"][0],
+                        "counterparties":options["counterparties"],
                         "allowed_kinds":list(society.collectives.organization_negotiation.ACTIONS),
                         "joint_activity_type":"workshop","max_capacity":3,
                         "max_commitment":5 if actor=="A" else 4,"total_commitment":8 if actor=="A" else 4,
@@ -2788,8 +2788,8 @@ class AgentSocietyTest(unittest.TestCase):
             if tick in (9,15,17):
                 grant=next(m for g in frame["collectives"] if g["name"]=="studio"
                     for m in g["motions"] if m["kind"]=="negotiation_grant")
-                for units,counterparty in ([(6,grant["terms"]["counterparty"]), (1,grant["proposal_record_id"])]
-                        if tick==9 else [(1 if tick==15 else 0,grant["terms"]["counterparty"])]):
+                for units,counterparty in ([(6,grant["terms"]["counterparties"][0]), (1,grant["proposal_record_id"])]
+                        if tick==9 else [(1 if tick==15 else 0,grant["terms"]["counterparties"][0])]):
                     def invalid(view):
                         action=None
                         if view["name"]=="studio":
@@ -2862,7 +2862,7 @@ class AgentSocietyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
-        self.assertIn("Bilateral negotiation mandates",html)
+        self.assertIn("Organization negotiation mandates",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
             "ticks":[f["tick"] for f in frames],"balances":[balances(t) for t in range(len(frames))
                 if t>=2],"agreements":agreements(22),"joint_activities":joint(22),
@@ -2873,6 +2873,260 @@ class AgentSocietyTest(unittest.TestCase):
         output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
         if output_dir:
             root=Path(output_dir)/"organization-negotiation"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",private)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+    def test_scoped_delegated_alliances_stances_and_multilateral_activity(self):
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+        actors=tuple("ABCDEFGH")
+        names={"A":"studio","C":"library","E":"guild","G":"outsider"}
+        partner={"A":"B","C":"D","E":"F","G":"H"}
+        observer=observation.SocietyObserver()
+        frames=[]
+
+        def decision(allowed,kind,terms):
+            return {"mandate_record_id":allowed["mandate_record_id"],"kind":kind,"terms":terms}
+
+        def organization(view):
+            tick,name,allowed=view["tick"],view["name"],view["negotiation"]
+            action=None
+            ids={g["name"]:g["id"] for g in view["organization_context"]["organizations"]}
+            if name=="outsider":
+                self.assertIsNone(allowed)
+            if allowed is not None:
+                self.assertNotIn(ids["outsider"],allowed["counterparties"])
+            if name=="studio" and tick in (10,17,19):
+                peers=allowed["choices"]["alliance_offer"][0]["counterparties"]
+                self.assertEqual(set(peers),{ids["library"],ids["guild"]})
+                action=decision(allowed,"alliance_offer",{"counterparties":peers,
+                    "purpose":{10:"learning alliance",17:"declined alternative",19:"pending alternative"}[tick]})
+            elif name=="library" and tick in (11,18,20) or name=="guild" and tick==12:
+                offers=allowed["choices"]["alliance_accept"]
+                self.assertEqual(len(offers),1)
+                action=decision(allowed,"alliance_accept",{"offer_record_id":offers[0]["offer_record_id"]})
+            elif (name,tick) in (("guild",10),("library",12)):
+                relation,target=("competition",ids["studio"]) if name=="guild" else ("conflict",ids["guild"])
+                self.assertIn({"counterparty":target,"relation":relation},allowed["choices"]["stance_declare"])
+                action=decision(allowed,"stance_declare",{"counterparty":target,
+                    "relation":relation,"purpose":"different priorities"})
+            elif name=="studio" and tick==13:
+                relations=allowed["choices"]["joint_activity_offer"]
+                self.assertEqual(len(relations),1)
+                relation=relations[0]
+                self.assertEqual(set(relation["parties"]),{ids["studio"],ids["library"],ids["guild"]})
+                action=decision(allowed,"joint_activity_offer",{"relation_record_id":relation["relation_record_id"],
+                    "activity_type":"workshop","capacity":3,"resource_per_attendee":2,
+                    "allocations":{ids["studio"]:3,ids["library"]:2,ids["guild"]:1}})
+            elif name in ("library","guild") and tick==14:
+                offers=allowed["choices"]["joint_activity_accept"]
+                self.assertEqual(len(offers),1)
+                action=decision(allowed,"joint_activity_accept",{"offer_record_id":offers[0]["offer_record_id"]})
+            elif name=="guild" and tick==16:
+                offers=allowed["choices"]["alliance_exit"]
+                self.assertEqual(len(offers),1)
+                action=decision(allowed,"alliance_exit",{"offer_record_id":offers[0]["offer_record_id"]})
+            elif name in ("library","guild") and tick==17:
+                stances=allowed["choices"]["stance_end"]
+                self.assertEqual(len(stances),1)
+                action=decision(allowed,"stance_end",{"declaration_record_id":stances[0]["declaration_record_id"]})
+            elif name=="guild" and tick==18:
+                offers=allowed["choices"]["alliance_decline"]
+                self.assertEqual(len(offers),1)
+                action=decision(allowed,"alliance_decline",{"offer_record_id":offers[0]["offer_record_id"]})
+            if name=="guild" and tick>=19 or name=="library" and tick>=21 or name=="studio" and tick>=22:
+                self.assertIsNone(allowed)
+            return {"recommendation":None,"delegated_activity":None,"delegated_negotiation":action}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            groups,opportunities=view["collectives"],view["opportunities"]
+            result={"activity":opportunities[0]["activity"] if tick==1 else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in names:
+                result["collective_proposal"]={"name":names[actor],
+                    "charter":"Voluntary collective learning","invitees":[partner[actor]]}
+            if tick==2 and actor in "BDFH":
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if groups and actor in "ACE":
+                g=groups[0]
+                kind=None
+                terms=None
+                if tick==3:
+                    kind="activity"
+                    terms={"activity_type":"funding","capacity":2,"resource_budget":0,"resource_per_attendee":1}
+                elif tick==6:
+                    kind="strategy"
+                    terms={"goal":"cooperate","strategy":"negotiate shared opportunities",
+                        "rationale":"member choice","prior_strategy_record_id":None,"advice_record_id":None}
+                elif tick==8:
+                    kind="negotiation_grant"
+                    options=g["negotiation_options"]
+                    outsider=next(p["id"] for p in view["organization_context"]["organizations"] if p["name"]=="outsider")
+                    peers=[p for p in options["counterparties"] if p!=outsider]
+                    self.assertEqual(len(peers),2)
+                    terms={"strategy_record_id":options["grant_strategy_record_id"],"counterparties":peers,
+                        "allowed_kinds":list(society.collectives.organization_negotiation.ACTIONS),
+                        "joint_activity_type":"workshop","max_capacity":6,"max_commitment":3,
+                        "total_commitment":6,"max_actions":8,"duration_ticks":{"A":12,"C":11,"E":9}[actor]}
+                if kind:
+                    result["collective_motion"]={"proposal_record_id":g["proposal_record_id"],"kind":kind,"terms":terms}
+                    self.assertIn(kind,json.dumps(llm._personal_schema(view)))
+            if groups and actor in "ABCDEF" and tick in (4,7,9):
+                ids=groups[0]["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                result["collective_votes"]={ids[0]:{"approve":True,"resource_units":3 if tick==4 else 0}}
+            if tick==15:
+                if actor in "GH":
+                    self.assertEqual(opportunities,[])
+                else:
+                    self.assertEqual(len(opportunities),1)
+                    self.assertTrue(opportunities[0]["organizer"].startswith("@collective:joint:"))
+                    self.assertEqual(opportunities[0]["invited"],list("ABCDEF"))
+                    if actor in "AC":
+                        result["activity"]=opportunities[0]["activity"]
+                        result["collaborate_with"]=["C" if actor=="A" else "A"]
+            if tick==16 and actor=="C":
+                self.assertIn("A",view["neighbors"])
+                result["behavior"]=2
+                result["goal"]="continue realized cross-organization cooperation"
+            return result
+
+        class ScriptedProvider:
+            identity={"scope":"DETERMINISTIC_FIXTURE_NOT_MODEL_INFERENCE"}
+            def decide(self,role,subject,tick,context,schema):
+                if role=="organization":
+                    value=organization(context)
+                    action=value["delegated_negotiation"]
+                    if action is not None:
+                        encoded=json.dumps(schema)
+                        if action["mandate_record_id"] not in encoded or action["kind"] not in encoded:
+                            raise AssertionError("delegated action omitted from constrained schema")
+                elif role=="personal":
+                    value=personal(context["perception"])
+                elif role=="social":
+                    value={"opportunity":{"activity_type":"founding discussion",
+                        "invitation":{"first":"A","additional":{a:True for a in actors[1:]}},
+                        "capacity":8,"resource_budget":8,"resource_per_attendee":1} if tick==1 else None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        config={"schema":llm.CONFIG,"run_id":"fictional-multilateral-organization-negotiation","rounds":22,
+            "organization_advisor":True,"memory_ticks":2,"public_agenda":[None]*22,
+            "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
+                for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
+                    "resource_limit":8,"capacity_limit":8}}}
+        policies={a:personal for a in actors}
+
+        def publish(journal,private):
+            frame=observer.refresh(journal)["frames"][-1]
+            frames.append(frame)
+            tick=frame["tick"]
+            if tick in (9,12):
+                def invalid(view):
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                    if view["name"]=="studio":
+                        allowed=view["negotiation"]
+                        ids={g["name"]:g["id"] for g in view["organization_context"]["organizations"]}
+                        if tick==9:
+                            value["delegated_negotiation"]=decision(allowed,"alliance_offer",
+                                {"counterparties":[ids["library"],ids["outsider"]],"purpose":"outside scope"})
+                        else:
+                            relation=allowed["choices"]["joint_activity_offer"][0]
+                            value["delegated_negotiation"]=decision(allowed,"joint_activity_offer",
+                                {"relation_record_id":relation["relation_record_id"],"activity_type":"workshop",
+                                    "capacity":3,"resource_per_attendee":1,
+                                    "allocations":{ids["studio"]:1,ids["library"]:1,ids["outsider"]:1}})
+                    return value
+                before=journal.content_hash
+                with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
+                    society.advance_society(journal,{},policies,bodies=private["bodies"],
+                        received_at=LATER,organization_policy=invalid)
+                self.assertEqual(journal.content_hash,before)
+
+        journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(frames),23)
+        def network(tick):
+            return frames[tick]["organization_network"]
+        def group(tick,name):
+            return next(g for g in frames[tick]["collectives"] if g["name"]==name)
+        def grant(tick,name):
+            return next(m for m in group(tick,name)["motions"] if m["kind"]=="negotiation_grant")
+        def balances(tick):
+            return [group(tick,n)["treasury"]["balance"] for n in ("studio","library","guild","outsider")]
+        self.assertEqual(network(10)["alliances"][0]["status"],"offered")
+        self.assertEqual(len(network(11)["alliances"][0]["authorizations"]),2)
+        self.assertEqual(network(11)["alliance_memberships"],[])
+        self.assertEqual(network(12)["alliances"][0]["status"],"active")
+        self.assertEqual(len(network(12)["alliance_memberships"]),3)
+        self.assertEqual({v["relation"] for v in network(12)["stance_edges"]},{"competition","conflict"})
+        self.assertEqual(balances(13),[6,6,6,0])
+        self.assertEqual(network(13)["joint_activities"][0]["status"],"offered")
+        self.assertEqual([group(13,n)["treasury"]["reserved"] for n in ("studio","library","guild")],[0,0,0])
+        self.assertEqual(network(14)["joint_activities"][0]["status"],"approved")
+        self.assertEqual([group(14,n)["treasury"]["reserved"] for n in ("studio","library","guild")],[3,2,1])
+        joint=network(15)["joint_activities"][0]
+        self.assertEqual(joint["attended"],["A","C"])
+        self.assertEqual(joint["resource_used"],4)
+        self.assertEqual(joint["charges"],{group(15,"studio")["proposal_record_id"]:2,
+            group(15,"library")["proposal_record_id"]:1,group(15,"guild")["proposal_record_id"]:1})
+        self.assertEqual(balances(15),[4,5,5,0])
+        self.assertEqual(len(network(16)["alliance_memberships"]),2)
+        departure=network(16)["alliances"][0]["departures"][0]
+        self.assertEqual(departure["organization"],group(16,"guild")["proposal_record_id"])
+        self.assertEqual(departure["reason"],"authorized_exit")
+        self.assertEqual(len(departure["evidence_record_ids"]),2)
+        self.assertEqual(network(17)["stance_edges"],[])
+        self.assertEqual(network(18)["alliances"][1]["status"],"declined")
+        self.assertEqual(len(network(18)["alliances"][1]["authorizations"]),1)
+        self.assertEqual(network(19)["alliances"][2]["status"],"offered")
+        self.assertEqual(network(20)["alliances"][2]["status"],"cancelled_authority")
+        self.assertEqual(len(network(20)["alliances"][2]["authorizations"]),2)
+        self.assertEqual(network(22)["alliances"][0]["status"],"active")
+        self.assertEqual(len(network(22)["alliance_memberships"]),2)
+        self.assertEqual([grant(22,n)["status"] for n in ("studio","library","guild")],["expired"]*3)
+        self.assertEqual([grant(22,n)["committed_units"] for n in ("studio","library","guild")],[3,2,1])
+        self.assertEqual(balances(22),[4,5,5,0])
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*15+[1]*8)
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
+            for f in frames],[0]*16+[2]*7)
+        for f in frames:
+            accounts=[g["treasury"] for g in f["collectives"]]
+            self.assertEqual(sum(a["balance"] for a in accounts),sum(a["contributed"]-a["spent"] for a in accounts))
+            self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in accounts))
+            self.assertEqual(f["organization_network"]["edges"],[])
+            self.assertEqual(f["organization_network"]["resource_flows"],[])
+        motions=[m for g in frames[22]["collectives"] for m in g["motions"] if m["authority"] is not None]
+        self.assertTrue(all(m["proposer"] is None and not m["votes"] for m in motions))
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        corrupted=journal.to_dict()
+        motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
+            and r["payload"]["kind"]=="alliance_accept" and r["payload"]["authority"] is not None)
+        motion["payload"]["authority"]["mandate_record_id"]=grant(22,"studio")["motion_record_id"]
+        with self.assertRaises(ValueError):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        html=render_society_html(report)
+        self.assertIn("Organization negotiation mandates",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
+            "ticks":[f["tick"] for f in frames],"alliances":network(22)["alliances"],
+            "stances":network(22)["stances"],"joint_activities":network(22)["joint_activities"],
+            "alliance_membership_counts":[len(network(i)["alliance_memberships"]) for i in range(23)],
+            "stance_counts":[len(network(i)["stance_edges"]) for i in range(23)],
+            "balances":balances(22),"journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_MULTILATERAL_NEGOTIATION_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"multilateral-negotiation"
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
                     ("observation.json",report),("fixture-private-evidence.json",private)):
