@@ -1271,14 +1271,16 @@ class AgentSocietyTest(unittest.TestCase):
                 proposals={
                     "A":{"name":"studio","charter":"Build tools together by voluntary agreement.","invitees":["B","C"]},
                     "B":{"name":"blocked","charter":"A group requiring a denied contact.","invitees":["D"]},
-                    "C":{"name":"meeting","charter":"Meet every morning.","invitees":["A"]}}
+                    "C":{"name":"meeting","charter":"Meet every morning.","invitees":["A","B"]}}
                 decision["collective_proposal"]=proposals.get(actor)
             elif tick==2:
                 if actor=="B":
                     group=group_by_name["studio"]
                     self.assertEqual(group["status"],"pending")
                     self.assertEqual(group["allowed_responses"],["accept","reject"])
-                    decision["collective_responses"]={group["proposal_record_id"]:"accept"}
+                    meeting=group_by_name["meeting"]
+                    decision["collective_responses"]={group["proposal_record_id"]:"accept",
+                        meeting["proposal_record_id"]:"accept"}
                 elif actor=="A":
                     group=group_by_name["meeting"]
                     decision["collective_responses"]={group["proposal_record_id"]:"reject"}
@@ -1339,6 +1341,9 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([g["studio"]["members"] for g in groups[1:]],
             [[],[],["A","B","C"],["A","C"],[]])
         self.assertEqual(groups[2]["meeting"]["status"],"cancelled")
+        self.assertEqual(groups[2]["meeting"]["consents"],{"A":"rejected","B":"accepted","C":"accepted"})
+        self.assertEqual(len(groups[2]["meeting"]["response_records"]),2)
+        self.assertEqual(groups[2]["meeting"]["members"],[])
         self.assertEqual(groups[3]["studio"]["formed_tick"],3)
         self.assertEqual(groups[5]["studio"]["closed_tick"],5)
         self.assertEqual(len(groups[5]["studio"]["response_records"]),4)
