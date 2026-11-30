@@ -25,6 +25,7 @@ from sociolab import network_model_lifecycle as lifecycle
 from sociolab import network_lifecycle_checkpoint as persistent
 from sociolab import network_window_supervisor as windows
 from sociolab import network_protocol_renewal as renewal
+from sociolab import network_interference as interference
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -63,6 +64,122 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 self.fail(f"live network service exited {child.returncode}: {out!r} {err!r}")
             self.fail("live network forecast service readiness deadline exceeded")
         return child,call
+
+    def test_randomized_direct_and_spillover_known_truth_and_positivity(self):
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"interference"
+        frozen=op.freeze_observation_protocol(protocol())
+        receipts.initialize_observation_store(path,frozen)
+        edges={(0,1),(1,2),(2,3),(3,0)}
+        def packet(i,kind,values):
+            raw=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+            raw.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+            return raw
+        def cursor(row):
+            return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
+        _,rows=stream(path,
+            request("rel-0","submit",at(7,.5),packet(0,"relation",relation_rows(edges))),
+            request("beh-0","submit",at(7,1),packet(0,"behavior",[1,2,4,5])),
+            request("close-0","advance",at(7,2)))
+        options={"baseline_wave_id":"w0","baseline_cursor":cursor(rows[-1]),
+            "treatment_at":at(8),"outcome_at":at(14),"treated_counts":[1,2,3],
+            "direct_effect":2,"spillover_effect":3,"seeds":[81231,81232],"replicates":512}
+        plan=interference.freeze_network_interference_plan(path,frozen,**options)
+        restricted=interference.freeze_network_interference_plan(path,frozen,
+            **{**options,"treated_counts":[0,4]})
+        with self.assertRaisesRegex(ValueError,"follow baseline"):
+            interference.freeze_network_interference_plan(path,frozen,
+                **{**options,"treatment_at":at(7)})
+        actual=interference.run_network_interference_study(path,plan)
+        blocked=interference.run_network_interference_study(path,restricted)
+        self.assertEqual(actual["allocation_count"],14)
+        self.assertEqual(actual["allocation_draw_count"],1024)
+        self.assertEqual(actual["condition_draw_count"],3072)
+        self.assertEqual(blocked["allocation_count"],2)
+        def rational(n,d=1):
+            return {"numerator":n,"denominator":d}
+        for cell in ("00","11"):
+            self.assertEqual(actual["exposure_support"][cell],{"supported_actor_count":4,
+                "minimum_probability":rational(3,14),"maximum_probability":rational(3,14)})
+        for cell in ("01","10"):
+            self.assertEqual(actual["exposure_support"][cell],{"supported_actor_count":4,
+                "minimum_probability":rational(2,7),"maximum_probability":rational(2,7)})
+            self.assertEqual(blocked["exposure_support"][cell]["supported_actor_count"],0)
+        # Independent finite allocation arithmetic on this declared directed
+        # cycle. Do not call the production exposure or HT helpers.
+        from fractions import Fraction
+        from itertools import product
+        feasible=[z for z in product((0,1),repeat=4) if 1<=sum(z)<=3]
+        for name,d,s in (("null",0,0),("direct_only",2,0),("spillover_only",0,3)):
+            result=actual["conditions"][name]
+            rows_by_cell={cell:[] for cell in ("00","01","10","11")}
+            for z in feasible:
+                observed=[str(z[i])+str(z[(i+1)%4]) for i in range(4)]
+                values=[b+d*z[i]+s*z[(i+1)%4] for i,b in enumerate((1,2,4,5))]
+                for cell,denom in (("00",3),("01",4),("10",4),("11",3)):
+                    rows_by_cell[cell].append(Fraction(14*sum(v for e,v in zip(observed,values)
+                        if e==cell),4*denom))
+            for cell,values in rows_by_cell.items():
+                exact=result["exposure_means"][cell]
+                truth=3+d*int(cell[0])+s*int(cell[1])
+                self.assertEqual(exact["truth"],rational(truth))
+                self.assertEqual(exact["expectation"],rational(truth))
+                spread=sum((v-truth)**2 for v in values)/len(values)
+                self.assertEqual(exact["variance"],rational(spread.numerator,spread.denominator))
+            for k,hi,lo,truth in (("direct_without_neighbor","10","00",d),
+                    ("direct_with_neighbor","11","01",d),
+                    ("spillover_untreated","01","00",s),
+                    ("spillover_treated","11","10",s)):
+                values=[a-b for a,b in zip(rows_by_cell[hi],rows_by_cell[lo])]
+                exact=result["contrasts"][k]
+                self.assertEqual(exact["expectation"],rational(truth))
+                self.assertEqual(exact["truth"],rational(truth))
+                spread=sum((v-truth)**2 for v in values)/len(values)
+                self.assertEqual(exact["variance"],rational(spread.numerator,spread.denominator))
+                for block in result["seed_blocks"]:
+                    row=block["contrasts"][k]
+                    self.assertEqual(row["draw_count"],512)
+                    # Match the canonical integer-mask allocation order
+                    # using an independent tuple-based reference.
+                    ordered=sorted(zip(feasible,values),key=lambda pair:
+                        sum(bit<<i for i,bit in enumerate(pair[0])))
+                    rng=Random(block["seed"])
+                    sampled=[ordered[rng.randrange(14)][1] for _ in range(512)]
+                    from statistics import variance
+                    self.assertAlmostEqual(row["mean"],float(sum(sampled)/512))
+                    self.assertAlmostEqual(row["sample_standard_error"],(float(variance(sampled))/512)**.5)
+                    self.assertAlmostEqual(row["exact_design_standard_error"],(float(spread)/512)**.5)
+                self.assertEqual(blocked["conditions"][name]["contrasts"][k]["status"],"NOT_ESTIMABLE")
+                self.assertIsNone(blocked["conditions"][name]["contrasts"][k]["expectation"])
+        self.assertFalse(actual["empirical_causal_effect_identified"])
+        self.assertFalse(actual["observed_treatment_outcomes_admitted"])
+        # Later partial observations cannot alter the old synthetic design.
+        behavior=packet(1,"behavior",[1,2,4,5])
+        _,rows=stream(path,request("rel-1","submit",at(14,.5),
+            packet(1,"relation",relation_rows(edges,unknown=[(0,1)]))),
+            request("beh-1","submit",at(14,1),behavior),request("close-1","advance",at(14,2)))
+        self.assertEqual(interference.run_network_interference_study(path,plan),actual)
+        with self.assertRaisesRegex(ValueError,"actual baseline head"):
+            interference.freeze_network_interference_plan(path,frozen,**options)
+        with self.assertRaisesRegex(ValueError,"complete baseline"):
+            interference.freeze_network_interference_plan(path,frozen,**{**options,
+                "baseline_wave_id":"w1","baseline_cursor":cursor(rows[-1]),
+                "treatment_at":at(15),"outcome_at":at(21)})
+        previous=next(s["active_packet_hash"] for s in rows[-1]["slots"]
+            if s["wave_id"]=="w1" and s["stream"]=="behavior")
+        withdrawn={**behavior,"source_revision":"behavior-1-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        stream(path,request("withdraw","revise",at(15),withdrawn,
+            predecessor=previous,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            interference.run_network_interference_study(path,plan)
+        print("NETWORK_RANDOMIZED_INTERFERENCE_JSON="+json.dumps({
+            "plan_hash":plan["plan_hash"],"report":actual,
+            "restricted_support":blocked["exposure_support"],
+            "restricted_contrasts":blocked["conditions"]["null"]["contrasts"],
+            "independent_exact_mean_variance_checks":True,
+            "partial_baseline_and_withdrawal_rejected":True},sort_keys=True),flush=True)
 
     def test_direct_horizon_controls_coverage_exact_receipts_and_withdrawal(self):
         temp=TemporaryDirectory()

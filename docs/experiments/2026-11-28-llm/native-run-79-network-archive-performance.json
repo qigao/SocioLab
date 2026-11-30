@@ -1,0 +1,61 @@
+{
+  "schema": "sociolab.native-network-archive-performance-evidence.v1",
+  "head_sha": "040f0b175c5912d5f93575b70aa845d503379a93",
+  "source_run_id": 46360923595,
+  "source_job_id": 141655663386,
+  "network_tests_executed": 14,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "actual_locked_withdrawal_blocked_tip": true,
+  "archive_receipt_bytes": 3087535,
+  "archive_receipt_count": 81,
+  "live": {
+    "elapsed_ns": [
+      14293851,
+      12668832,
+      11962915,
+      11939488,
+      11745508,
+      11591669,
+      11667330,
+      11726558
+    ],
+    "ipc_calls": 24,
+    "maximum_ns": 14293851,
+    "median_ns": 11842498,
+    "minimum_ns": 11591669,
+    "receipt_bytes_hashed": 0,
+    "receipt_files_hashed": 0,
+    "receipt_json_decodes": 0,
+    "rounds": 8,
+    "semantic_receipt_replays": 0
+  },
+  "locked": {
+    "elapsed_ns": [
+      12404936,
+      12415751,
+      11931937,
+      11888303,
+      11797541,
+      11803365,
+      11719826,
+      11914724
+    ],
+    "ipc_calls": 8,
+    "maximum_ns": 12415751,
+    "median_ns": 11901513,
+    "minimum_ns": 11719826,
+    "receipt_bytes_hashed": 24700280,
+    "receipt_files_hashed": 648,
+    "receipt_json_decodes": 0,
+    "rounds": 8,
+    "semantic_receipt_replays": 0
+  },
+  "locked_cold_open_ns": 193326204,
+  "locked_cold_receipt_files_hashed": 81,
+  "locked_cold_receipt_json_decodes": 0,
+  "locked_cold_semantic_replays": 0,
+  "retired_checkpoint_bytes_unchanged": true,
+  "timing_scope": "instrumented_completed_three_generation_fixture",
+  "chain_checkpoint_bytes": 2095214
+}
