@@ -23,6 +23,7 @@ from sociolab import network_recovery_study as recovery
 from sociolab import network_recovery_calibration as recovery_calibration
 from sociolab import network_model_lifecycle as lifecycle
 from sociolab import network_lifecycle_checkpoint as persistent
+from sociolab import network_window_supervisor as windows
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -2311,6 +2312,15 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                 minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2)
             arguments.append({"path":path,"address":address,"plan":plan,"monitor_plan":monitor,
                 "lifecycle_plan":registered,"checkpoint_directory":root/f"window-{index}","key_path":key})
+        supervised={"path":path,"address":address,"window_plans":plans,
+            "monitor_plans":[a["monitor_plan"] for a in arguments],
+            "lifecycle_plans":[a["lifecycle_plan"] for a in arguments],
+            "checkpoint_directory":root/"supervised","key_path":key,
+            "checkpoint_budget_bytes":8*1024*1024}
+        coordinated=ExitStack()
+        self.addCleanup(coordinated.close)
+        coordinator=coordinated.enter_context(windows.open_network_window_supervisor(
+            **supervised,mode="initialize"))
         first=ExitStack()
         second=ExitStack()
         self.addCleanup(first.close)
@@ -2335,7 +2345,19 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             closed=call("submit",{"request":request(f"close-{i}","advance",at(7*(i+1),2))})["receipt"]
             pins.append({"schema":CURSOR,**{k:closed[k] for k in
                 ("protocol_hash","sequence","checkpoint_hash")}})
+            if i==3:
+                tiny={**supervised,"checkpoint_directory":root/"tiny",
+                    "checkpoint_budget_bytes":windows.MANIFEST_LIMIT+2*windows.MIN_WINDOW_BYTES}
+                with windows.open_network_window_supervisor(**tiny,mode="initialize") as limited:
+                    filename=tiny["checkpoint_directory"]/"window-0"/persistent.FILENAME
+                    unchanged=filename.read_bytes()
+                    with self.assertRaisesRegex(ValueError,"exceeds byte budget"):
+                        limited.refresh(cursors=pins[:])
+                    self.assertEqual(filename.read_bytes(),unchanged)
             if i==9:
+                coordinated.close()
+                coordinator=coordinated.enter_context(windows.open_network_window_supervisor(
+                    **supervised,mode="resume"))
                 old=first.enter_context(persistent.open_persistent_network_forecast_consumer(
                     **arguments[0],mode="resume"))
                 with (patch.object(network,"_artifact",side_effect=AssertionError("draining cannot issue")),
@@ -2392,6 +2414,38 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                     retired_bytes=old_file.read_bytes()
                 if i>10:
                     self.assertEqual(old_file.read_bytes(),retired_bytes)
+            with patch("sociolab.observation_alignment.call_observation_service",
+                    wraps=call_observation_service) as sampled:
+                joint=coordinator.refresh(cursors=pins[:])
+            self.assertEqual(sampled.call_count,1)
+            self.assertEqual(joint["sampled_head"],pins[-1])
+            self.assertLessEqual(joint["checkpoint_bytes"],joint["checkpoint_budget_bytes"])
+            actual=sum(p.stat().st_size for p in supervised["checkpoint_directory"].rglob("*.json"))
+            self.assertEqual(joint["checkpoint_bytes"],actual)
+            self.assertEqual(joint["active_window_count"],(int(3<=i<10)+int(8<=i<15)))
+            for j,row in enumerate(joint["windows"]):
+                if j==0 and 3<=i<=10:
+                    self.assertEqual(row["report"],old_report)
+                elif j==1 and 8<=i<=15:
+                    self.assertEqual(row["report"],new_report)
+                else:
+                    self.assertIsNone(row["report"])
+                if (j==0 and i>10):
+                    self.assertEqual(row["phase"],"COMPLETE")
+                    self.assertEqual(row["report_hash"],retired["result_hash"])
+            if i==10:
+                retired_supervised=(supervised["checkpoint_directory"]/"window-0"/persistent.FILENAME).read_bytes()
+            if i>10:
+                self.assertEqual((supervised["checkpoint_directory"]/"window-0"/persistent.FILENAME).read_bytes(),
+                    retired_supervised)
+        coordinated.close()
+        coordinator=coordinated.enter_context(windows.open_network_window_supervisor(
+            **supervised,mode="resume"))
+        with patch.object(persistent,"_expand_report",side_effect=AssertionError("retired expansion")):
+            joint=coordinator.refresh(cursors=pins[:])
+        self.assertEqual(joint["active_window_count"],0)
+        self.assertEqual([w["report_hash"] for w in joint["windows"]],
+            [retired["result_hash"],new_report["result_hash"]])
         self.assertEqual(new.window_phase,"COMPLETE")
         self.assertEqual([h["scored_origin_count"] for h in new_report["lifecycle"]["horizons"]],[5,5,5])
         owners={}
@@ -2425,6 +2479,38 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
         call("submit",{"request":request("withdraw","revise",at(115),withdrawn,
             predecessor=prior,review="synthetic-review:withdrawal")})
+        # Interrupt the second coordinated tombstone after the first is
+        # committed. Resume must finish the withdrawal without expanding any
+        # derived state or republishing the first tombstone.
+        def interrupt(root,filename,envelope,**kwargs):
+            if root.name=="window-1" and envelope["payload"]["withdrawn"]:
+                raise OSError("injected coordinated withdrawal failure")
+            return original_write(root,filename,envelope,**kwargs)
+        original_write=persistent._write_checkpoint
+        with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
+                patch.object(persistent,"_write_checkpoint",side_effect=interrupt),
+                self.assertRaisesRegex(OSError,"coordinated withdrawal failure")):
+            coordinator.refresh(cursors=pins[:])
+        tombstone_path=supervised["checkpoint_directory"]/"window-0"/persistent.FILENAME
+        first_tombstone=tombstone_path.read_bytes()
+        self.assertTrue(json.loads(first_tombstone)["payload"]["withdrawn"])
+        coordinated.close()
+        coordinator=coordinated.enter_context(windows.open_network_window_supervisor(
+            **supervised,mode="resume"))
+        with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
+                self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
+            coordinator.refresh(cursors=pins[:])
+        self.assertEqual(tombstone_path.read_bytes(),first_tombstone)
+        for i in range(2):
+            payload=json.loads((supervised["checkpoint_directory"]/f"window-{i}"/
+                persistent.FILENAME).read_text(encoding="utf-8"))["payload"]
+            self.assertTrue(payload["withdrawn"])
+            self.assertEqual(payload["epochs"],{})
+            self.assertIsNone(payload["report"])
+        coordinated.close()
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            with windows.open_network_window_supervisor(**supervised,mode="resume"):
+                self.fail("withdrawn supervisor resumed")
         for index,filename in enumerate((old_file,new_file)):
             with persistent.open_persistent_network_forecast_consumer(
                     **arguments[index],mode="resume") as revoked:
@@ -2436,6 +2522,13 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             self.assertTrue(payload["withdrawn"])
             self.assertEqual(payload["epochs"],{})
             self.assertIsNone(payload["report"])
+        print("NETWORK_WINDOW_SUPERVISOR_JSON="+json.dumps({
+            "single_sample_per_refresh":True,"restart_during_overlap":True,
+            "retired_restart_without_expansion":True,"budget_rejection_preserved_file":True,
+            "coordinated_withdrawal_resumed":True,"window_count":2,
+            "forecast_count":10,"score_count":30,
+            "final_checkpoint_bytes":joint["checkpoint_bytes"],
+            "checkpoint_budget_bytes":joint["checkpoint_budget_bytes"]},sort_keys=True),flush=True)
         print("NETWORK_WINDOW_ROLLOVER_JSON="+json.dumps({
             "protocol_hash":frozen["protocol_hash"],"window_plan_hashes":[p["plan_hash"] for p in plans],
             "report_hashes":[retired["result_hash"],new_report["result_hash"]],

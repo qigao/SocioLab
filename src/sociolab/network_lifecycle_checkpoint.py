@@ -186,8 +186,23 @@ def _restore_report(consumer,report,cursors):
             consumer._monitor_cache[h,end-rolling_n,end]=comparison["rolling"]
 
 
+def _validate_pin_prefix(previous,anchor,cursors):
+    if cursors[:len(previous)]!=previous:
+        raise ValueError("previously persisted observation cursors cannot change")
+    if anchor is not None and any(c["sequence"]<anchor["sequence"] for c in cursors[len(previous):]):
+        raise ValueError("historical cursor must be pinned before persistent consumer advances past it")
+
+
+def _verify_source_anchor(reader,anchor):
+    if anchor is not None:
+        commit=reader._commits.get(anchor["sequence"])
+        if commit is None or commit[0]!=anchor:
+            raise ValueError("persisted lifecycle anchor differs from exact source replay")
+
+
 class _LifecycleCheckpoint:
-    def __init__(self,consumer,root,key_path,mode):
+    def __init__(self,consumer,root,key_path,mode,*,byte_limit=op.MAX_JSON_BYTES):
+        self.byte_limit=byte_limit
         self.root=root
         self.closed=False
         self.failed=False
@@ -208,7 +223,7 @@ class _LifecycleCheckpoint:
         else:
             def invalid(_):
                 raise ValueError("nonfinite lifecycle checkpoint JSON number")
-            envelope=json.loads(_private_bytes(root/FILENAME,op.MAX_JSON_BYTES).decode("utf-8"),
+            envelope=json.loads(_private_bytes(root/FILENAME,self.byte_limit).decode("utf-8"),
                 object_pairs_hook=unique_object,parse_constant=invalid)
             op._fields(envelope,"schema payload mac","authenticated lifecycle checkpoint")
             if envelope["schema"]!=SCHEMA or type(envelope["mac"]) is not str:
@@ -219,23 +234,21 @@ class _LifecycleCheckpoint:
             op._fields(self.payload,"binding anchor cursors report epochs withdrawn","lifecycle checkpoint payload")
             if self.payload["binding"]!=self.binding:
                 raise ValueError("authenticated lifecycle checkpoint owner, plan or runtime mismatch")
-            if self.payload["withdrawn"]:
-                raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
-
     def _mac(self,payload):
         return hmac.new(self.key,_canonical(payload),sha256).hexdigest()
 
     def _save(self,payload):
         if _private_directory(self.root)!=self.binding["checkpoint_identity"]:
             raise ValueError("lifecycle checkpoint directory identity changed")
-        _write_checkpoint(self.root,FILENAME,{"schema":SCHEMA,"payload":payload,"mac":self._mac(payload)})
+        _write_checkpoint(self.root,FILENAME,{"schema":SCHEMA,"payload":payload,"mac":self._mac(payload)},
+            byte_limit=self.byte_limit)
         self.payload=deepcopy(payload)
 
-    def refresh(self,consumer,cursors):
+    def refresh(self,consumer,cursors,*,sample=None):
         if self.closed or self.failed:
             raise ValueError("persistent lifecycle session is closed or failed; reopen explicitly")
         self.failed=True
-        report=consumer._refresh(cursors)
+        report=consumer._refresh(cursors,sample=sample)
         saved=self.payload["report"]
         if (saved is None or saved["result_hash"]!=report["result_hash"] or
                 self.payload["anchor"]!=report["sampled_head"] or self.payload["cursors"]!=cursors):
@@ -246,25 +259,19 @@ class _LifecycleCheckpoint:
         return report
 
     def validate_pins(self,cursors):
-        previous=self.payload["cursors"]
-        anchor=self.payload["anchor"]
-        if cursors[:len(previous)]!=previous:
-            raise ValueError("previously persisted observation cursors cannot change")
-        if anchor is not None and any(c["sequence"]<anchor["sequence"] for c in cursors[len(previous):]):
-            raise ValueError("historical cursor must be pinned before persistent consumer advances past it")
+        _validate_pin_prefix(self.payload["cursors"],self.payload["anchor"],cursors)
 
     def admit(self,consumer,current):
-        anchor=self.payload["anchor"]
-        if anchor is not None:
-            commit=consumer._commits.get(anchor["sequence"])
-            if commit is None or commit[0]!=anchor:
-                raise ValueError("persisted lifecycle anchor differs from exact source replay")
+        _verify_source_anchor(consumer,self.payload["anchor"])
         if consumer._state["withdrawal"]:
             # Do not restore any derived artifact on a withdrawn source.
-            # Atomically replace the checkpoint with a metadata-only tombstone.
-            self._save({"binding":self.binding,"anchor":current,"cursors":[],
-                "report":None,"epochs":{},"withdrawn":True})
+            # Already-published tombstones make coordinated withdrawal resumable.
+            if not self.payload["withdrawn"]:
+                self._save({"binding":self.binding,"anchor":current,"cursors":[],
+                    "report":None,"epochs":{},"withdrawn":True})
             return
+        if self.payload["withdrawn"]:
+            raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
         if not self.restored:
             if self.payload["report"] is not None:
                 report=_expand_report(self.payload["report"],self.payload["epochs"])
@@ -275,6 +282,21 @@ class _LifecycleCheckpoint:
         self.closed=True
         self.key=None
         self.payload=None
+
+
+def _release_reader(reader):
+    reader._selected.clear()
+    reader._commits.clear()
+    reader._cursors.clear()
+    reader._state=None
+    reader._replay_cache.entries.clear()
+    reader._analysis_cache.entries.clear()
+
+
+def _close_consumer(consumer):
+    consumer._checkpoint.close()
+    consumer._clear_models()
+    _release_reader(consumer)
 
 
 @contextmanager
@@ -303,13 +325,8 @@ def open_persistent_network_forecast_consumer(path,address,plan,*,monitor_plan,l
         checkpoint=_LifecycleCheckpoint(consumer,owned,key,mode)
         consumer._checkpoint=checkpoint
         try:
+            if checkpoint.payload["withdrawn"]:
+                raise ValueError("R5 withdrawal requires governance review before network forecast or scoring")
             yield consumer
         finally:
-            checkpoint.close()
-            consumer._clear_models()
-            consumer._selected.clear()
-            consumer._commits.clear()
-            consumer._cursors.clear()
-            consumer._state=None
-            consumer._replay_cache.entries.clear()
-            consumer._analysis_cache.entries.clear()
+            _close_consumer(consumer)
