@@ -301,7 +301,7 @@ class _LiveObservationReader:
             raise ValueError("live observation directory identity or ownership changed")
         return receipt,head_cursor
 
-    def _read_points(self,wanted,cursors,bind,capture_point,*,sample=None):
+    def _read_points(self,wanted,cursors,bind,capture_point,*,sample=None,visit=None):
         if cursors[:len(self._cursors)]!=self._cursors:
             raise ValueError("previously pinned observation cursors cannot change")
         receipt,head_cursor=self._sample_head() if sample is None else sample
@@ -315,6 +315,8 @@ class _LiveObservationReader:
         bound=None
         def capture(current):
             nonlocal bound
+            if visit is not None:
+                visit(current)
             head=current["head"]
             at=head["sequence"]
             commits[at]=(_cursor(head,current["frozen"]["protocol_hash"]),head["timeline"]["as_of"])
