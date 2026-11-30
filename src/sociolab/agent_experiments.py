@@ -14,7 +14,31 @@ CASE="sociolab.society-phenomenon-case.v9"
 FORK="sociolab.society-experiment-fork.v9"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
-    "simultaneous_behavior_degree_changes","behavior_dispersion_direction")
+    "simultaneous_behavior_degree_changes","behavior_dispersion_direction",
+    "organization_changes","organization_membership_changes",
+    "simultaneous_membership_behavior_changes","environment_changes")
+
+
+def _values(frame,kind):
+    value=frame["phenomena"]["transitions"][kind]
+    return ([] if value=="UNCHANGED" else [value]) if kind=="behavior_dispersion_direction" else value
+
+
+def discover_phenomena(dataset):
+    """Enumerate actual observed changes across the trace, without ranking."""
+    report=SocietyObserver().refresh(dataset)
+    candidates=[]
+    for frame in report["frames"][1:]:
+        for kind in KINDS:
+            for index,value in enumerate(_values(frame,kind)):
+                candidates.append({"tick":frame["tick"],"kind":kind,"index":index,
+                    "anchor":frame["journal_hash"],"observation":deepcopy(value)})
+    result={"schema":"sociolab.society-phenomena-catalog.v1",
+        "dataset_id":report["dataset_id"],"journal_hash":report["journal_hash"],
+        "observer_report_hash":report["report_hash"],"candidates":candidates,
+        "meaning":"OBSERVED_TRANSITIONS_NOT_RANKED_OR_CAUSALLY_ATTRIBUTED"}
+    result["catalog_hash"]=content_hash(result)
+    return result
 
 
 def _case(report,tick,kind,index,anchor):
@@ -26,11 +50,7 @@ def _case(report,tick,kind,index,anchor):
     before,after=frames[tick-1:tick+1]
     if anchor!=after["journal_hash"]:
         raise ValueError("phenomenon anchor does not identify its committed tick")
-    value=after["phenomena"]["transitions"][kind]
-    if kind=="behavior_dispersion_direction":
-        values=[] if value=="UNCHANGED" else [value]
-    else:
-        values=value
+    values=_values(after,kind)
     if index>=len(values):
         raise ValueError("phenomenon selection does not identify an observed change")
     # Context includes both complete observed frames and the actual interval

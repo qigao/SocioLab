@@ -156,6 +156,8 @@ def observe_society(dataset,tick):
             if not d["organizer"].startswith(collectives.ORGANIZER_PREFIX)],len(levels))
         for offer in institutional:
             if not offer["organizer"].startswith(collectives.ORGANIZER_PREFIX):
+                if offer["organizer"] not in limits:
+                    raise ValueError("external offer lacks committed environmental limits")
                 environment.validate_offer(offer,limits[offer["organizer"]])
     groups=collectives.collective_state(dataset.as_known(),tick)
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
