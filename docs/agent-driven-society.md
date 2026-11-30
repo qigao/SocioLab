@@ -152,3 +152,12 @@ pledges. The original society resolver executes the approved offer;
 members retain voluntary choice of attendance and cooperation.
 Collective governance is derived from the same journal, not a
 separate state owner. See [the member-governed activity contract](agent-local-llm.md).
+
+
+S2b.5a replaces single-use collective activity funding with persistent
+organizational resources. Explicit motions reserve an approved
+allocation, funded votes credit contributions, and actual attendance
+consumes units. Unspent resources remain available across ticks;
+dissolution freezes residual balances. Both treasury and governance
+state are projections of the same committed journal. See
+[the current organizational resource contract](agent-local-llm.md).
