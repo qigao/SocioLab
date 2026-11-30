@@ -342,14 +342,19 @@ def _logging_precision(values,support,allocations,trial_counts):
     return result
 
 
+def _verify_sensitivity_plan(plan,baseline,logging):
+    rebuilt,allocations,support,values=_sensitivity_plan(plan["policy_plan"],baseline,logging,
+        scenarios=plan["scenarios"],precision_trial_counts=plan["precision_trial_counts"])
+    if rebuilt!=plan:
+        raise ValueError("network policy sensitivity plan does not replay exactly")
+    return allocations,support,values
+
+
 def evaluate_network_policy_sensitivity(path,plan,*,sources,cursors):
     parent=plan["policy_plan"]
     record=parent["record_plan"]
     baseline,logging,trials,bindings=ni._load_recorded_trials(path,record,sources=sources,cursors=cursors)
-    rebuilt,allocations,support,values=_sensitivity_plan(parent,baseline,logging,
-        scenarios=plan["scenarios"],precision_trial_counts=plan["precision_trial_counts"])
-    if rebuilt!=plan:
-        raise ValueError("network policy sensitivity plan does not replay exactly")
+    allocations,support,values=_verify_sensitivity_plan(plan,baseline,logging)
     means={k:_policy_means(v,support) for k,v in values.items()}
     oracles={k:max(v.values()) for k,v in values.items()}
     result={"schema":SENSITIVITY_REPORT,"profile":plan["profile"],"plan_hash":plan["plan_hash"],

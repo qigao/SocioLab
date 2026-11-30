@@ -27,6 +27,7 @@ from sociolab import network_window_supervisor as windows
 from sociolab import network_protocol_renewal as renewal
 from sociolab import network_interference as interference
 from sociolab import network_policy as policy
+from sociolab import network_policy_diffusion as policy_diffusion
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -418,6 +419,11 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             {"scenario_id":"adverse_any","exposure":"ANY_OUTGOING","group_direct":[1,1],"group_spillover":[-2,-2]}]
         sensitivity_options={"sources":sources,"scenarios":scenarios,"precision_trial_counts":[8,16]}
         sensitivity_plan=policy.freeze_network_policy_sensitivity(path,plan,**sensitivity_options)
+        diffusion_plan=policy_diffusion.freeze_network_policy_diffusion(path,sensitivity_plan,
+            sources=sources,thresholds=[.25,.5,1.0],steps=3,random_seed=81277)
+        with self.assertRaisesRegex(ValueError,"thresholds"):
+            policy_diffusion.freeze_network_policy_diffusion(path,sensitivity_plan,
+                sources=sources,thresholds=[.5,.5],steps=3,random_seed=81277)
         with self.assertRaisesRegex(ValueError,"response law exceeds"):
             invalid=deepcopy(scenarios)
             invalid[2]["group_spillover"]=[-100,100]
@@ -629,6 +635,55 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 self.assertIsNone(row["estimate"])
         self.assertFalse(robust["logging_designs_executed"])
         self.assertFalse(robust["empirical_response_heterogeneity_established"])
+        # Actual original NDlib engine, with fixed hand-derived trajectories
+        # on the two triangles and explicitly reversed single bridge D -> C.
+        from sociolab import network_policy_diffusion as dp
+        import numpy as np
+        rng_state=np.random.get_state()
+        diffusion=dp.evaluate_network_policy_diffusion(path,diffusion_plan)
+        after=np.random.get_state()
+        self.assertEqual(rng_state[0],after[0])
+        np.testing.assert_array_equal(rng_state[1],after[1])
+        self.assertEqual(rng_state[2:],after[2:])
+        self.assertEqual(diffusion["actual_engine_cases"],45)
+        self.assertEqual(diffusion["engine_version"],"6.0.1")
+        self.assertFalse(diffusion["outcome_records_used"])
+        for scenario in diffusion["scenarios"]:
+            threshold=scenario["threshold"]
+            expected={}
+            for z in feasible:
+                left=z[1]<3
+                right=z[0]>=3
+                if threshold==.25:
+                    trace=([2,3,3,3] if left else
+                        ([2,4,6,6] if 3 in z else [2,3,4,6]) if right else [2,6,6,6])
+                elif threshold==.5:
+                    trace=([2,3,3,3] if left or right else
+                        [2,6,6,6] if 2 in z or 3 in z else [2,5,6,6])
+                else:
+                    trace=([2,2,2,2] if z==(0,1) or not (left or right) else [2,3,3,3])
+                expected[z]=trace
+            actual_traces={r["allocation_hash"]:r["adopted_counts"] for r in scenario["allocation_count_traces"]}
+            self.assertEqual(actual_traces,{_digest(sum(1<<j for j in z)):v for z,v in expected.items()})
+            oracle=max(v[-1] for v in expected.values())
+            winner=min(z for z,v in expected.items() if v[-1]==oracle)
+            for k,zs in {**all_supports,"threshold_oracle":[winner]}.items():
+                row=scenario["policies"][k]
+                trajectory=[sum((Fraction(expected[z][j],6) for z in zs),Fraction(0))/len(zs)
+                    for j in range(4)]
+                self.assertEqual(row["adopted_fraction_by_step"],[ratio(v) for v in trajectory])
+                self.assertEqual(row["value"],ratio(trajectory[-1]))
+                self.assertEqual(row["model_optimality_gap"],ratio(Fraction(oracle,6)-trajectory[-1]))
+        self.assertEqual(diffusion["scenarios"][0]["policies"]["threshold_oracle"]["value"],ratio(Fraction(1)))
+        self.assertEqual(diffusion["scenarios"][2]["policies"]["threshold_oracle"]["value"],ratio(Fraction(1,2)))
+        with self.assertRaisesRegex(ValueError,"before any source collection"):
+            dp.freeze_network_policy_diffusion(path,sensitivity_plan,sources=sources,
+                thresholds=[.25,.5,1.0],steps=3,random_seed=81277)
+        changed_diffusion=deepcopy(diffusion_plan)
+        changed_diffusion["orientation"]="IMPLICIT_DIRECTION"
+        changed_diffusion["plan_hash"]=_digest({k:v for k,v in changed_diffusion.items() if k!="plan_hash"})
+        with self.assertRaisesRegex(ValueError,"diffusion plan does not replay exactly"):
+            dp.evaluate_network_policy_diffusion(path,changed_diffusion)
         changed=deepcopy(sensitivity_plan)
         changed["robust_support_hash"]=_digest([12])
         changed["plan_hash"]=_digest({k:v for k,v in changed.items() if k!="plan_hash"})
@@ -654,6 +709,22 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
+        # Diffusion consumes only the frozen baseline, not the independent
+        # score journal. Test actual baseline withdrawal separately.
+        baseline_receipt=receipts.inspect_observation_store(path)
+        prior=next(x["active_packet_hash"] for x in baseline_receipt["slots"]
+            if x["wave_id"]=="w0" and x["stream"]=="behavior")
+        baseline_withdrawn=packet(frozen,"behavior","w0",[None]+behavior[1:])
+        baseline_withdrawn.update(source_revision="baseline-withdrawn",
+            actor_status=["WITHDRAWN"]+["PRESENT"]*5)
+        stream(path,request("withdraw-baseline","revise",at(39),baseline_withdrawn,
+            predecessor=prior,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            dp.evaluate_network_policy_diffusion(path,diffusion_plan)
+        print("NETWORK_POLICY_DIFFUSION_JSON="+json.dumps({
+            "plan_hash":diffusion_plan["plan_hash"],"report":diffusion,
+            "independent_directed_trajectory_checks":True,"caller_rng_preserved":True,
+            "late_registration_and_baseline_withdrawal_rejected":True},sort_keys=True),flush=True)
         print("NETWORK_POLICY_ROBUSTNESS_JSON="+json.dumps({
             "plan_hash":sensitivity_plan["plan_hash"],"final":robust,
             "independent_scenario_and_logging_checks":True,

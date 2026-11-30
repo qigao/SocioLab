@@ -9,14 +9,10 @@ from .diffusion import _run_threshold
 
 def main() -> None:
     request = json.load(sys.stdin)
-    result = _run_threshold(
-        NetworkDataset.from_mapping(request["dataset"]),
-        seeds=tuple(request["seeds"]),
-        threshold=request["threshold"],
-        steps=request["steps"],
-        random_seed=request["random_seed"],
-    )
-    print(json.dumps(result, allow_nan=False))
+    dataset=NetworkDataset.from_mapping(request["dataset"])
+    results=[_run_threshold(dataset,seeds=tuple(case["seeds"]),threshold=case["threshold"],
+        steps=request["steps"],random_seed=request["random_seed"]) for case in request["cases"]]
+    print(json.dumps(results,allow_nan=False))
 
 
 if __name__ == "__main__":

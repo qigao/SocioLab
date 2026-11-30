@@ -26,14 +26,24 @@ def threshold_report(
     Each report therefore uses a fresh Python process, including its import
     startup cost. Concurrent reports also have independent random state.
     """
+    return _threshold_reports(dataset,cases=[(seeds,threshold)],steps=steps,random_seed=random_seed)[0]
+
+
+def _threshold_reports(dataset: NetworkDataset, *, cases, steps: int, random_seed: int):
+    """One isolated worker for a bounded batch of independent upstream models."""
     if not isinstance(dataset, NetworkDataset):
         raise TypeError("threshold analysis requires NetworkDataset")
-    if type(seeds) is not tuple or not seeds or any(type(x) is not str for x in seeds):
-        raise ValueError("one or more explicitly supplied seed actors are required")
-    if tuple(sorted(set(seeds))) != seeds or any(x not in dataset.actors for x in seeds):
-        raise ValueError("seed actors must be unique, sorted and present in the dataset")
-    if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
-        raise ValueError("threshold must be a finite number in [0,1]")
+    if type(cases) is not list or not 1<=len(cases)<=256:
+        raise ValueError("threshold batch requires 1 to 256 independent cases")
+    requests=[]
+    for seeds,threshold in cases:
+        if type(seeds) is not tuple or not seeds or any(type(x) is not str for x in seeds):
+            raise ValueError("one or more explicitly supplied seed actors are required")
+        if tuple(sorted(set(seeds))) != seeds or any(x not in dataset.actors for x in seeds):
+            raise ValueError("seed actors must be unique, sorted and present in the dataset")
+        if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
+            raise ValueError("threshold must be a finite number in [0,1]")
+        requests.append({"seeds":list(seeds),"threshold":float(threshold)})
     if type(steps) is not int or steps <= 0:
         raise ValueError("steps must be a positive integer")
     if type(random_seed) is not int or random_seed < 0:
@@ -41,8 +51,7 @@ def threshold_report(
 
     request = {
         "dataset": dataset.to_dict(),
-        "seeds": list(seeds),
-        "threshold": float(threshold),
+        "cases": requests,
         "steps": steps,
         "random_seed": random_seed,
     }
@@ -63,7 +72,10 @@ def threshold_report(
         )
     if completed.stderr:
         sys.stderr.write(completed.stderr)
-    return json.loads(completed.stdout)
+    reports=json.loads(completed.stdout)
+    if len(reports)!=len(requests):
+        raise RuntimeError("NDlib threshold worker returned incomplete batch")
+    return reports
 
 
 def _run_threshold(
