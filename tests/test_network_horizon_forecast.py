@@ -18,6 +18,7 @@ from sociolab import network_monitor_study as study
 from sociolab import network_monitor_calibration as calibration
 from sociolab import network_adaptation_study as adaptation
 from sociolab import network_adaptation_sensitivity as sensitivity
+from sociolab import network_recovery_study as recovery
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -1095,3 +1096,255 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "scenarios":[{"scenario_id":x["scenario_id"],"phase_ranges":x["phase_ranges"],
                 "variants":[{"variant_id":v["variant_id"],"conditions":v["conditions"]}
                     for v in x["variants"]]} for x in report["scenario_results"]]},sort_keys=True),flush=True)
+
+    def test_prospective_archived_epoch_recovery_and_matched_future_scores(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-62-network-adaptation-phases.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["head_sha"],"3c3ec7b74239158045d4a6f3d9a92786bce4008c")
+        self.assertEqual(evidence["source_run_id"],46326910297)
+        self.assertEqual(evidence["report_hash"],
+            "sha256:a2f079ec37c9ba06483c9f70c6bae5a3d5509405762de8d67b2030d6eaca7bf6")
+        policy=evidence["selected_policy"]
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(160)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(20)]
+        plan=network.freeze_network_forecast_plan(op.freeze_observation_protocol(spec),
+            initial_history_waves=4,horizons=[1,2,3])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **policy["thresholds"])
+        profiles=[
+            ("transient",1200,[{"phase_id":"pulse","flip_rates":[.55]*2},
+                {"phase_id":"recovery","flip_rates":[.06]*8}]),
+            ("recurring",1300,[{"phase_id":"pulse","flip_rates":[.5]*2},
+                {"phase_id":"quiet","flip_rates":[.06]*3},
+                {"phase_id":"recur","flip_rates":[.5]*2},
+                {"phase_id":"recovery","flip_rates":[.06]*3}])]
+        scenarios=[]
+        for name,offset,phases in profiles:
+            frozen=study.freeze_network_monitor_study(plan,monitor,
+                seeds={"stationary":[offset+1,offset+2],"regime_change":[offset+11,offset+12],
+                    "observation_loss":[offset+21,offset+22]},change_wave_index=10,
+                baseline_flip_rate=.06,regime_phases=phases,missing_rows=3)
+            base=adaptation.freeze_network_adaptation_study(frozen,selected_policy=policy,
+                excluded_seeds=evidence["declared_prior_seeds"],rolling_history_waves=4,
+                minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2)
+            scenarios.append({"scenario_id":name,"adaptation_plan":base})
+        settings={"shadow_origins":2,"minimum_brier_gain":.01,"archive_capacity":3}
+        design=recovery.freeze_network_recovery_study(scenarios,**settings)
+        self.assertEqual(design["trajectory_count"],12)
+        for invalid in ({"shadow_origins":1},{"archive_capacity":1},{"minimum_brier_gain":0}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                recovery.freeze_network_recovery_study(scenarios,**(settings|invalid))
+        with self.assertRaisesRegex(ValueError,"distinct recovery"):
+            recovery.freeze_network_recovery_study([scenarios[0],scenarios[0]],**settings)
+        tampered=deepcopy(design)
+        tampered["archive_capacity"]=4
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            recovery.run_network_recovery_study(tampered)
+        with patch.object(study,"_run_replication",wraps=study._run_replication) as runs:
+            report=recovery.run_network_recovery_study(design)
+        self.assertEqual(runs.call_count,12)
+        self.assertEqual(report["plan_hash"],design["plan_hash"])
+        reuse_count=0
+        eviction_count=0
+        for scenario in report["scenarios"]:
+            for row in scenario["replicates"]:
+                self.assertEqual(row["committed_request_count"],40)
+                self.assertEqual(len(row["forecasts"]),14)
+                self.assertEqual(len(row["scores"]),42)
+                issued={f["origin_wave_index"]:f for f in row["forecasts"]}
+                self.assertEqual(list(issued),list(range(3,17)))
+                shadow={(s["horizon"],s["shadow_evaluation"]["origin_wave_index"]):s
+                    for s in row["scores"]}
+                self.assertEqual(len(shadow),42)
+                for h,group in zip((1,2,3),row["horizons"]):
+                    previous={}
+                    previous_active=None
+                    initial=None
+                    last_switch=None
+                    refits,reuses=[],[]
+                    all_epochs={}
+                    for i,f in issued.items():
+                        estimate=next(e for e in f["horizons"] if e["horizon"]==h)
+                        saved=estimate["recovery"]
+                        decision=saved["decision"]
+                        archive={e["epoch_hash"]:e for e in saved["shadow_epochs"]}
+                        active=estimate["arms"]["recovery_aware"]["epoch_hash"]
+                        self.assertEqual(saved["recovery_plan_hash"],design["plan_hash"])
+                        self.assertEqual(f["forecast_hash"],_digest({k:v for k,v in f.items()
+                            if k!="forecast_hash"}))
+                        self.assertEqual(saved["active_epoch"],estimate["arms"]["recovery_aware"])
+                        self.assertEqual(active,decision["selected_epoch_hash"])
+                        self.assertEqual(decision["previous_epoch_hash"],previous_active)
+                        self.assertLessEqual(len(archive),settings["archive_capacity"])
+                        self.assertIn(active,archive)
+                        for key,epoch in archive.items():
+                            self.assertLessEqual(epoch["end_wave_index"],i)
+                            self.assertEqual(epoch["horizon"],h)
+                            self.assertEqual(key,_digest({k:v for k,v in epoch.items() if k!="epoch_hash"}))
+                            if key in all_epochs:
+                                self.assertEqual(epoch,all_epochs[key])
+                            else:
+                                self.assertEqual(epoch["end_wave_index"],i)
+                                all_epochs[key]=epoch
+                        comparison=decision["comparison"]
+                        if comparison is not None:
+                            indices=list(range(i-h-1,i-h+1))
+                            self.assertEqual(comparison["origin_wave_indices"],indices)
+                            self.assertEqual(set(comparison["candidates"]),set(previous))
+                            evidence_rows=[shadow.get((h,j)) for j in indices]
+                            evidence_rows=[None if s is None else s["shadow_evaluation"]
+                                for s in evidence_rows]
+                            ready=all(s is not None for s in evidence_rows)
+                            if ready:
+                                self.assertEqual(evidence_rows[-1]["target_cursor"],f["issuance_head"])
+                            self.assertEqual(comparison["complete_scheduled_window"],ready)
+                            expected=[None if s is None else {k:s[k] for k in
+                                ("origin_wave_index","target_cursor","shadow_score_hash")}
+                                for s in evidence_rows]
+                            self.assertEqual(comparison["evidence"],expected)
+                            for key,value in comparison["candidates"].items():
+                                losses=[s["candidates"].get(key,{}).get("brier_full_universe")
+                                    for s in evidence_rows if s is not None]
+                                losses=[v for v in losses if v is not None]
+                                self.assertEqual(value["n_required"],2)
+                                self.assertEqual(value["n_available"],len(losses))
+                                if ready and len(losses)==2:
+                                    self.assertAlmostEqual(value["brier_full_universe"],sum(losses)/2)
+                                else:
+                                    self.assertIsNone(value["brier_full_universe"])
+                        status=decision["status"]
+                        if i==3:
+                            self.assertEqual(status,"INITIALIZE")
+                            initial=active
+                            self.assertEqual(set(archive),{initial})
+                            last_switch=i
+                        else:
+                            self.assertIn(initial,archive)
+                            if status in ("REFIT","REUSE_ARCHIVED_EPOCH"):
+                                self.assertGreaterEqual(i-last_switch,2)
+                                last_switch=i
+                                self.assertTrue(comparison["complete_scheduled_window"])
+                                old_loss=comparison["candidates"][previous_active]["brier_full_universe"]
+                                self.assertIsNotNone(old_loss)
+                                self.assertNotEqual(active,previous_active)
+                                self.assertTrue(estimate["arms"]["rolling"]["complete_training_history"])
+                                self.assertIn(decision["sentinel"]["status"],
+                                    ("WITHIN_THRESHOLD","THRESHOLD_CROSSED"))
+                                candidates=comparison["candidates"]
+                                eligible=[(v["brier_full_universe"],previous[key]["end_wave_index"],key)
+                                    for key,v in candidates.items() if key!=previous_active
+                                    and v["brier_full_universe"] is not None
+                                    and old_loss-v["brier_full_universe"]>=.01]
+                                if status=="REFIT":
+                                    self.assertFalse(eligible)
+                                    self.assertEqual(decision["sentinel"]["status"],"THRESHOLD_CROSSED")
+                                    self.assertEqual(archive[active],estimate["arms"]["rolling"])
+                                    self.assertNotIn(active,previous)
+                                    refits.append(i)
+                                    expected=set(previous)|{active}
+                                    evicted=decision["evicted_epoch_hash"]
+                                    if len(expected)>3:
+                                        expected_evicted=min((k for k in previous if k!=initial),
+                                            key=lambda k:(previous[k]["end_wave_index"],k))
+                                        self.assertEqual(evicted,expected_evicted)
+                                        expected.remove(evicted)
+                                        eviction_count+=1
+                                    else:
+                                        self.assertIsNone(evicted)
+                                    self.assertEqual(set(archive),expected)
+                                else:
+                                    self.assertTrue(eligible)
+                                    self.assertEqual(active,min(eligible)[2])
+                                    self.assertEqual(archive,previous)
+                                    self.assertLess(archive[active]["end_wave_index"],i)
+                                    self.assertIsNone(decision["evicted_epoch_hash"])
+                                    reuses.append(i)
+                                    reuse_count+=1
+                            else:
+                                self.assertEqual(active,previous_active)
+                                self.assertEqual(archive,previous)
+                                self.assertIsNone(decision["evicted_epoch_hash"])
+                        previous=archive
+                        previous_active=active
+                        score=shadow[h,i]
+                        actual=score["shadow_evaluation"]
+                        self.assertEqual(actual["forecast_hash"],f["forecast_hash"])
+                        self.assertEqual(actual["target_cursor"],score["target_cursor"])
+                        self.assertEqual(actual["shadow_score_hash"],_digest({k:v for k,v in actual.items()
+                            if k!="shadow_score_hash"}))
+                        self.assertEqual(score["score_hash"],_digest({k:v for k,v in score.items()
+                            if k!="score_hash"}))
+                        if i+h in issued:
+                            self.assertEqual(actual["target_cursor"],issued[i+h]["issuance_head"])
+                        self.assertEqual(set(actual["candidates"]),set(archive))
+                        # Independently recompute each shadow from its issued
+                        # probabilities and the actual future canonical counts.
+                        for key,epoch in archive.items():
+                            planned=sum(estimate["origin_risk"].values())
+                            known=0
+                            loss=0.0
+                            for state,count in estimate["origin_risk"].items():
+                                p=epoch["probability_present"][state]
+                                cells=score["transition_counts"][state]
+                                self.assertEqual(sum(cells.values()),count)
+                                if p is not None:
+                                    known+=cells["absent"]+cells["present"]
+                                    loss+=cells["absent"]*p*p+cells["present"]*(1-p)**2
+                            item=actual["candidates"][key]
+                            self.assertEqual(item["n_planned"],planned)
+                            self.assertEqual(item["n_scored"],known)
+                            if known==planned==132:
+                                self.assertAlmostEqual(item["brier_full_universe"],loss/132)
+                            else:
+                                self.assertIsNone(item["brier_full_universe"])
+                        deployed=score["models"]["recovery_aware"]
+                        expected=deployed["brier_complete"] if deployed["n_planned"]==132 else None
+                        self.assertEqual(actual["candidates"][active]["brier_full_universe"],expected)
+                    actions=next(a for a in row["recovery_actions"] if a["horizon"]==h)
+                    self.assertEqual(actions["n_refits"],len(refits))
+                    self.assertEqual(actions["n_reuses"],len(reuses))
+                    self.assertEqual(sum(a["n_refits"] for a in actions["phase_actions"]),len(refits))
+                    self.assertEqual(sum(a["n_reuses"] for a in actions["phase_actions"]),len(reuses))
+                    self.assertEqual(group["logical_training_work"]["recovery_aware"]["logical_fit_count"],
+                        1+len(refits))
+                    self.assertEqual(len(all_epochs),1+len(refits))
+                    if row["condition"]=="observation_loss":
+                        self.assertTrue(all(i<10 for i in refits+reuses))
+                        self.assertIsNone(group["late_origins"]["models"]["recovery_aware"]["brier_full_universe"])
+                    elif row["condition"]=="regime_change" and h==1:
+                        self.assertIn(14,reuses)
+                        restored=next(e for e in issued[14]["horizons"] if e["horizon"]==h)
+                        self.assertEqual(restored["arms"]["recovery_aware"]["epoch_hash"],initial)
+                        if scenario["scenario_id"]=="recurring":
+                            self.assertIn(16,reuses)
+                            restored=next(e for e in issued[16]["horizons"] if e["horizon"]==h)
+                            self.assertNotEqual(restored["arms"]["recovery_aware"]["epoch_hash"],initial)
+                for h,group in zip((1,2,3),row["horizons"]):
+                    self.assertEqual(group["all_origins"]["origin_count"],14)
+                    self.assertEqual(sum(p["metrics"]["origin_count"] for p in group["phase_evaluation"]),14)
+            for condition,summary in scenario["conditions"].items():
+                rows=[r for r in scenario["replicates"] if r["condition"]==condition]
+                for i,g in enumerate(summary["horizons"]):
+                    for j,p in enumerate(g["phase_comparisons"]):
+                        values=[r["horizons"][i]["phase_evaluation"][j]["metrics"][
+                            "paired_brier_differences"]["recovery_aware_minus_drift_triggered"] for r in rows]
+                        actual=p["recovery_minus_drift_triggered"]
+                        self.assertEqual(actual["n_available"],sum(v is not None for v in values))
+                        if any(v is None for v in values):
+                            self.assertIsNone(actual["mean_difference"])
+                        else:
+                            self.assertAlmostEqual(actual["mean_difference"],sum(values)/len(values))
+        self.assertGreaterEqual(reuse_count,6)
+        self.assertGreaterEqual(eviction_count,1)
+        self.assertFalse(report["policy_selected"])
+        self.assertFalse(report["production_model_update"])
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        print("NETWORK_RECOVERY_JSON="+json.dumps({
+            "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
+            "scenarios":[{"scenario_id":s["scenario_id"],"phase_ranges":s["phase_ranges"],
+                "conditions":s["conditions"]} for s in report["scenarios"]]},sort_keys=True),flush=True)
+
