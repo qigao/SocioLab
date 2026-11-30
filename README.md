@@ -1,5 +1,19 @@
 # SocioLab
 
+## Current direction — agent-driven social evolution
+
+The central research subjects are **network evolution, individual behavior
+evolution, and their coevolution**. Personal agents choose actions; social
+agents provide activities and opportunities. The existing event journal
+and temporal network views observe the realized consequences. Numerical
+models are optional analytical tools for selected observed phenomena, not
+a mandatory evaluation/promotion pipeline or the driver of the society.
+
+See [the agent society architecture](docs/agent-driven-society.md) and
+[Issue #146](https://github.com/qigao/SocioLab/issues/146). The earlier
+prediction studies below document existing/historical research capabilities;
+they do not define the new execution loop.
+
 **Python-first social-network research built on existing open-source implementations.**
 
 SocioLab reads versioned observations, builds typed temporal networks, and runs established network analysis and diffusion algorithms directly from their upstream Python packages. It does **not** fork network theory implementations, use Lean or R as a runtime, or simulate a second authoritative Agent world.
