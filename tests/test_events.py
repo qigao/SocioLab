@@ -2259,7 +2259,7 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertEqual(view["organization_context"]["resource_flows"][0]["units"],2)
                     advice={"goal":"conserve","strategy":"retain resources",
                         "rationale":"observed a settled transfer"}
-            return {"recommendation":advice,"delegated_activity":None}
+            return {"recommendation":advice,"delegated_activity":None,"delegated_negotiation":None}
 
         def policy(view):
             actor,tick=view["actor"],view["tick"]
@@ -2459,7 +2459,7 @@ class AgentSocietyTest(unittest.TestCase):
                 # Ratification and authority changes are not visible until
                 # the next committed round.
                 self.assertIsNone(allowed)
-            return {"recommendation":None,"delegated_activity":chosen}
+            return {"recommendation":None,"delegated_activity":chosen,"delegated_negotiation":None}
 
         def personal(view):
             tick,actor=view["tick"],view["actor"]
@@ -2563,7 +2563,7 @@ class AgentSocietyTest(unittest.TestCase):
             if tick in (9,10):
                 def denied(view):
                     allowed=view["delegation"]
-                    return {"recommendation":None,"delegated_activity":action(allowed,
+                    return {"recommendation":None,"delegated_negotiation":None,"delegated_activity":action(allowed,
                         budget=5 if tick==9 else 3)}
                 with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
                     society.advance_society(journal,{},policies,bodies=private["bodies"],
@@ -2571,7 +2571,7 @@ class AgentSocietyTest(unittest.TestCase):
             if tick==9:
                 for kwargs in ({"budget":2,"invited":("A","D")},{"budget":2,"activity_type":"different activity"}):
                     def denied(view):
-                        return {"recommendation":None,"delegated_activity":action(view["delegation"],**kwargs)}
+                        return {"recommendation":None,"delegated_negotiation":None,"delegated_activity":action(view["delegation"],**kwargs)}
                     with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
                         society.advance_society(journal,{},policies,bodies=private["bodies"],
                             received_at=LATER,organization_policy=denied)
@@ -2579,7 +2579,7 @@ class AgentSocietyTest(unittest.TestCase):
                 previous=[m for m in frame["collectives"][0]["motions"] if m["kind"]=="mandate_grant"][-1]
                 def stale(view):
                     self.assertIsNone(view["delegation"])
-                    return {"recommendation":None,"delegated_activity":action({
+                    return {"recommendation":None,"delegated_negotiation":None,"delegated_activity":action({
                         "mandate_record_id":previous["motion_record_id"],
                         "activity_type":previous["terms"]["activity_type"]},budget=0,invited=("A",))}
                 with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):

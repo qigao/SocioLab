@@ -662,3 +662,35 @@ mandate cannot authorize transfers, joint activities, external stances,
 strategic/constitutional changes or any personal decision. No new engine
 or compatibility path. Current journal v14, LLM v12, observer v13 and
 scenario/live contracts replace previous versions.
+
+
+### S2b.5h — bilateral organizational negotiation authority
+
+A negotiation_grant is separately ratified by all members, with zero pledges,
+for the current strategy, constitution, electorate and one named formed
+counterparty. It specifies allowed action kinds, joint activity type (or null),
+capacity, per-action and cumulative commitment ceilings, action count and expiry.
+A negotiation_revoke closes the exact grant. The organization callback now
+returns recommendation, delegated_activity and delegated_negotiation (nullable).
+Negotiation choices name an exact mandate and one existing typed agreement
+or joint activity action. No forged member votes: the canonical motion records
+a null proposer and exact authority (mandate and same-tick decision records).
+Ordinary member proposals take precedence when admitted in the same tick;
+pending or approved member motions prevent delegated negotiation. Replay
+reconstructs expected delegated motions from the committed prior authority,
+same-tick decisions and ordinary governance proposals.
+
+Only bilateral cooperation and its joint activities are delegated. Alliances,
+stances, strategy and charter changes require ordinary member governance.
+An organization's offer authorizes only its own proposed allocation, not the
+counterparty's allocation. Each counterpart independently authorizes its own
+acceptance. Each admitted action consumes an action count; the outgoing units
+or own joint allocation consume commitment allowance even if the offer fails.
+There is no permanent reservation or spending merely for publishing an offer.
+Actual transfers and joint activity reservations use the existing atomic
+settlement and available treasury checks. Pending delegated authorizations
+expire or are cancelled on revocation, strategy/constitution/member change
+or counterparty dissolution; completed agreements/transfers and approved
+activity contracts are not retroactively undone. Action-count exhaustion
+prevents new actions without cancelling still-valid pending commitments.
+Journal v15, LLM v13, observer v14 and scenario/live v7 replace prior contracts.
