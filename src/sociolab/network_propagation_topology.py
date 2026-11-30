@@ -5,6 +5,7 @@ from later adoption measurements.
 """
 from contextlib import ExitStack,contextmanager
 from copy import deepcopy
+from fractions import Fraction
 from pathlib import Path
 
 from . import network_interference as ni
@@ -307,7 +308,9 @@ def _rolling_report(plan,calibration,cursors,snapshots,forecasts,statuses,select
     return result
 
 
-LIVE_REPORT="sociolab.network-propagation-rolling-live.v1"
+LIVE_REPORT="sociolab.network-propagation-rolling-live.v2"
+MONITOR_PLAN="sociolab.network-propagation-rolling-monitor-plan.v1"
+MONITOR_REPORT="sociolab.network-propagation-rolling-monitor-report.v1"
 
 
 def _live_points(reader,frozen,pins,stream):
@@ -345,6 +348,135 @@ def _merge_trial_scores(rows,selected,steps):
     return result
 
 
+def freeze_rolling_monitor_plan(plan,*,reference_trials,rolling_trials,brier_increase_bp,
+        coverage_drop_bp,calibration_gap_increase_bp,gain_drop_bp):
+    """Register descriptive whole-trial windows and exact basis-point gates."""
+    parent=plan["propagation_plan"]
+    available=len(propagation._record_plan(parent["diffusion_plan"])["schedule"])-parent["calibration_trial_count"]
+    if (type(reference_trials) is not int or type(rolling_trials) is not int or
+            min(reference_trials,rolling_trials)<2 or reference_trials+rolling_trials>available):
+        raise ValueError("two or more trials per disjoint monitoring window required")
+    thresholds={"brier_increase_bp":brier_increase_bp,"coverage_drop_bp":coverage_drop_bp,
+        "calibration_gap_increase_bp":calibration_gap_increase_bp,"gain_drop_bp":gain_drop_bp}
+    if any(type(v) is not int or not 1<=v<=10000 for v in thresholds.values()):
+        raise ValueError("monitor thresholds require integer basis points in [1,10000]")
+    result={"schema":MONITOR_PLAN,"profile":"SYNTHETIC_ROLLING_PROPAGATION_ONLY",
+        "rolling_plan_hash":plan["plan_hash"],"reference_trials":reference_trials,
+        "rolling_trials":rolling_trials,"thresholds":thresholds,
+        "window_policy":"FIRST_HELD_OUT_TRIALS_VS_LATER_CONTIGUOUS_ROLLING_TRIALS",
+        "error_policy":"ALL_TRIALS_AND_ALL_PLANNED_CELLS_REQUIRED",
+        "qualification_status":"NOT_ESTABLISHED"}
+    result["plan_hash"]=_digest(result)
+    return result
+
+
+def _verify_rolling_monitor(plan,monitor):
+    if monitor!=freeze_rolling_monitor_plan(plan,reference_trials=monitor["reference_trials"],
+            rolling_trials=monitor["rolling_trials"],**monitor["thresholds"]):
+        raise ValueError("rolling monitor plan does not replay exactly")
+
+
+def _fraction(row):
+    return None if row is None else Fraction(row["numerator"],row["denominator"])
+
+
+def _monitor_window(plan,selected,scores,forecasts,snapshots,start,stop):
+    """Aggregate cached complete-trial scores; never fit or rescore actors."""
+    rows=[scores[i] for i in range(start,stop)]
+    pooled=_merge_trial_scores(rows,selected,plan["propagation_plan"]["steps"])
+    current=pooled["current_topology"]["pooled"]
+    planned=current["planned_cells"]
+    issued=sum(forecasts[i] is not None for i in range(start,stop))
+    complete=sum(r["current_topology"]["pooled"]["scored_cells"]==
+        r["current_topology"]["pooled"]["planned_cells"] for r in rows)
+    full=complete==stop-start
+    means={}
+    for key in ("seed_persistence","fixed_topology","current_topology"):
+        means[key]=ni._ratio(sum((_fraction(r[key]["pooled"]["complete_planned_brier"])
+            for r in rows),Fraction(0))/len(rows)) if full else None
+    gap=None
+    gain=None
+    if full:
+        # Reliability gap is a descriptive weighted absolute bin gap,
+        # not an independently validated probability calibration test.
+        gap=sum((abs(_fraction(b["signed_calibration_gap"]))*b["scored_cells"]
+            for b in current["reliability"] if b["scored_cells"]),Fraction(0))/planned
+        gain=_fraction(means["fixed_topology"])-_fraction(means["current_topology"])
+    return {"start_trial_index":start,"stop_trial_index_exclusive":stop,
+        "trial_count":stop-start,"issued_trial_count":issued,"complete_trial_count":complete,
+        "planned_cells":planned,"known_outcome_cells":current["known_outcome_cells"],
+        "scored_cells":current["scored_cells"],
+        "issuance_coverage":ni._ratio(Fraction(issued,stop-start)),
+        "outcome_coverage":ni._ratio(Fraction(current["known_outcome_cells"],planned)),
+        "score_coverage":ni._ratio(Fraction(current["scored_cells"],planned)),
+        "mean_complete_trial_brier":means,"current_weighted_absolute_calibration_gap":ni._ratio(gap),
+        "current_vs_fixed_mean_brier_gain":ni._ratio(gain),
+        "evidence":[{"trial_id":snapshots[i]["trial_id"],
+            "topology_snapshot_hash":snapshots[i]["snapshot_hash"],
+            "forecast_hash":None if forecasts[i] is None else forecasts[i]["forecast_hash"],
+            "score_hash":_digest(scores[i])} for i in range(start,stop)]}
+
+
+def _monitor_signal(reference,rolling,threshold_bp,*,decrease=False):
+    a,b=_fraction(reference),_fraction(rolling)
+    delta=None if a is None or b is None else b-a
+    return {"reference":reference,"rolling":rolling,"delta":ni._ratio(delta),
+        "status":"NOT_ESTIMABLE" if delta is None else
+            "THRESHOLD_CROSSED" if (-delta if decrease else delta)>=Fraction(threshold_bp,10000)
+            else "WITHIN_THRESHOLD"}
+
+
+def _compare_monitor_windows(reference,rolling,thresholds):
+    coverage={key:_monitor_signal(reference[key],rolling[key],thresholds["coverage_drop_bp"],decrease=True)
+        for key in ("issuance_coverage","outcome_coverage","score_coverage")}
+    error={key:_monitor_signal(reference["mean_complete_trial_brier"][key],
+        rolling["mean_complete_trial_brier"][key],thresholds["brier_increase_bp"])
+        for key in ("seed_persistence","fixed_topology","current_topology")}
+    gap=_monitor_signal(reference["current_weighted_absolute_calibration_gap"],
+        rolling["current_weighted_absolute_calibration_gap"],thresholds["calibration_gap_increase_bp"])
+    gain=_monitor_signal(reference["current_vs_fixed_mean_brier_gain"],
+        rolling["current_vs_fixed_mean_brier_gain"],thresholds["gain_drop_bp"],decrease=True)
+    complete=all(w["complete_trial_count"]==w["trial_count"] for w in (reference,rolling))
+    if not complete:
+        status="OBSERVATION_REVIEW"
+    elif any(r["status"]=="THRESHOLD_CROSSED" for r in (error["current_topology"],gap,gain)):
+        status="RECALIBRATION_REVIEW"
+    else:
+        status="WITHIN_THRESHOLDS"
+    return {"coverage":coverage,"brier_increase":error,"calibration_gap_increase":gap,
+        "relative_gain_drop":gain,"status":status,
+        "automatic_model_update":False}
+
+
+def _monitor_report(plan,monitor,selected,scores,forecasts,snapshots,matured,cache):
+    start=plan["propagation_plan"]["calibration_trial_count"]
+    boundary=start+monitor["reference_trials"]
+    width=monitor["rolling_trials"]
+    def window(a,b):
+        key=(a,b)
+        if key not in cache:
+            cache[key]=_monitor_window(plan,selected,scores,forecasts,snapshots,a,b)
+        return cache[key]
+    reference=window(start,boundary) if matured>=boundary else None
+    comparisons=[]
+    for stop in range(boundary+width,matured+1):
+        rolling=window(stop-width,stop)
+        key=("comparison",stop)
+        if key not in cache:
+            cache[key]=_compare_monitor_windows(reference,rolling,monitor["thresholds"])
+        comparisons.append({"rolling":rolling,"signals":cache[key]})
+    result={"schema":MONITOR_REPORT,"profile":"SYNTHETIC_ROLLING_PROPAGATION_ONLY",
+        "monitor_plan_hash":monitor["plan_hash"],"rolling_plan_hash":plan["plan_hash"],
+        "matured_validation_trial_count":matured-start,
+        "status":comparisons[-1]["signals"]["status"] if comparisons else "WARMUP",
+        "reference":reference,"comparisons":comparisons,
+        "thresholds":deepcopy(monitor["thresholds"]),
+        "thresholds_are_statistical_tests":False,"automatic_model_update":False,
+        "qualification_status":"NOT_ESTABLISHED"}
+    result["result_hash"]=_digest(result)
+    return result
+
+
 class RollingPropagationConsumer:
     """Caller-driven same-account live comparison after a closed calibration.
 
@@ -354,7 +486,10 @@ class RollingPropagationConsumer:
     topology artifacts. Score a trial once all its target horizons close.
     """
     def __init__(self,path,plan,calibration,calibration_forecasts,*,sources,
-            adoption_sources,topology_source,addresses):
+            adoption_sources,topology_source,addresses,monitor_plan):
+        _verify_rolling_monitor(plan,monitor_plan)
+        self._monitor=deepcopy(monitor_plan)
+        self._monitor_cache={}
         self._path=Path(path).absolute()
         self._plan=deepcopy(plan)
         self._calibration=deepcopy(calibration)
@@ -389,6 +524,7 @@ class RollingPropagationConsumer:
             self._forecasts.clear()
             self._scores.clear()
             self._looks.clear()
+            self._monitor_cache.clear()
             self._snapshots.clear()
             self._readers.clear()
             self._adoption.clear()
@@ -481,6 +617,8 @@ class RollingPropagationConsumer:
             scores=_merge_trial_scores([self._scores[i] for i in range(start,look)],selected,steps)
             self._looks[look]=_rolling_report(plan,self._calibration,prefix,snapshots[:look],
                 forecasts,statuses,selected,scores)
+        monitoring=_monitor_report(plan,self._monitor,selected,self._scores,self._forecasts,
+            snapshots,matured,self._monitor_cache)
         result={"schema":LIVE_REPORT,"profile":"SYNTHETIC_LIVE_ROLLING_PROPAGATION_ONLY",
             "plan_hash":plan["plan_hash"],"calibration_hash":self._calibration["calibration_hash"],
             "selected_model_id":selected["model_id"],
@@ -492,6 +630,7 @@ class RollingPropagationConsumer:
                 "forecast_hash":None if self._forecasts.get(i) is None else self._forecasts[i]["forecast_hash"],
                 "scored":i in self._scores} for i in range(start,count)],
             "registered_looks":[self._looks[k] for k in parent["validation_trial_counts"] if k in self._looks],
+            "monitoring":monitoring,
             "multi_source_atomic_sample":False,"individual_outcomes_exported":False,
             "empirical_forecast_qualified":False,"qualification_status":"NOT_ESTABLISHED"}
         result["result_hash"]=_digest(result)
