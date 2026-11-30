@@ -184,7 +184,7 @@ TARGETS=(
     ("snapshot_prefix",snapshots,"_snapshot_prefix"),
     ("tracking_transition",network_tracking,"_transition"),
     ("durable_receipt_publish",store,"_publish"),
-    ("checkpoint_write",checkpoint,"_write_cache"),
+    ("checkpoint_write",checkpoint,"_write_checkpoint"),
     ("checkpoint_restore",stream._IncrementalProjection,"restore"),
     ("checkpoint_prefix_file_hash",checkpoint,"_file_hash"),
     ("change_history",changes,"_history"),
