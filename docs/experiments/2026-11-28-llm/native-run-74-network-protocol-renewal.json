@@ -1,0 +1,21 @@
+{
+  "schema": "sociolab.native-network-protocol-renewal-evidence.v1",
+  "head_sha": "2e35736f27122da01f2043af83def2598c77c024",
+  "source_run_id": 46351352630,
+  "source_job_id": 141625389770,
+  "network_tests_executed": 14,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "cross_protocol_target_count": 0,
+  "independent_initialization": true,
+  "predecessor_protocol_hash": "sha256:9f920cdf7b693a9cab66b492c1326e609d805790797bed0c21b5ff35b262e7a1",
+  "predecessor_wave_count": 16,
+  "predecessor_withdrawal_blocked_renewal": true,
+  "renewal_plan_hash": "sha256:28fe12066caf49cf7903a5685f5952053ea148cde2b39e7a73149a1bf49fb528",
+  "successor_files_preserved_on_predecessor_withdrawal": true,
+  "successor_forecast_count": 8,
+  "successor_protocol_hash": "sha256:474d73dd2e10514605f3b496f8559e7b4f7077dc8715b77fb77cd645a8d43524",
+  "successor_restart_preserved": true,
+  "successor_score_count": 8,
+  "successor_wave_count": 10
+}
