@@ -54,6 +54,8 @@ _PAYLOAD_FIELDS = {
     "coverage.observed": {"population", "layer", "actors", "status"},
     "content.observed": CONTENT_FIELDS,
     "speech_act.observed": {"content_record_id", "act", "reply_to"},
+    "collective.proposal.observed": {"proposer", "name", "charter", "invitees"},
+    "collective.response.observed": {"proposal_record_id", "actor", "response"},
     "annotation.recorded": ANNOTATION_FIELDS,
 }
 _UTC_PATTERN = re.compile(
@@ -220,6 +222,21 @@ def _validate_payload(kind: str, payload: object) -> None:
                 raise ValueError("coverage actor IDs must be unique")
         case "content.observed":
             validate_content_payload(payload)
+        case "collective.proposal.observed":
+            _text(payload["proposer"], "collective proposer")
+            _text(payload["name"], "collective name")
+            _text(payload["charter"], "collective charter")
+            invited=payload["invitees"]
+            if type(invited) is not list or not 1<=len(invited)<=7:
+                raise ValueError("collective proposal requires one to seven invitees")
+            for actor in invited:
+                _text(actor, "collective invitee")
+            if len(set(invited))!=len(invited) or payload["proposer"] in invited:
+                raise ValueError("collective invitees must be distinct from the proposer")
+        case "collective.response.observed":
+            _text(payload["proposal_record_id"], "collective proposal record")
+            _text(payload["actor"], "collective responding actor")
+            _choice(payload["response"], {"accept","reject","withdraw"}, "collective response")
         case "speech_act.observed":
             _text(payload["content_record_id"], "speech act content record")
             _choice(payload["act"], SPEECH_ACTS, "speech act")
@@ -249,7 +266,8 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
         if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed",
-                "institution.decision.observed", "society.context.observed", "speech_act.observed", blocks.KIND}:
+                "institution.decision.observed", "society.context.observed", "speech_act.observed", "collective.proposal.observed",
+                "collective.response.observed", blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -329,6 +347,13 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         interaction = target(payload["interaction_record_id"], "interaction.observed")
         if interaction["action"] not in {"utterance", "reply"}:
             raise ValueError("content must target an utterance or reply interaction")
+    elif record["kind"] == "collective.response.observed":
+        prior_id=payload["proposal_record_id"]
+        prior=target(prior_id,"collective.proposal.observed")
+        if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+            raise ValueError("collective response requires a prior committed proposal")
+        if payload["actor"] not in {prior["proposer"],*prior["invitees"]}:
+            raise ValueError("collective response requires a named participant")
     elif record["kind"] == "speech_act.observed":
         content_id = payload["content_record_id"]
         content = target(content_id, "content.observed")
@@ -377,6 +402,13 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
         entity(payload["activity"], "activity")
     elif kind == "institution.decision.observed" and payload["action"] == "offer":
         entity(payload["activity"], "activity")
+    elif kind == "collective.proposal.observed":
+        proposer=entity(payload["proposer"],"person")
+        invitees=[entity(a,"person") for a in payload["invitees"]]
+        if proposer in invitees or len(set(invitees))!=len(invitees):
+            raise ValueError("collective proposal duplicates an identity after resolution")
+    elif kind == "collective.response.observed":
+        entity(payload["actor"],"person")
     elif kind == "activity.opportunity.observed":
         entity(payload["activity"], "activity")
         invited=[entity(actor,"person") for actor in payload["invited"]]

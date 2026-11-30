@@ -532,7 +532,7 @@ class AgentSocietyTest(unittest.TestCase):
                 if tick==3 and actor=="A":
                     self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
                 return {"activity":activity,"behavior":level,"goal":goal,"collaborate_with":partners,
-                    "withdraw_from":withdraw,"messages":messages,"trust_updates":{}}
+                    "withdraw_from":withdraw,"messages":messages,"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
             return decide
         policies={a:personal(a) for a in actors}
         snapshots=[society.observe_society(journal,0)]
@@ -675,7 +675,7 @@ class AgentSocietyTest(unittest.TestCase):
             choice=view["opportunities"][0]["activity"] if view["opportunities"] else None
             return {"activity":choice,"behavior":view["behavior"],"goal":view["goal"],
                 "collaborate_with":[{"B":"C","C":"B"}[actor]] if choice is not None else [],
-                "withdraw_from":[],"messages":[],"trust_updates":{}}
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
         branches=[]
         source_hash=journal.content_hash
         for name,budget in (("experiment-limited",2),("experiment-expanded",4)):
@@ -724,7 +724,7 @@ class AgentSocietyTest(unittest.TestCase):
             goal="continue realized cooperation" if together else view["goal"]
             return {"activity":choice,"behavior":min(4,view["behavior"]+int(together)),
                 "goal":goal,"collaborate_with":[partner] if choice is not None else [],
-                "withdraw_from":[],"messages":messages,"trust_updates":{}}
+                "withdraw_from":[],"messages":messages,"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
         def scenario_spec(name,budget):
             def institution(dataset,tick,public_context):
                 self.assertEqual(dataset.dataset_id,name)
@@ -880,7 +880,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(observer.refresh(journal),report_view)
         before=journal.content_hash
         forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
-            "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{}}}
+            "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{}}}
         with self.assertRaisesRegex(ValueError,"invitation"):
             society.advance_society(journal,{"none":lambda dataset,tick,public_context:None},forged,bodies=bodies,received_at=LATER)
         self.assertEqual(journal.content_hash,before)
@@ -1000,7 +1000,7 @@ class AgentSocietyTest(unittest.TestCase):
                         "behavior":1 if actor=="B" and received else view["behavior"],
                         "goal":"continue cooperation" if actor=="B" and received else view["goal"],
                         "collaborate_with":[partner] if activity is not None and partner in activity["invited"] else [],
-                        "withdraw_from":[],"messages":messages,"trust_updates":{}}
+                        "withdraw_from":[],"messages":messages,"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
                     if failing["collaboration"] and actor=="A" and view["tick"]==3:
                         # Reproduce the class of invalid action from the real
                         # model run: B is not invited to A's selected activity.
@@ -1156,7 +1156,7 @@ class AgentSocietyTest(unittest.TestCase):
             actor,tick=view["actor"],view["tick"]
             chosen=view["opportunities"][0]["activity"] if view["opportunities"] else None
             result={"activity":chosen,"behavior":view["behavior"],"goal":view["goal"],
-                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{}}
+                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{}}
             if tick==1 and actor=="A":
                 result["messages"]=[message("B","Build a shared tool?","tool","proposal"),
                     message("B","Meet every morning?","schedule","proposal"),
@@ -1236,6 +1236,138 @@ class AgentSocietyTest(unittest.TestCase):
         output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
         if output_dir:
             root=Path(output_dir)/"dialogue"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+
+    def test_collective_formation_requires_independent_commitments(self):
+        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab.agent_observer_html import render_society_html
+        actors=("A","B","C","D")
+        journal=society.initialize_society("fictional-collective-formation",
+            {a:{"behavior":0,"goal":"explore voluntary group membership"} for a in actors},
+            received_at=RECEIPT)
+        bodies={}
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        def institution(dataset,tick,context):
+            if tick!=1:
+                return None
+            return {"activity_type":"open discussion","invited":list(actors),
+                "capacity":3,"resource_budget":3,"resource_per_attendee":1}
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            group_by_name={g["name"]:g for g in view["collectives"]}
+            decision={"activity":view["opportunities"][0]["activity"] if view["opportunities"] else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{}}
+            if tick==1:
+                proposals={
+                    "A":{"name":"studio","charter":"Build tools together by voluntary agreement.","invitees":["B","C"]},
+                    "B":{"name":"blocked","charter":"A group requiring a denied contact.","invitees":["D"]},
+                    "C":{"name":"meeting","charter":"Meet every morning.","invitees":["A","B"]}}
+                decision["collective_proposal"]=proposals.get(actor)
+            elif tick==2:
+                if actor=="B":
+                    group=group_by_name["studio"]
+                    self.assertEqual(group["status"],"pending")
+                    self.assertEqual(group["allowed_responses"],["accept","reject"])
+                    meeting=group_by_name["meeting"]
+                    decision["collective_responses"]={group["proposal_record_id"]:"accept",
+                        meeting["proposal_record_id"]:"accept"}
+                elif actor=="A":
+                    group=group_by_name["meeting"]
+                    decision["collective_responses"]={group["proposal_record_id"]:"reject"}
+                elif actor=="D":
+                    self.assertEqual(view["collectives"],[])
+            elif tick==3 and actor=="C":
+                group=group_by_name["studio"]
+                self.assertEqual(group["consents"],{"A":"accepted","B":"accepted","C":"pending"})
+                self.assertNotIn("meeting",group_by_name)
+                decision["collective_responses"]={group["proposal_record_id"]:"accept"}
+            elif tick==4 and actor=="B":
+                group=group_by_name["studio"]
+                self.assertEqual(group["members"],["A","B","C"])
+                self.assertEqual(group["allowed_responses"],["withdraw"])
+                decision["collective_responses"]={group["proposal_record_id"]:"withdraw"}
+            elif tick==5 and actor=="A":
+                group=group_by_name["studio"]
+                self.assertEqual(group["members"],["A","C"])
+                decision["collective_responses"]={group["proposal_record_id"]:"withdraw"}
+            elif tick==5 and actor=="B":
+                self.assertEqual(view["collectives"],[])
+            return decision
+        policies={a:policy for a in actors}
+        for tick in range(1,6):
+            journal,audit,bodies=society.advance_society(journal,{"discussion":institution},policies,
+                bodies=bodies,received_at=LATER)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==1:
+                studio=next(g for g in frames[1]["collectives"] if g["name"]=="studio")
+                def outsider(view):
+                    decision=policy(view)
+                    decision["collective_responses"]={studio["proposal_record_id"]:"accept"}
+                    return decision
+                before=journal.content_hash
+                with self.assertRaisesRegex(ValueError,"collective response is not eligible"):
+                    society.advance_society(journal,{"discussion":institution},{**policies,"D":outsider},
+                        bodies=bodies,received_at=LATER)
+                self.assertEqual(journal.content_hash,before)
+            elif tick==3:
+                studio=next(g for g in frames[3]["collectives"] if g["name"]=="studio")
+                def repeat_accept(view):
+                    decision=policy(view)
+                    decision["collective_responses"]={studio["proposal_record_id"]:"accept"}
+                    return decision
+                before=journal.content_hash
+                with self.assertRaisesRegex(ValueError,"collective response is not eligible"):
+                    society.advance_society(journal,{"discussion":institution},{**policies,"B":repeat_accept},
+                        bodies=bodies,received_at=LATER)
+                self.assertEqual(journal.content_hash,before)
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*6)
+        groups=[{g["name"]:g for g in f["collectives"]} for f in frames]
+        self.assertEqual(set(groups[1]),{"studio","meeting"})
+        self.assertEqual(audits[0]["blocked_collective_proposals"][0]["unreachable"],["D"])
+        self.assertEqual([g["studio"]["status"] for g in groups[1:]],
+            ["pending","pending","formed","formed","dissolved"])
+        self.assertEqual([g["studio"]["members"] for g in groups[1:]],
+            [[],[],["A","B","C"],["A","C"],[]])
+        self.assertEqual(groups[2]["meeting"]["status"],"cancelled")
+        self.assertEqual(groups[2]["meeting"]["consents"],{"A":"rejected","B":"accepted","C":"accepted"})
+        self.assertEqual(len(groups[2]["meeting"]["response_records"]),2)
+        self.assertEqual(groups[2]["meeting"]["members"],[])
+        self.assertEqual(groups[3]["studio"]["formed_tick"],3)
+        self.assertEqual(groups[5]["studio"]["closed_tick"],5)
+        self.assertEqual(len(groups[5]["studio"]["response_records"]),4)
+        self.assertEqual(bodies,{})
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        self.assertEqual(society.observe_society(journal,3)["collectives"],frames[3]["collectives"])
+        corrupted=journal.to_dict()
+        response=next(r for r in corrupted["records"] if r["kind"]=="collective.response.observed")
+        response["payload"]["actor"]="D"
+        with self.assertRaisesRegex(ValueError,"named participant"):
+            EventDataset.from_mapping(corrupted)
+        html=render_society_html(report)
+        self.assertIn("Voluntary collectives",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
+            "ticks":[f["tick"] for f in frames],"cooperation_edges":[len(f["graphs"]["relation"]["edges"]) for f in frames],
+            "formed_collectives":[sum(g["status"]=="formed" for g in f["collectives"]) for f in frames],
+            "studio_status":["not_proposed"]+[g["studio"]["status"] for g in groups[1:]],
+            "studio_members":[[]]+[g["studio"]["members"] for g in groups[1:]],
+            "blocked_proposals":len(audits[0]["blocked_collective_proposals"]),
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_COLLECTIVE_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"collectives"
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
                     ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):

@@ -90,7 +90,7 @@ the current contract; there is no old-signature fallback. An offered
 activity may still have no participants, and a decline must not
 invent an activity.
 
-The current v3 local-run configuration requires `memory_ticks` (1–32) and
+The current v4 local-run configuration requires `memory_ticks` (1–32) and
 `public_agenda` (one public description or null per round). Each
 personal context includes its own interaction, state and message
 history restricted to the declared inclusive recent-tick window;
@@ -252,8 +252,8 @@ activity. The observer exposes separate communication, cooperation,
 conflict-event and persistent declared-trust layers, plus exact
 negotiation references. Raw message bodies remain private.
 
-The local LLM configuration/run schema is now v3 and the fictional
-society journal revision v5. Personal output schemas are built per
+S2b.2 introduced local LLM configuration/run schema v3 and fictional
+society journal revision v5; S2b.3 supersedes them. Personal output schemas are built per
 selected activity rather than combining invitees from unrelated
 activities. Older personal decision shapes are not accepted and the
 new observer does not silently reinterpret older journal revisions.
@@ -270,3 +270,61 @@ observer replay and export to `simulated-society/dialogue/`. These
 are synthetic acceptance expectations until native CI passes. The
 fixture verifies the real software pipeline, not empirical social
 validity or real LLM quality. CI does not download or run a model.
+
+
+## S2b.3 — Voluntary collective formation
+
+Personal decisions additionally require `collective_proposal` (null
+or an object containing name, charter and one to seven distinct
+invitees) and `collective_responses` (an object mapping exact prior
+proposal record IDs to accept, reject or withdraw; at most eight per
+round). Empty responses and no proposal are valid. The proposal
+author consents by proposing. The proposal is committed only when
+all proposed recipients have actual contact with the author (prior
+contact or actual coattendance); an invited but denied participant
+does not establish contact. A blocked proposal stays in the private
+round audit and never creates a group or appears in another agent's
+perception. New proposals are not visible to any responding agent
+until the next round.
+
+Collective proposal and response facts are bound to the canonical
+journal. One projection derives the pending, formed, cancelled and
+dissolved states from these exact facts. Personal agents see actionable
+groups they were invited to or are still members of, and their own
+allowed actions. Each response is checked against the prior committed
+state; same-round responses are resolved together. The following
+simple initial consent rule is explicit, not an inference of social
+consensus: all named participants must consent before formation; any
+rejection or withdrawal before formation cancels that proposal.
+Accepted members of a formed group may leave, and the group remains
+formed while at least two members remain. Fewer than two dissolves it.
+Cancelled/dissolved proposals cannot be reopened. Rejoining requires
+a new proposal and fresh consent. A simultaneous rejection and
+acceptance are both retained as events, but the proposal is cancelled.
+
+Membership does not create trust or cooperation ties, require members
+to attend activities, or create contact by itself. The group charter
+is a declared fictional purpose, not an instruction that can bypass
+individual autonomy. A formed collective is an observed association
+and a possible organizational seed; it does not yet register or execute
+a new autonomous social policy, own resources, conduct majority voting,
+or govern another person. These are separate subsequent mechanisms.
+
+The fictional journal revision is v6; the local LLM configuration/run
+schema is v4. Migrate decision callers directly; no compatibility
+fallback. The observer exposes each proposal, per-person consent,
+current members, status, formation/closure ticks and exact response
+records, without inferring a group from graph connectedness.
+
+The deterministic fixture exercises four actors and five rounds.
+Expected sequence for the studio group: pending, pending, formed,
+formed, dissolved; members: none, none, A/B/C, A/C, none. Another
+proposal receives simultaneous acceptance and rejection and is
+cancelled. An unreachable recipient blocks a third proposal.
+An outsider's acceptance and a repeated acceptance after formation
+are rejected; no failed round is committed. The cooperation graph
+remains empty throughout. Verify original journal replay and export
+the actual execution to `simulated-society/collectives/`, including
+the standalone observer. These are acceptance expectations until
+the corresponding native CI completes; no real LLM inference is
+required, no model accuracy or particular human behavior is claimed.

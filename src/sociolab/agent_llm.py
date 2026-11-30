@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v3"
-RUN="sociolab.agent-llm-run.v3"
+CONFIG="sociolab.agent-llm-society.v4"
+RUN="sociolab.agent-llm-run.v4"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -43,6 +43,12 @@ when explicitly choosing conflict; disagreement alone is not conflict.
 Trust_updates is a mapping from eligible people to your own declared
 trust level 0–4; zero removes a positive trust tie. It does not change
 their trust or create cooperation. Leave it empty for no change.
+You may propose a voluntary collective with a name, charter and one to
+seven distinct reachable invitees, or choose null. A proposal commits
+only yourself; all other members must accept in later rounds. Use
+collective_responses to select an allowed action for exact existing
+proposal IDs in your collectives list, or an empty object. No unilateral
+membership, automatic cooperation, or authority over others.
 Withdraw only from current cooperation neighbors. An empty list is a
 valid choice. The institution resolves decisions later; invitation does
 not mean attendance. Return only the requested JSON decision."""
@@ -97,13 +103,21 @@ def _personal_schema(view):
             "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]},
             "act":{"enum":acts},"reply_to":{"enum":[None,*responses]}})
         trust_targets=sorted(set(contacts)|set(view["trust"]))
+        proposal={"type":"null"} if not contacts else {"anyOf":[{"type":"null"},_object({
+            "name":{"type":"string","minLength":1,"maxLength":128},
+            "charter":{"type":"string","minLength":1,"maxLength":1024},
+            "invitees":{"type":"array","items":{"enum":contacts},"minItems":1,"maxItems":min(7,len(contacts))}})]}
+        collective_responses={g["proposal_record_id"]:{"enum":g["allowed_responses"]}
+            for g in view["collectives"] if g["allowed_responses"]}
         branches.append(_object({"activity":{"enum":[activity]},
             "behavior":_integer(0,4),"goal":{"type":"string","minLength":1,"maxLength":1024},
             "collaborate_with":ids(invited,len(invited)),
             "withdraw_from":ids(view["neighbors"],len(view["neighbors"])),
             "messages":_array(message,society.MAX_MESSAGES if contacts else 0),
             "trust_updates":{"type":"object","properties":{p:_integer(0,4) for p in trust_targets},
-                "additionalProperties":False}}))
+                "additionalProperties":False},
+            "collective_proposal":proposal,
+            "collective_responses":{"type":"object","properties":collective_responses,"additionalProperties":False}}))
     return {"anyOf":branches}
 
 

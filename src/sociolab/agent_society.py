@@ -10,8 +10,9 @@ from itertools import combinations
 
 from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
+from . import agent_collectives as collectives
 
-REVISION="agent-society.v5"
+REVISION="agent-society.v6"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -146,6 +147,7 @@ def observe_society(dataset,tick):
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
+        "collectives":collectives.collective_state(dataset.as_known(),tick),
         "institutional":institutional,"institution_decisions":institution_decisions,
         "public_context":public_context}
 
@@ -176,8 +178,9 @@ def _opportunity(value,actors,organizer,tick,index):
     return {"activity":f"@activity:{tick}:{index}","organizer":organizer,**deepcopy(value)}
 
 
-def _decision(value,actor,opportunities,neighbors,contacts,trust,memory):
-    if type(value) is not dict or set(value)!={"activity","behavior","goal","collaborate_with","withdraw_from","messages","trust_updates"}:
+def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
+    if type(value) is not dict or set(value)!={"activity","behavior","goal","collaborate_with","withdraw_from","messages","trust_updates",
+            "collective_proposal","collective_responses"}:
         raise ValueError("personal policy must return only its declared decisions")
     activity=value["activity"]
     if activity is not None and (type(activity) is not str or activity not in opportunities):
@@ -229,6 +232,8 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory):
     for level in updates.values():
         if type(level) is not int or not 0<=level<=4:
             raise ValueError("declared trust level must be an integer in [0,4]")
+    collectives.validate_decision(value["collective_proposal"],value["collective_responses"],
+        actor,reachable,groups)
     return deepcopy(value)
 
 
@@ -346,12 +351,13 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
             "goal":before["goals"][actor],"neighbors":neighbors,"contacts":sorted(prior_contacts[actor]),
             "trust":prior_trust[actor],"history":history,
+            "collectives":collectives.personal_collectives(before["collectives"],actor),
             "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
                 and r["payload"]["actor"]==actor],
             "public_context":public_context,
             "messages":memory[actor],"opportunities":list(visible.values())}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
-            actor,visible,neighbors,prior_contacts[actor],prior_trust[actor],memory[actor])
+            actor,visible,neighbors,prior_contacts[actor],prior_trust[actor],memory[actor],before["collectives"])
     previous={tuple(sorted(edge)) for edge in graph.edges}
     withdrawals={tuple(sorted((a,b))) for a,d in decisions.items() for b in d["withdraw_from"]}
     outcomes=[]
@@ -378,6 +384,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     blocked=[]
     realized_trust=[]
     blocked_trust=[]
+    group_proposals=[]
+    blocked_group_proposals=[]
+    group_responses=[]
     payloads=dict(bodies)
     def contact(actor,target):
         return target in prior_contacts[actor] or (actor in actual_activity and
@@ -403,14 +412,26 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
                 realized_trust.append(update)
             else:
                 blocked_trust.append({**update,"reason":"NO_REALIZED_CONTACT"})
+        proposal=d["collective_proposal"]
+        if proposal is not None:
+            entry={"proposer":actor,**proposal}
+            unreachable=[a for a in proposal["invitees"] if not contact(actor,a)]
+            if unreachable:
+                blocked_group_proposals.append({**entry,"unreachable":unreachable,"reason":"NO_REALIZED_CONTACT"})
+            else:
+                group_proposals.append(entry)
+        for key,response in sorted(d["collective_responses"].items()):
+            group_responses.append({"proposal_record_id":key,"actor":actor,"response":response})
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v5","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v6","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_decisions":institution_decisions,
         "decisions":decision_audit,
         "delivered_messages":delivered,"blocked_messages":blocked,
         "realized_trust_updates":realized_trust,"blocked_trust_updates":blocked_trust,
+        "collective_proposals":group_proposals,"blocked_collective_proposals":blocked_group_proposals,
+        "collective_responses":group_responses,
         "realized_collaborations":[list(e) for e in sorted(realized)],
         "added_relations":[list(e) for e in sorted(added)],
         "removed_relations":[list(e) for e in sorted(removed)],
@@ -454,6 +475,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         if message["act"]=="conflict":
             add("interaction.observed",{"actor":message["sender"],"target":message["target"],
                 "action":"conflict","topic":message["topic"]})
+    for proposal in group_proposals:
+        add(collectives.PROPOSAL,proposal)
+    for response in group_responses:
+        add(collectives.RESPONSE,response)
     for update in realized_trust:
         add("relation.changed",{"layer":"trust","directed":True,**update})
     for strength,edges in ((0,removed),(1,added)):
