@@ -49,6 +49,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter</th><th>State</th><th>Consents</th><th>Current members</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
+<section class="panel wide"><h2>Collective governance</h2><p class="muted">Member-approved one-round activities; pledged units are not a financial balance.</p><div class="scroll"><table><thead><tr><th>Group / activity</th><th>Motion state</th><th>Electorate / votes</th><th>Approved units</th><th>Execution</th><th>Source evidence</th></tr></thead><tbody id="governance"></tbody></table></div></section>
 <section class="panel wide"><h2>Dialogue and negotiation</h2><p class="muted">Explicit declared speech acts, not inferred sentiment. Message bodies remain private.</p><div class="scroll"><table><thead><tr><th>Sender → recipient</th><th>Speech act</th><th>Topic</th><th>Reply to</th><th>Source evidence</th></tr></thead><tbody id="dialogue"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </div><p id="source" class="muted"></p>
@@ -184,6 +185,11 @@ function showCollectives(frame){
  for(const g of frame.collectives)tableRow(body,[g.name+" / "+g.charter,g.status,Object.entries(g.consents).map(([a,s])=>a+": "+s).join(", "),g.members.join(", ")||"—",g.proposal_record_id+" · "+g.response_records.join(", ")]);
  if(!frame.collectives.length)tableRow(body,["No collective proposals","—","—","—","—"]);
 }
+function showGovernance(frame){
+ const body=$("governance");body.replaceChildren();let count=0;
+ for(const g of frame.collectives)for(const m of g.motions){count++;const votes=m.electorate.map(a=>a+": "+(m.votes[a]?(m.votes[a].approve?"approve "+m.votes[a].resource_units:"reject"):"pending")).join(", ");tableRow(body,[g.name+" / "+m.activity_type,m.status,votes,m.resource_budget??"—",m.activity??"—",m.motion_record_id+" · "+Object.values(m.votes).map(v=>v.vote_record_id).join(", ")+" · "+(m.execution_record_id??"—")]);}
+ if(!count)tableRow(body,["No collective motions","—","—","—","—","—"]);
+}
 function showDialogue(frame){
  const body=$("dialogue");body.replaceChildren();
  for(const m of frame.speech_acts)tableRow(body,[m.sender+" → "+m.target,m.act,m.topic??"—",m.reply_to??"—",m.speech_act_record_id]);
@@ -210,7 +216,7 @@ function drawScenarios(){
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
-function render(){const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showCollectives(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
+function render(){const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showCollectives(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}

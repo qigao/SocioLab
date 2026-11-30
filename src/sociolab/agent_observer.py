@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v5"
+SCHEMA="sociolab.agent-society-observation.v6"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -90,7 +90,7 @@ def _frame(dataset,tick,records,previous):
         raise ValueError("society observer requires a complete committed personal state at every tick")
     decisions=observed["institution_decisions"]
     offers=observed["institutional"]
-    if tick and (not decisions or len({d["organizer"] for d in decisions})!=len(decisions) or
+    if tick and (len({d["organizer"] for d in decisions})!=len(decisions) or
             sorted((d["organizer"],d["activity"]) for d in decisions if d["action"]=="offer")!=
             sorted((o["organizer"],o["activity"]) for o in offers)):
         raise ValueError("society observer requires one decision per participating institution and exact offered activities")
