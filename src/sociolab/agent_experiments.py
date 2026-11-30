@@ -6,7 +6,7 @@ the investigator, not a fitted model, chooses alternative agent policies.
 from copy import deepcopy
 
 from . import agent_society as society
-from .agent_observer import SocietyObserver
+from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
@@ -92,3 +92,64 @@ def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
         "model_evaluation_required":False,"causal_effect_identified":False}
     manifest["fork_hash"]=content_hash(manifest)
     return fork,inherited,manifest
+
+
+SCENARIOS="sociolab.society-scenario-observation.v1"
+MAX_SCENARIOS=8
+MAX_EXPERIMENT_ROUNDS=32
+
+
+def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=None):
+    """Execute separate caller-defined fictional policies from one observed prefix.
+
+    Return private branch artifacts and one aligned descriptive observation
+    report. The supplied callbacks must have separate state or be stateless;
+    no reproducibility is asserted for opaque/nondeterministic policies.
+    """
+    if type(rounds) is not int or not 1<=rounds<=MAX_EXPERIMENT_ROUNDS:
+        raise ValueError("scenario rounds must be between one and thirty-two")
+    if case["tick"]-1+rounds>=MAX_TICKS:
+        raise ValueError("scenario exceeds the society observation tick budget")
+    if type(scenarios) is not list or not 2<=len(scenarios)<=MAX_SCENARIOS:
+        raise ValueError("two to eight independently named scenarios required")
+    ids=set()
+    for scenario in scenarios:
+        if type(scenario) is not dict or set(scenario)!={"run_id","description","social_policies","personal_policies"}:
+            raise ValueError("scenario requires explicit run identity, description and both policy maps")
+        run_id=scenario["run_id"]
+        if (type(run_id) is not str or not run_id or run_id.strip()!=run_id or
+                run_id in ids or run_id==dataset.dataset_id):
+            raise ValueError("scenario run identities must be distinct")
+        society._text(scenario["description"],"scenario description",1024)
+        ids.add(run_id)
+    artifacts=[]
+    observed=[]
+    for scenario in scenarios:
+        run_id=scenario["run_id"]
+        journal,inherited,lineage=fork_phenomenon_experiment(dataset,case,run_id=run_id,bodies=bodies)
+        observer=SocietyObserver()
+        observer.refresh(journal)
+        start=lineage["start_tick"]
+        audits=[]
+        for step in range(rounds):
+            journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],
+                scenario["personal_policies"],bodies=inherited,received_at=received_at)
+            report=observer.refresh(journal)
+            audits.append(audit)
+        frames=report["frames"][start:]
+        observed.append({"run_id":run_id,"description":scenario["description"],
+            "lineage":lineage,"journal_hash":journal.content_hash,"report_hash":report["report_hash"],
+            "frames":frames})
+        artifacts.append({"run_id":run_id,"journal":journal,"bodies":inherited,
+            "lineage":lineage,"audits":audits})
+    # Every comparison uses relative elapsed time from the same committed
+    # starting state. Retain all branches, never choose an optimal one.
+    comparison={"schema":SCENARIOS,"profile":"PRIVATE_FICTIONAL_SCENARIO_OBSERVATION",
+        "source_case_hash":case["case_hash"],"source_prefix_hash":case["before"]["journal_hash"],
+        "source_dataset_id":dataset.dataset_id,"start_tick":case["tick"]-1,"rounds":rounds,
+        "elapsed_ticks":list(range(rounds+1)),"scenarios":observed,
+        "message_bodies_exported":False,"model_evaluation_required":False,
+        "causal_effect_identified":False,"future_source_records_inherited":False,
+        "comparison_meaning":"REALIZED_FICTIONAL_TRAJECTORIES_NOT_EMPIRICAL_EFFECT_ESTIMATES"}
+    comparison["comparison_hash"]=content_hash(comparison)
+    return artifacts,comparison
