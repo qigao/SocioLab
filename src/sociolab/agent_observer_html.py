@@ -47,7 +47,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
-<section class="panel wide"><h2>Institutions and resources</h2><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
+<section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </div><p id="source" class="muted"></p>
 </main>
@@ -166,9 +166,10 @@ function showPhenomena(frame){
  }
 }
 function showInstitutions(frame){
- const body=$("institutions");body.replaceChildren();
+ const body=$("institutions");body.replaceChildren();$("public-context").textContent=frame.public_context?"Public context: "+frame.public_context.description+" · "+frame.public_context.evidence_record_id:"No new public context recorded.";
  for(const p of frame.institutional)tableRow(body,[p.organizer+" / "+p.activity_type,p.status,p.attended.join(", ")+" ("+p.attended.length+"/"+p.invited.length+")",p.capacity,p.resource_used+" / "+p.resource_budget,p.resource_remaining,p.evidence_record_id]);
- if(!frame.institutional.length)tableRow(body,["No recorded activity opportunity","—","—","—","—","—","—"]);
+ for(const d of frame.institution_decisions)if(d.action==="decline")tableRow(body,[d.organizer,"Declined to offer","—","—","—","—",d.evidence_record_id]);
+ if(!frame.institution_decisions.length)tableRow(body,["No institutional decision at this tick","—","—","—","—","—","—"]);
 }
 function involves(event,name,events){
  const payload=event.payload;
@@ -193,7 +194,7 @@ function drawScenarios(){
   card.append(title,description,network);grid.append(card);drawNetwork(network,f,"scenario-arrow-"+i);
   const summary=document.createElement("p");summary.textContent="Edges "+g.edges.length+" · components "+state.components.length+" · "+actor.value+" behavior "+p.behavior+" · degree "+p.cooperation_degree;card.append(summary);
   const distribution=document.createElement("p");distribution.textContent="Behavior distribution: "+state.behavior_distribution.map(b=>b.level+": "+b.count).join(" · ");card.append(distribution);
-  const institutions=document.createElement("p");institutions.textContent=f.institutional.map(a=>a.organizer+": "+a.attended.length+" attending, "+a.resource_used+"/"+a.resource_budget+" resource units").join(" · ")||"No institutional opportunities";card.append(institutions);
+  const institutions=document.createElement("p");institutions.textContent=[...f.institutional.map(a=>a.organizer+": "+a.attended.length+" attending, "+a.resource_used+"/"+a.resource_budget+" resource units"),...f.institution_decisions.filter(a=>a.action==="decline").map(a=>a.organizer+": declined")].join(" · ")||"No institutional decisions";card.append(institutions);
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
