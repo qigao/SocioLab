@@ -69,13 +69,60 @@ Open http://127.0.0.1:8765/ to observe the committed rounds while the
 run proceeds. This is a local fictional society; do not insert real
 people's private data or use agents for external interventions.
 
+## S2b.1 — Institutional memory and explicit public context
+
+The S2a.2 run [#92](https://github.com/qigao/SocioLab/actions/runs/46417352516)
+completed all 24 actual local-model decisions and 72 focused tests.
+The retained summary is
+[the original experiment](experiments/2026-11-30-agent-society/native-run-92-real-llm.json).
+Its audit recorded eight institutional decisions with no proposed
+activity, no held activities, no delivered messages and four
+isolated people throughout. Two agents changed their declared
+behavior levels. Inactivity is a valid result, not a failed model
+score. The historical run is bound to its original source revision.
+
+Record every current institutional offer or decline as a journal
+event, independently of actual attendance. At a tick, the social
+policy receives `(journal, tick, public_context)`; the personal
+policy receives its visible opportunities, public context and own
+past state observations. A null public context is valid. This is
+the current contract; there is no old-signature fallback. An offered
+activity may still have no participants, and a decline must not
+invent an activity.
+
+The v2 local-run configuration requires `memory_ticks` (1–32) and
+`public_agenda` (one public description or null per round). Each
+personal context includes its own interaction, state and message
+history restricted to the declared inclusive recent-tick window;
+current goal/behavior, network neighbors and currently offered
+activities remain visible. Institutions receive their own prior
+offer/decline history and associated activity status within that
+window, public roster, current graph and previous activities. No
+personal memory or private messages are exposed to institutions.
+The original committed journal and content bodies remain retained;
+there is no silent truncation if the bounded model input is still
+too large.
+
+The new example uses a public workshop space and community open-day
+agenda, with a three-tick memory window. This is an explicitly new
+experimental condition, not an intervention applied retroactively
+to the baseline. Both context and institutional choices are bound
+to realized round events and the observer shows them with source
+evidence. A refusal remains a valid outcome, including all-round
+inactivity. Differences from #92 cannot by themselves establish
+a causal effect because the decision-memory interface and agenda
+both changed.
+
 ## Acceptance
 
 The existing event integration suite includes an actual loopback
 HTTP fixture with scripted structured completions, not a real model.
-Two fictional people and one institution execute two rounds (six
-requests); a delivered message enters the recipient's next-round
-memory, while social context excludes private data. Verify exact
+Two fictional people and one institution execute three rounds (nine
+requests); an offered activity, an explicit decline, and a renewed
+offer exercise actual committed decisions. A delivered message enters
+the recipient's next-round memory and expires from its recent prompt
+window while remaining retained privately. Social context excludes
+private data. Verify exact
 publication, original observation replay, and rejection of a resource
 ceiling violation before committing the failed round. Existing
 semantic analysis uses the extracted shared transport. No new
@@ -116,8 +163,8 @@ Retain the actual journal, private fictional run evidence, observed
 timeline JSON, standalone HTML, native summary and llama-server
 logs as Actions artifacts. This is an execution correctness gate,
 not an evaluation of model prediction accuracy or empirical social
-validity. The new workflow must actually finish successfully before
-claiming real inference evidence. #154 remains a draft pending
-that result, and the earlier unmerged implementation is covered
-cumulatively by the final tree's native tests rather than assumed
-to have independent successful checks.
+validity. Native CI #92 completed successfully on HEAD
+49f784dd606da961af86471273fe2f7efea4bf64. The earlier implementation
+was covered cumulatively by that exact tree's focused native tests,
+not by independent successful checks of every historical PR.
+S2b.1 requires a new actual run before claiming any new observations.
