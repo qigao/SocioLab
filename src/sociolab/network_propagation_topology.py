@@ -14,7 +14,7 @@ from .dataset import NetworkDataset
 from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
-PLAN="sociolab.network-propagation-topology-plan.v1"
+PLAN="sociolab.network-propagation-topology-plan.v2"
 SNAPSHOT="sociolab.network-propagation-topology-snapshot.v1"
 FORECAST="sociolab.network-propagation-rolling-forecast.v1"
 REPORT="sociolab.network-propagation-rolling-validation.v1"
@@ -46,12 +46,14 @@ def _prepare(parent,baseline,logging,topology_protocol):
             raise ValueError("topology must close between the previous trial and current assignment")
         last=max(ni.op._time(trial["outcome"]["receipt_deadline"]),
             ni.op._time(parent["adoption_protocols"][-1]["protocol"]["waves"][i]["receipt_deadline"]))
-    result={"schema":PLAN,"profile":"SYNTHETIC_ROLLING_TOPOLOGY_INPUT_ONLY",
+    result={"schema":PLAN,"profile":"SYNTHETIC_ROLLING_PROPAGATION_ONLY",
         "propagation_plan":deepcopy(parent),"propagation_plan_hash":parent["plan_hash"],
         "topology_protocol":deepcopy(topology_protocol),
         "orientation":parent["diffusion_plan"]["orientation"],
         "topology_policy":"COMPLETE_PREASSIGNMENT_FIXED_ROSTER_DIRECTED_ENDPOINT_PER_TRIAL",
         "within_forecast_window":"FIXED_AT_PRETRIAL_OBSERVATION",
+        "comparison_policy":"FROZEN_CALIBRATION_WINNER_CURRENT_VERSUS_FIXED_BASELINE_AND_PERSISTENCE",
+        "validation_policy":"REGISTERED_LATER_TRIALS_MATCHED_ISSUED_KNOWN_CELLS_FULL_PLANNED_DENOMINATOR",
         "qualification_status":"NOT_ESTABLISHED"}
     result["plan_hash"]=_digest(result)
     return result,dataset
