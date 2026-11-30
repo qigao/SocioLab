@@ -946,7 +946,8 @@ class AgentSocietyTest(unittest.TestCase):
                 calls.append({"path":self.path,"request":request,"context":context})
                 if "organizer" in context:
                     value={"opportunity":None if context["tick"]==2 and failing["tick"]!=2 else
-                        {"activity_type":"joint workshop","invited":["A","B"],
+                        {"activity_type":"joint workshop",
+                        "invitation":{"first":"A","additional":{"B":context["tick"]!=3}},
                         "capacity":2,"resource_budget":5 if failing["tick"]==context["tick"] else 4,
                         "resource_per_attendee":2}}
                 else:
@@ -1036,9 +1037,23 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual([d["action"] for d in observed["frames"][2]["institution_decisions"]],["decline"])
                 self.assertEqual(observed["frames"][2]["institutional"],[])
                 self.assertEqual([d["action"] for d in observed["frames"][3]["institution_decisions"]],["offer"])
+                third=observed["frames"][3]["institutional"][0]
+                self.assertEqual(third["invited"],["A"])
+                self.assertEqual(third["capacity"],2)
+                self.assertEqual(third["attended"],["A"])
+                self.assertEqual(third["resource_used"],2)
+                self.assertEqual(calls[8]["context"]["perception"]["opportunities"],[])
                 self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
                     for f in observed["frames"]],[0,0,1,1])
                 self.assertEqual(set(private["bodies"].values()),{"一起合作。"})
+                profile=configuration["social_agents"]["workshop"]
+                offer={"activity_type":"priority workshop",
+                    "invitation":{"first":"B","additional":{"A":True}},
+                    "capacity":2,"resource_budget":4,"resource_per_attendee":2}
+                self.assertEqual(llm._social_offer({"opportunity":offer},["A","B"],profile)["invited"],["B","A"])
+                invalid={**offer,"invitation":{"first":"B","additional":{"A":True,"B":True}}}
+                with self.assertRaisesRegex(ValueError,"exactly cover other actors"):
+                    llm._social_offer({"opportunity":invalid},["A","B"],profile)
                 # Reject invalid institutional model output, retaining only the
                 # prior successful observation head; no substitute policy.
                 failing["tick"]=2
@@ -1053,7 +1068,8 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
                 print("AGENT_LOCAL_LLM_HTTP_JSON="+json.dumps({
                     "transport_fixture_not_model_inference":True,"completed_rounds":3,
-                    "decisions":9,"explicit_decline_observed":True,"expired_memory_excluded":True,"failed_round_not_committed":True,
+                    "decisions":9,"explicit_decline_observed":True,"expired_memory_excluded":True,
+                    "unused_capacity_preserved":True,"failed_round_not_committed":True,
                     "private_memory_and_social_context_separated":True,
                     "observer_journal_hash":journal.content_hash},sort_keys=True),flush=True)
             finally:
