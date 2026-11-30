@@ -2229,5 +2229,203 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_organization_strategy_advice_authority_and_realized_feedback(self):
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+        actors=("A","B","C","D","E")
+        observer=observation.SocietyObserver()
+        frames=[]
+        advisor_calls=[]
+
+        def advisor(view):
+            advisor_calls.append((view["tick"],view["name"]))
+            self.assertNotIn("messages",view)
+            self.assertNotIn("member_goals",view)
+            self.assertEqual(sum(b["count"] for b in view["member_behavior_counts"]),len(view["members"]))
+            advice=None
+            if view["name"]=="studio":
+                if view["tick"] in (6,9):
+                    funding=view["recent_motions"][0]
+                    self.assertEqual(funding["status"],"executed")
+                    self.assertEqual(funding["resource_used"],2)
+                    self.assertEqual(view["treasury"]["available"],4)
+                    advice={"goal":"expand" if view["tick"]==6 else "cooperate",
+                        "strategy":"increase outreach" if view["tick"]==6 else "seek a bilateral agreement",
+                        "rationale":"observed two voluntary attendees"}
+                elif view["tick"]==16:
+                    self.assertEqual(view["current_strategy"]["goal"],"cooperate")
+                    self.assertEqual(view["treasury"]["available"],2)
+                    self.assertEqual(view["organization_context"]["resource_flows"][0]["units"],2)
+                    advice={"goal":"conserve","strategy":"retain resources",
+                        "rationale":"observed a settled transfer"}
+            return {"recommendation":advice}
+
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            groups=view["collectives"]
+            opportunities=view["opportunities"]
+            result={"activity":opportunities[0]["activity"] if tick==1 else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in "AD":
+                result["collective_proposal"]={"name":"studio" if actor=="A" else "library",
+                    "charter":"Voluntary learning","invitees":["B","C"] if actor=="A" else ["E"]}
+            if tick==2 and actor in "BCE":
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if tick>=3 and groups:
+                group=groups[0]
+                group_id=group["proposal_record_id"]
+                kind=None
+                terms=None
+                if actor=="A" and tick==3:
+                    kind="activity"
+                    terms={"activity_type":"funding discussion","capacity":3,
+                        "resource_budget":2,"resource_per_attendee":1}
+                if actor=="A" and tick in (7,10,17):
+                    self.assertTrue(group["strategy_advice_eligible"])
+                    advice=group["strategy_advice"]
+                    self.assertEqual(advice["tick"],tick-1)
+                    kind="strategy"
+                    terms={**advice["recommendation"],"prior_strategy_record_id":advice["prior_strategy_record_id"],
+                        "advice_record_id":advice["record_id"]}
+                    self.assertIn(advice["record_id"],json.dumps(llm._personal_schema(view)))
+                if actor=="A" and tick==12:
+                    self.assertEqual(group["strategy_history"][-1]["goal"],"cooperate")
+                    kind="agreement_offer"
+                    terms={"counterparty":group["agreement_options"]["counterparties"][0]["proposal_record_id"],
+                        "purpose":"share learning resources","resource_units":2}
+                if actor=="D" and tick==14:
+                    kind="agreement_accept"
+                    terms={"offer_record_id":group["agreement_options"]["accept"][0]["offer_record_id"]}
+                if actor=="A" and tick==20:
+                    kind="strategy"
+                    terms={"goal":"sustain","strategy":"continue on the remaining budget",
+                        "rationale":"members withdrew; retain available units",
+                        "prior_strategy_record_id":group["strategy_history"][-1]["record_id"],
+                        "advice_record_id":None}
+                if kind:
+                    result["collective_motion"]={"proposal_record_id":group_id,"kind":kind,"terms":terms}
+                ballots={4:"ABC",8:"ABC",11:"ABC",13:"ABC",15:"DE",18:"ABC",21:"AC"}
+                if actor in ballots.get(tick,""):
+                    ids=group["allowed_motion_votes"]
+                    self.assertEqual(len(ids),1)
+                    result["collective_votes"]={ids[0]:{"approve":not(tick==8 and actor=="B"),
+                        "resource_units":2 if tick==4 else 0}}
+                if (actor,tick) in (("B",18),("C",22)):
+                    result["collective_responses"]={group_id:"withdraw"}
+            if tick==5 and actor in "AB":
+                result["activity"]=opportunities[0]["activity"]
+            if tick==12 and actor=="D":
+                studio=next(g for g in view["organization_context"]["organizations"] if g["name"]=="studio")
+                self.assertEqual(studio["strategy"]["goal"],"cooperate")
+                result["behavior"]=2
+            return result
+
+        class ScriptedProvider:
+            identity={"scope":"DETERMINISTIC_FIXTURE_NOT_MODEL_INFERENCE"}
+            def decide(self,role,subject,tick,context,schema):
+                if role=="organization":
+                    value=advisor(context)
+                elif role=="personal":
+                    value=policy(context["perception"])
+                elif role=="social":
+                    value={"opportunity":{"activity_type":"founding discussion",
+                        "invitation":{"first":"A","additional":{a:True for a in actors[1:]}},
+                        "capacity":5,"resource_budget":5,"resource_per_attendee":1} if tick==1 else None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,
+                    "decision_hash":content_hash(value)}
+
+        config={"schema":llm.CONFIG,"run_id":"fictional-organizational-strategy",
+            "rounds":23,"organization_advisor":True,"memory_ticks":3,"public_agenda":[None]*23,
+            "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"}
+                for a in actors},
+            "social_agents":{"discussion":{"charter":"voluntary founding discussion","resource_limit":5,"capacity_limit":5}}}
+        policies={a:policy for a in actors}
+
+        def publish(journal,private):
+            frame=observer.refresh(journal)["frames"][-1]
+            frames.append(frame)
+            tick=frame["tick"]
+            if tick==6:
+                def changed_advice(view):
+                    result=policy(view)
+                    result["collective_motion"]["terms"]["goal"]="not the actual advice"
+                    return result
+                with self.assertRaisesRegex(ValueError,"exact current eligible advice"):
+                    society.advance_society(journal,{}, {**policies,"A":changed_advice},
+                        bodies=private["bodies"],received_at=LATER)
+            if tick==10:
+                def pledge(view):
+                    result=policy(view)
+                    next(iter(result["collective_votes"].values()))["resource_units"]=1
+                    return result
+                with self.assertRaisesRegex(ValueError,"strategy votes cannot pledge"):
+                    society.advance_society(journal,{}, {**policies,"A":pledge},
+                        bodies=private["bodies"],received_at=LATER)
+
+        journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(frames),24)
+        def group(tick,name="studio"):
+            return next(g for g in frames[tick]["collectives"] if g["name"]==name)
+        self.assertEqual(group(6)["strategy_history"],[])
+        self.assertEqual(group(6)["strategy_advice"]["recommendation"]["goal"],"expand")
+        self.assertEqual(group(8)["motions"][-1]["status"],"rejected")
+        self.assertEqual(group(10)["strategy_history"],[])
+        self.assertEqual(group(11)["strategy_history"][0]["goal"],"cooperate")
+        self.assertEqual(group(11)["strategy_history"][0]["effective_tick"],11)
+        self.assertEqual(group(11)["strategy_history"][0]["advice_record_id"],group(9)["strategy_advice"]["record_id"])
+        self.assertEqual(len(group(11)["strategy_history"][0]["vote_record_ids"]),3)
+        self.assertEqual(group(11)["treasury"],group(5)["treasury"])
+        self.assertEqual(len(frames[15]["organization_network"]["edges"]),1)
+        self.assertEqual(group(15)["treasury"]["balance"],2)
+        self.assertEqual(group(15,"library")["treasury"]["balance"],2)
+        self.assertEqual(group(18)["motions"][-1]["status"],"cancelled_membership")
+        self.assertEqual(group(18)["members"],["A","C"])
+        self.assertEqual([v["goal"] for v in group(21)["strategy_history"]],["cooperate","sustain"])
+        self.assertEqual(group(21)["strategy_history"][-1]["prior_strategy_record_id"],
+            group(11)["strategy_history"][0]["record_id"])
+        self.assertEqual(group(21)["treasury"],group(15)["treasury"])
+        self.assertEqual(group(23)["status"],"dissolved")
+        self.assertEqual(group(23)["strategy_history"],group(21)["strategy_history"])
+        self.assertNotIn((23,"studio"),advisor_calls)
+        self.assertEqual(len(frames[23]["organization_network"]["edges"]),0)
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="D")
+            for f in frames],[0]*12+[2]*12)
+        self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
+        traces=[t for rnd in private["rounds"] for t in rnd["inference_traces"] if t["role"]=="organization"]
+        self.assertEqual(len(traces),41)
+        self.assertEqual(len(traces),len(advisor_calls))
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        corrupted=journal.to_dict()
+        advice=next(r for r in corrupted["records"] if r["kind"]=="collective.strategy.advised"
+            and r["occurred_at"]==9 and r["payload"]["recommendation"] is not None)
+        advice["payload"]["electorate"]=["A","C"]
+        with self.assertRaises(ValueError):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        html=render_society_html(report)
+        self.assertIn("Organizational strategy evolution",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
+            "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
+            "strategies":group(23)["strategy_history"],"advisor_calls":len(advisor_calls),
+            "organization_relation_counts":[len(f["organization_network"]["edges"]) for f in frames],
+            "actor_d_behavior":[next(p["behavior"] for p in f["personal"] if p["actor"]=="D") for f in frames],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_ORGANIZATION_STRATEGY_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"organization-strategy"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",private)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
