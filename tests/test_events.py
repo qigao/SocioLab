@@ -1600,5 +1600,171 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+
+    def test_collective_constitution_and_governance_rule_evolution(self):
+        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab.agent_observer_html import render_society_html
+        actors=("A","B","C","D")
+        journal=society.initialize_society("fictional-organizational-constitution",
+            {a:{"behavior":0,"goal":"explore voluntary governance"} for a in actors},
+            received_at=RECEIPT)
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            self.assertEqual(tick,1)
+            return {"activity_type":"founding discussion","invited":list(actors),
+                "capacity":3,"resource_budget":3,"resource_per_attendee":1}
+
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            groups=view["collectives"]
+            options=view["opportunities"]
+            result={"activity":options[0]["activity"] if options else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},
+                "collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor=="A":
+                result["collective_proposal"]={"name":"studio","charter":"Share a workbench.",
+                    "invitees":["B","C"]}
+            if actor=="D":
+                self.assertEqual(groups,[])
+                if tick>1:
+                    self.assertEqual(options,[])
+                return result
+            if tick==2 and actor in ("B","C"):
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if tick in (3,5,7,11,13,15) and actor=={3:"A",5:"B",7:"A",11:"C",13:"B",15:"A"}[tick]:
+                group=groups[0]
+                self.assertTrue(group["can_propose_motion"])
+                if tick in (3,5,11,13):
+                    terms={"charter":{3:"Unadopted charter.",5:"Build public tools.",
+                        11:"Unadopted exclusive purpose.",13:"Maintain shared tools."}[tick],
+                        "activity_rule":"unanimous" if tick==13 else "majority"}
+                    kind="constitution"
+                else:
+                    terms={"activity_type":"tool workshop","capacity":3,
+                        "resource_budget":4,"resource_per_attendee":2}
+                    kind="activity"
+                result["collective_motion"]={"proposal_record_id":group["proposal_record_id"],
+                    "kind":kind,"terms":terms}
+            ballots={4:{"A":(True,0),"B":(True,0),"C":(False,0)},
+                6:{"A":(True,0),"B":(True,0),"C":(True,0)},
+                8:{"A":(True,2),"B":(True,2)},
+                9:{"C":(False,0)},
+                12:{"A":(True,0),"B":(True,0),"C":(False,0)},
+                14:{"A":(True,0),"B":(True,0),"C":(True,0)},
+                16:{"A":(True,2),"B":(True,2),"C":(False,0)}}
+            if actor in ballots.get(tick,{}):
+                group=groups[0]
+                ids=group["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                approve,units=ballots[tick][actor]
+                result["collective_votes"]={ids[0]:{"approve":approve,"resource_units":units}}
+            if tick==10:
+                self.assertEqual(len(options),1)
+                self.assertEqual(options[0]["resource_budget"],4)
+                self.assertEqual(options[0]["invited"],["A","B","C"])
+                if actor=="C":
+                    result["activity"]=None
+            elif tick>1:
+                self.assertEqual(options,[])
+            return result
+
+        policies={a:policy for a in actors}
+        for tick in range(1,18):
+            journal,audit,bodies=society.advance_society(journal,
+                {"discussion":institution} if tick==1 else {},policies,
+                bodies=bodies,received_at=LATER)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==5:
+                motion_id=frames[5]["collectives"][0]["motions"][-1]["motion_record_id"]
+                def pledged_constitution(view):
+                    result=policy(view)
+                    result["collective_votes"]={motion_id:{"approve":True,"resource_units":1}}
+                    return result
+                before=journal.content_hash
+                with self.assertRaisesRegex(ValueError,"constitution votes cannot pledge resources"):
+                    society.advance_society(journal,{}, {**policies,"A":pledged_constitution},
+                        bodies=bodies,received_at=LATER)
+                self.assertEqual(journal.content_hash,before)
+
+        groups=[f["collectives"][0] if f["collectives"] else None for f in frames]
+        founding=groups[1]["constitution_record_id"]
+        self.assertEqual(groups[4]["motions"][0]["status"],"rejected")
+        self.assertEqual(groups[4]["constitution_record_id"],founding)
+        self.assertEqual(groups[4]["charter"],"Share a workbench.")
+        amended=groups[6]["motions"][1]["motion_record_id"]
+        self.assertEqual(groups[6]["motions"][1]["status"],"adopted")
+        self.assertEqual(groups[6]["constitution_record_id"],amended)
+        self.assertEqual(groups[6]["activity_rule"],"majority")
+        self.assertEqual(groups[6]["charter"],"Build public tools.")
+        self.assertEqual(groups[7]["motions"][2]["constitution_record_id"],amended)
+        self.assertEqual(groups[7]["motions"][2]["approval_rule"],"majority")
+        self.assertEqual(groups[8]["motions"][2]["status"],"pending")
+        self.assertEqual(groups[8]["treasury"]["contributed"],0)
+        self.assertEqual(groups[9]["motions"][2]["status"],"approved")
+        self.assertEqual(groups[9]["treasury"]["reserved"],4)
+        self.assertEqual(groups[10]["motions"][2]["status"],"executed")
+        self.assertEqual(frames[10]["institutional"][0]["attended"],["A","B"])
+        self.assertEqual(groups[10]["treasury"]["spent"],4)
+        self.assertEqual(groups[10]["treasury"]["balance"],0)
+        self.assertEqual(groups[11]["motions"][3]["approval_rule"],"unanimous")
+        self.assertEqual(groups[12]["motions"][3]["status"],"rejected")
+        self.assertEqual(groups[12]["constitution_record_id"],amended)
+        self.assertEqual(groups[12]["activity_rule"],"majority")
+        restored=groups[14]["motions"][4]["motion_record_id"]
+        self.assertEqual(groups[14]["constitution_record_id"],restored)
+        self.assertEqual(groups[14]["activity_rule"],"unanimous")
+        self.assertEqual(groups[14]["charter"],"Maintain shared tools.")
+        self.assertEqual(groups[15]["motions"][5]["approval_rule"],"unanimous")
+        self.assertEqual(groups[16]["motions"][5]["status"],"rejected")
+        self.assertEqual(groups[17]["treasury"],groups[10]["treasury"])
+        self.assertEqual([c["record_id"] for c in groups[17]["constitution_history"]],
+            [founding,amended,restored])
+        self.assertEqual([c["effective_tick"] for c in groups[17]["constitution_history"]],[1,6,14])
+        self.assertEqual([len(f["institutional"]) for f in frames],
+            [int(i in (1,10)) for i in range(18)])
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*18)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        self.assertEqual(society.observe_society(journal,8)["collectives"],frames[8]["collectives"])
+        corrupted=journal.to_dict()
+        motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
+            and r["payload"]["kind"]=="activity" and r["occurred_at"]==7)
+        motion["payload"]["constitution_record_id"]=founding
+        motion["payload"]["approval_rule"]="unanimous"
+        with self.assertRaisesRegex(ValueError,"governing constitution and approval rule"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+
+        html=render_society_html(report)
+        self.assertIn("Group / charter / rule",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
+            "ticks":[f["tick"] for f in frames],
+            "activity_rules":[g["activity_rule"] if g else None for g in groups],
+            "charters":[g["charter"] if g else None for g in groups],
+            "constitution_history":groups[-1]["constitution_history"],
+            "motions":[{"kind":m["kind"],"status":m["status"],"rule":m["approval_rule"]}
+                for m in groups[-1]["motions"]],
+            "collective_activity_counts":[sum(p["organizer"].startswith("@collective:")
+                for p in f["institutional"]) for f in frames],
+            "treasury":groups[-1]["treasury"],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_CONSTITUTION_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"constitution"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
