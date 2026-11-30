@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-from time import monotonic,sleep
+from time import monotonic,sleep,perf_counter_ns
 from unittest.mock import patch
 from pathlib import Path
 from random import Random
@@ -2783,6 +2783,47 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
         self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
         renew_stack.close()
+        # Measure actual stable-state verification work on the same
+        # completed tip and the same two ancestor journals in both
+        # authority modes. No timing threshold or additional data fixture.
+        archive_paths=receipts._paths(path)+receipts._paths(successor_path)
+        archive_bytes=sum(p.stat().st_size for p in archive_paths)
+        rounds=8
+        def measure_governance(owner,expected_ipc,expected_hashes):
+            warm=owner.refresh(cursors=third_pins[:])
+            samples=[]
+            files_hashed=0
+            bytes_hashed=0
+            ipc_calls=0
+            with (patch.object(renewal,"_file_hash",wraps=renewal._file_hash) as hashed,
+                    patch.object(receipts,"_read_checkpoint",
+                        side_effect=AssertionError("stable archive decoded a receipt")),
+                    patch.object(receipts,"_replay_paths",
+                        side_effect=AssertionError("stable archive replayed receipts")),
+                    patch("sociolab.observation_alignment.call_observation_service",
+                        wraps=call_observation_service) as sampled):
+                for _ in range(rounds):
+                    before_hashes=hashed.call_count
+                    before_ipc=sampled.call_count
+                    started=perf_counter_ns()
+                    result=owner.refresh(cursors=third_pins[:])
+                    samples.append(perf_counter_ns()-started)
+                    self.assertEqual(result,warm)
+                    self.assertEqual(hashed.call_count-before_hashes,expected_hashes)
+                    self.assertEqual(sampled.call_count-before_ipc,expected_ipc)
+                    self.assertEqual([x["replayed_receipt_count"] for x in result["ancestors"]],[0,0])
+                files_hashed=hashed.call_count
+                bytes_hashed=sum(c.args[0].stat().st_size for c in hashed.call_args_list)
+                ipc_calls=sampled.call_count
+            return {"rounds":rounds,"elapsed_ns":samples,"minimum_ns":min(samples),
+                "median_ns":(sorted(samples)[rounds//2-1]+sorted(samples)[rounds//2])//2,
+                "maximum_ns":max(samples),"ipc_calls":ipc_calls,
+                "receipt_files_hashed":files_hashed,"receipt_bytes_hashed":bytes_hashed,
+                "receipt_json_decodes":0,"semantic_receipt_replays":0}
+        session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
+        live_metrics=measure_governance(session,3,0)
+        self.assertEqual(live_metrics["receipt_bytes_hashed"],0)
+        renew_stack.close()
         # Explicitly select locked local journals for both ancestors. A
         # live writer must reject the lock rather than trigger a fallback.
         offline={**chain,"generations":[{**supervised,"address":None},
@@ -2799,10 +2840,15 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         # On process reopen authenticate the old manifest and exact local
         # bytes, without a historical model/timeline replay or IPC call.
         with (patch.object(receipts,"_replay_paths",side_effect=AssertionError("archive replay")),
+                patch.object(receipts,"_read_checkpoint",side_effect=AssertionError("archive decode")),
+                patch.object(renewal,"_file_hash",wraps=renewal._file_hash) as cold_hashes,
                 patch("sociolab.observation_alignment.call_observation_service",
                     wraps=call_observation_service) as sampled):
+            started=perf_counter_ns()
             session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**offline,mode="resume"))
+            cold_open_ns=perf_counter_ns()-started
         self.assertEqual(sampled.call_count,0)
+        self.assertEqual(cold_hashes.call_count,len(archive_paths))
         with (patch("sociolab.observation_alignment.call_observation_service",
                 wraps=call_observation_service) as sampled,
                 patch.object(receipts,"_replay_paths",wraps=receipts._replay_paths) as replayed):
@@ -2814,6 +2860,11 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         self.assertTrue(all(c.args[0][0].parent==third_path for c in replayed.call_args_list))
         self.assertEqual(archive_report["handoffs"],chain_report["handoffs"])
         self.assertEqual(archive_report["checkpoint_bytes"],chain_report["checkpoint_bytes"])
+        locked_metrics=measure_governance(session,1,len(archive_paths))
+        self.assertEqual(locked_metrics["receipt_bytes_hashed"],rounds*archive_bytes)
+        self.assertEqual({p:p.read_bytes() for p in old_files},old_files)
+        self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
         # A byte-only modification leaves the JSON content hash intact
         # but violates the authenticated receipt-file index. Fail before
         # reaching the live tip, then restore the private synthetic fixture.
@@ -2906,6 +2957,15 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             self.assertTrue(payload["withdrawn"])
             self.assertEqual(payload["epochs"],{})
             self.assertIsNone(payload["report"])
+        print("NETWORK_ARCHIVE_PERFORMANCE_JSON="+json.dumps({
+            "archive_receipt_count":len(archive_paths),"archive_receipt_bytes":archive_bytes,
+            "live":live_metrics,"locked":locked_metrics,
+            "locked_cold_open_ns":cold_open_ns,
+            "locked_cold_receipt_files_hashed":cold_hashes.call_count,
+            "locked_cold_receipt_json_decodes":0,"locked_cold_semantic_replays":0,
+            "retired_checkpoint_bytes_unchanged":True,
+            "actual_locked_withdrawal_blocked_tip":True,
+            "timing_scope":"instrumented_completed_three_generation_fixture"},sort_keys=True),flush=True)
         print("NETWORK_DURABLE_GOVERNANCE_JSON="+json.dumps({
             "durable_restart_ancestor_replays":0,"locked_archive_ancestor_ipc_calls":0,
             "locked_archive_ancestor_replays":0,"live_tip_samples":1,
