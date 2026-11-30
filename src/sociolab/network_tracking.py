@@ -15,6 +15,7 @@ from .changes import compare_snapshots
 from .events import EventDataset, ingest_records
 from .snapshots import NetworkSnapshot, content_hash, materialize_snapshot, validate_view_spec
 
+MAX_REGISTERED_VIEWS = 16
 MAX_ANALYSIS_NODES = 200
 MAX_ANALYSIS_EDGES = 2000
 
@@ -116,8 +117,8 @@ def _registration(registration: object, clock: dict) -> dict:
     _fields(registration, {"schema", "views"}, "network tracking registration")
     if registration["schema"] != "sociolab.network-tracking-spec.v1":
         raise ValueError("unsupported network tracking registration schema")
-    if type(registration["views"]) is not list or not 1 <= len(registration["views"]) <= 16:
-        raise ValueError("tracking requires between 1 and 16 registered views")
+    if type(registration["views"]) is not list or not 1 <= len(registration["views"]) <= MAX_REGISTERED_VIEWS:
+        raise ValueError(f"tracking requires between 1 and {MAX_REGISTERED_VIEWS} registered views")
     views, seen = [], set()
     for item in registration["views"]:
         _fields(item, {"view_id", "view", "analysis"}, "registered view")

@@ -121,7 +121,8 @@ long-sequence synthetic evidence. The live reuse path is shared, but its
 native IPC acceptance requires a separate capacity/lifecycle extension.
 No production limits, dependencies or workflows changed.
 
-Exact new HEAD native CI pending. Full local native execution was not
-performed in this slice. Next: qualify longer-running lifecycle schedules,
-bounded retention, explicit persistent activation/forecast ownership and
-restart/withdrawal semantics before any real-source deployment.
+[Native CI #66](https://github.com/qigao/SocioLab/actions/runs/46332666507) SUCCESS at exact HEAD `2536a7dd48855ddcf146135fc4f50a09c9209042`. All eleven network test methods executed. [Retained actual evidence](experiments/2026-11-28-llm/native-run-66-network-live-lifecycle.json) confirms five forecasts, five scores, first refit at w6, cold-start refusal, late-revision immutability and withdrawal clearing. The eight-wave acceptance fixture does not validate live restoration.
+
+## Next R6f.6b
+
+[Long-schedule native lifecycle](observation-network-long-lifecycle.md) aligns the bridge capacity with the existing sixteen fixed-view limit and exercises real archive restoration, eviction and observation-owner restart without losing the retained consumer. Persistent consumer restart remains separate.
