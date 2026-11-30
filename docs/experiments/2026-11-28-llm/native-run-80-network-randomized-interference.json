@@ -1,0 +1,738 @@
+{
+  "schema": "sociolab.native-network-randomized-interference-evidence.v1",
+  "head_sha": "eaec4296be473ddd4c04e9f282dd46e6bf91d8df",
+  "source_run_id": 46364422849,
+  "source_job_id": 141666697141,
+  "network_tests_executed": 15,
+  "independent_exact_mean_variance_checks": true,
+  "partial_baseline_and_withdrawal_rejected": true,
+  "plan_hash": "sha256:5c54836158c42a2b6af9f569054f62d223e9974f5f4a2e5887ab9190e5fc523d",
+  "report": {
+    "allocation_count": 14,
+    "allocation_draw_count": 1024,
+    "baseline_hash": "sha256:d05002713155b09d1905a8c124429fbda0dcc13afa3de6ce241012abdb974a44",
+    "condition_draw_count": 3072,
+    "conditions": {
+      "direct_only": {
+        "contrasts": {
+          "direct_with_neighbor": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 2
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 2
+            },
+            "variance": {
+              "denominator": 96,
+              "numerator": 3277
+            }
+          },
+          "direct_without_neighbor": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 2
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 2
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5911
+            }
+          },
+          "spillover_treated": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 96,
+              "numerator": 3661
+            }
+          },
+          "spillover_untreated": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5047
+            }
+          }
+        },
+        "exposure_means": {
+          "10": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 5
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 5
+            },
+            "variance": {
+              "denominator": 32,
+              "numerator": 131
+            }
+          },
+          "11": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 5
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 5
+            },
+            "variance": {
+              "denominator": 3,
+              "numerator": 79
+            }
+          },
+          "00": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 9,
+              "numerator": 101
+            }
+          },
+          "01": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 32,
+              "numerator": 83
+            }
+          }
+        },
+        "seed_blocks": [
+          {
+            "allocation_draw_hash": "sha256:4a2f530a44c102ab6bcd7a165d6e3f3aaf1dc68e167661644c2996e005a42d90",
+            "contrasts": {
+              "direct_with_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.2582067692317212,
+                "mean": 2.1988932291666665,
+                "sample_standard_error": 0.2620942089973129
+              },
+              "direct_without_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.20021621884401486,
+                "mean": 1.9795735677083333,
+                "sample_standard_error": 0.20316256399224514
+              },
+              "spillover_treated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.27291616968784266,
+                "mean": 0.20109049479166666,
+                "sample_standard_error": 0.27895500132046525
+              },
+              "spillover_untreated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.018229166666666668,
+                "sample_standard_error": 0.19037275000206952
+              }
+            },
+            "seed": 81231
+          },
+          {
+            "allocation_draw_hash": "sha256:a8af8107171433d4a15e8ba048b6025d44f987239e14cf236bbbb3f90afdcd8b",
+            "contrasts": {
+              "direct_with_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.2582067692317212,
+                "mean": 1.6639811197916667,
+                "sample_standard_error": 0.2522522678090052
+              },
+              "direct_without_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.20021621884401486,
+                "mean": 1.8155110677083333,
+                "sample_standard_error": 0.20581744977500863
+              },
+              "spillover_treated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.27291616968784266,
+                "mean": -0.3936360677083333,
+                "sample_standard_error": 0.2712433489665241
+              },
+              "spillover_untreated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.24210611979166666,
+                "sample_standard_error": 0.19736666144004014
+              }
+            },
+            "seed": 81232
+          }
+        ]
+      },
+      "null": {
+        "contrasts": {
+          "direct_with_neighbor": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5047
+            }
+          },
+          "direct_without_neighbor": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5047
+            }
+          },
+          "spillover_treated": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5047
+            }
+          },
+          "spillover_untreated": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5047
+            }
+          }
+        },
+        "exposure_means": {
+          "10": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 32,
+              "numerator": 83
+            }
+          },
+          "11": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 9,
+              "numerator": 101
+            }
+          },
+          "00": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 9,
+              "numerator": 101
+            }
+          },
+          "01": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 32,
+              "numerator": 83
+            }
+          }
+        },
+        "seed_blocks": [
+          {
+            "allocation_draw_hash": "sha256:4a2f530a44c102ab6bcd7a165d6e3f3aaf1dc68e167661644c2996e005a42d90",
+            "contrasts": {
+              "direct_with_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": 0.13444010416666666,
+                "sample_standard_error": 0.1873679777686771
+              },
+              "direct_without_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.016520182291666668,
+                "sample_standard_error": 0.18829422153316486
+              },
+              "spillover_treated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": 0.13273111979166666,
+                "sample_standard_error": 0.18932027027906312
+              },
+              "spillover_untreated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.018229166666666668,
+                "sample_standard_error": 0.19037275000206952
+              }
+            },
+            "seed": 81231
+          },
+          {
+            "allocation_draw_hash": "sha256:a8af8107171433d4a15e8ba048b6025d44f987239e14cf236bbbb3f90afdcd8b",
+            "contrasts": {
+              "direct_with_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.22273763020833334,
+                "sample_standard_error": 0.18000167317897425
+              },
+              "direct_without_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.19425455729166666,
+                "sample_standard_error": 0.18997770605755698
+              },
+              "spillover_treated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.2705891927083333,
+                "sample_standard_error": 0.18335371819598167
+              },
+              "spillover_untreated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.24210611979166666,
+                "sample_standard_error": 0.19736666144004014
+              }
+            },
+            "seed": 81232
+          }
+        ]
+      },
+      "spillover_only": {
+        "contrasts": {
+          "direct_with_neighbor": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 36,
+              "numerator": 1883
+            }
+          },
+          "direct_without_neighbor": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 5047
+            }
+          },
+          "spillover_treated": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 288,
+              "numerator": 13039
+            }
+          },
+          "spillover_untreated": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 36,
+              "numerator": 803
+            }
+          }
+        },
+        "exposure_means": {
+          "10": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 32,
+              "numerator": 83
+            }
+          },
+          "11": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 6
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 6
+            },
+            "variance": {
+              "denominator": 18,
+              "numerator": 661
+            }
+          },
+          "00": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 3
+            },
+            "variance": {
+              "denominator": 9,
+              "numerator": 101
+            }
+          },
+          "01": {
+            "expectation": {
+              "denominator": 1,
+              "numerator": 6
+            },
+            "reason": null,
+            "status": "ESTIMABLE_IN_DECLARED_DESIGN",
+            "truth": {
+              "denominator": 1,
+              "numerator": 6
+            },
+            "variance": {
+              "denominator": 8,
+              "numerator": 41
+            }
+          }
+        },
+        "seed_blocks": [
+          {
+            "allocation_draw_hash": "sha256:4a2f530a44c102ab6bcd7a165d6e3f3aaf1dc68e167661644c2996e005a42d90",
+            "contrasts": {
+              "direct_with_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.319623666511797,
+                "mean": 0.23697916666666666,
+                "sample_standard_error": 0.3243065250538359
+              },
+              "direct_without_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.016520182291666668,
+                "sample_standard_error": 0.18829422153316486
+              },
+              "spillover_treated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.2973657311093436,
+                "mean": 3.2294108072916665,
+                "sample_standard_error": 0.30456843415213775
+              },
+              "spillover_untreated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.20872359280743624,
+                "mean": 2.9759114583333335,
+                "sample_standard_error": 0.2131846466513058
+              }
+            },
+            "seed": 81231
+          },
+          {
+            "allocation_draw_hash": "sha256:a8af8107171433d4a15e8ba048b6025d44f987239e14cf236bbbb3f90afdcd8b",
+            "contrasts": {
+              "direct_with_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.319623666511797,
+                "mean": -0.4073079427083333,
+                "sample_standard_error": 0.31381844651894325
+              },
+              "direct_without_neighbor": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.1850058358219936,
+                "mean": -0.19425455729166666,
+                "sample_standard_error": 0.18997770605755698
+              },
+              "spillover_treated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.2973657311093436,
+                "mean": 2.5594889322916665,
+                "sample_standard_error": 0.29578858335230396
+              },
+              "spillover_untreated": {
+                "draw_count": 512,
+                "exact_design_standard_error": 0.20872359280743624,
+                "mean": 2.7725423177083335,
+                "sample_standard_error": 0.22151504580358156
+              }
+            },
+            "seed": 81232
+          }
+        ]
+      }
+    },
+    "empirical_causal_effect_identified": false,
+    "exact_allocation_count_per_condition": 14,
+    "exposure_support": {
+      "10": {
+        "maximum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "minimum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "supported_actor_count": 4
+      },
+      "11": {
+        "maximum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "minimum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "supported_actor_count": 4
+      },
+      "00": {
+        "maximum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "minimum_probability": {
+          "denominator": 14,
+          "numerator": 3
+        },
+        "supported_actor_count": 4
+      },
+      "01": {
+        "maximum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "minimum_probability": {
+          "denominator": 7,
+          "numerator": 2
+        },
+        "supported_actor_count": 4
+      }
+    },
+    "individual_outcomes_exported": false,
+    "observed_treatment_outcomes_admitted": false,
+    "plan_hash": "sha256:5c54836158c42a2b6af9f569054f62d223e9974f5f4a2e5887ab9190e5fc523d",
+    "profile": "SYNTHETIC_KNOWN_TRUTH_ONLY",
+    "qualification_status": "NOT_ESTABLISHED",
+    "real_intervention_executed": false,
+    "result_hash": "sha256:5a4754813eab97e60d361f0ebff7535932115b2b5821ae1e6b94261dc0a3251b",
+    "schema": "sociolab.network-interference-randomized-report.v1"
+  },
+  "restricted_contrasts": {
+    "direct_with_neighbor": {
+      "expectation": null,
+      "reason": "zero_exposure_probability_for_some_actor",
+      "status": "NOT_ESTIMABLE",
+      "truth": null,
+      "variance": null
+    },
+    "direct_without_neighbor": {
+      "expectation": null,
+      "reason": "zero_exposure_probability_for_some_actor",
+      "status": "NOT_ESTIMABLE",
+      "truth": null,
+      "variance": null
+    },
+    "spillover_treated": {
+      "expectation": null,
+      "reason": "zero_exposure_probability_for_some_actor",
+      "status": "NOT_ESTIMABLE",
+      "truth": null,
+      "variance": null
+    },
+    "spillover_untreated": {
+      "expectation": null,
+      "reason": "zero_exposure_probability_for_some_actor",
+      "status": "NOT_ESTIMABLE",
+      "truth": null,
+      "variance": null
+    }
+  },
+  "restricted_support": {
+    "10": {
+      "maximum_probability": {
+        "denominator": 1,
+        "numerator": 0
+      },
+      "minimum_probability": {
+        "denominator": 1,
+        "numerator": 0
+      },
+      "supported_actor_count": 0
+    },
+    "11": {
+      "maximum_probability": {
+        "denominator": 2,
+        "numerator": 1
+      },
+      "minimum_probability": {
+        "denominator": 2,
+        "numerator": 1
+      },
+      "supported_actor_count": 4
+    },
+    "00": {
+      "maximum_probability": {
+        "denominator": 2,
+        "numerator": 1
+      },
+      "minimum_probability": {
+        "denominator": 2,
+        "numerator": 1
+      },
+      "supported_actor_count": 4
+    },
+    "01": {
+      "maximum_probability": {
+        "denominator": 1,
+        "numerator": 0
+      },
+      "minimum_probability": {
+        "denominator": 1,
+        "numerator": 0
+      },
+      "supported_actor_count": 0
+    }
+  }
+}

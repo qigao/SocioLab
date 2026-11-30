@@ -181,6 +181,179 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "independent_exact_mean_variance_checks":True,
             "partial_baseline_and_withdrawal_rejected":True},sort_keys=True),flush=True)
 
+    def test_recorded_interference_assignment_receipt_outcome_and_missingness(self):
+        from fractions import Fraction
+        from itertools import product
+        from statistics import variance
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root=Path(temp.name)
+        path=root/"baseline"
+        spec=protocol()
+        spec["retention_until"]=at(100)
+        frozen=op.freeze_observation_protocol(spec)
+        receipts.initialize_observation_store(path,frozen)
+        edges={(0,1),(1,2),(2,3),(3,0)}
+        def packet(protocol,kind,wave,values,*,unknown=()):
+            raw=op.observation_packet_template(protocol,stream=kind,wave_id=wave)
+            raw.update(source_revision=f"{kind}-{wave}",actor_status=[
+                "UNKNOWN" if i in unknown else "PRESENT" for i in range(4)],measurements=values)
+            return raw
+        def cursor(row):
+            return {"schema":CURSOR,**{k:row[k] for k in ("protocol_hash","sequence","checkpoint_hash")}}
+        _,rows=stream(path,
+            request("baseline-rel","submit",at(7,.5),packet(frozen,"relation","w0",relation_rows(edges))),
+            request("baseline-beh","submit",at(7,1),packet(frozen,"behavior","w0",[1,2,4,5])),
+            request("baseline-close","advance",at(7,2)))
+        baseline_pin=cursor(rows[-1])
+        protocols={}
+        sources={}
+        for role,offset,variable,maximum in (("assignment",0,"assigned_treatment",1),
+                ("receipt",1,"received_treatment",1),("outcome",2,"task_score",10)):
+            source=protocol()
+            source["study_id"]=f"interference-{role}"
+            source["registered_at"]=at(7,3)
+            source["authorization"]["decision_at"]=at(7,3)
+            source["retention_until"]=at(100)
+            source["relation"]["source_system"]=f"{role}-unused-relation"
+            source["behavior"]["source_system"]=f"{role}-observer"
+            source["behavior"]["definition"]=f"Separate synthetic {variable} measurement."
+            scale=source["behavior"]["specification"]["behavior"]
+            scale.update(variable=variable,minimum=0,maximum=maximum,
+                measurement_reference=f"synthetic:{variable}")
+            source["waves"]=[{"wave_id":f"t{i}","time_index":i,
+                "observed_at":at(8+4*i+offset),"receipt_deadline":at(8+4*i+offset,2)}
+                for i in range(8)]
+            protocols[role]=op.freeze_observation_protocol(source)
+            sources[role]=root/role
+            receipts.initialize_observation_store(sources[role],protocols[role])
+        options={"baseline_wave_id":"w0","baseline_cursor":baseline_pin,"sources":sources,
+            "source_protocols":protocols,"treated_counts":[1,2,3],"seed":32781,
+            "analysis_trial_counts":[4,8]}
+        plan=interference.freeze_recorded_interference_plan(path,frozen,**options)
+        with self.assertRaisesRegex(ValueError,"disjoint"):
+            interference.freeze_recorded_interference_plan(path,frozen,
+                **{**options,"sources":{**sources,"receipt":sources["assignment"]}})
+        with self.assertRaisesRegex(ValueError,"distinct study and source"):
+            interference.freeze_recorded_interference_plan(path,frozen,
+                **{**options,"source_protocols":{**protocols,"receipt":protocols["assignment"]}})
+        # Independently generate only the actual records, not the estimator
+        # inputs or the reference distribution using production helpers.
+        allocations=sorted((z for z in product((0,1),repeat=4) if 1<=sum(z)<=3),
+            key=lambda z:sum(bit<<i for i,bit in enumerate(z)))
+        rng=Random(options["seed"])
+        draws=[allocations[rng.randrange(14)] for _ in range(8)]
+        pins={role:[] for role in protocols}
+        actual_rows=[]
+        def record(role,i,values,unknown=()):
+            day=8+4*i+("assignment","receipt","outcome").index(role)
+            wid=f"t{i}"
+            raw=packet(protocols[role],"behavior",wid,values,unknown=unknown)
+            _,result=stream(sources[role],request(f"{role}-{i}","submit",at(day,1),raw),
+                request(f"close-{i}","advance",at(day,2)))
+            pins[role].append(cursor(result[-1]))
+            return raw,result[-1]
+        for i,z in enumerate(draws):
+            uptake=list(z)
+            if i==1:
+                j=z.index(1)
+                uptake[j]=0
+                k=z.index(0)
+                uptake[k]=1
+            y=[b+uptake[j]+2*uptake[(j+1)%4] for j,b in enumerate((1,2,4,5))]
+            observed_uptake=uptake[:]
+            if i==2:
+                observed_uptake[0]=None
+            if i==5:
+                y[1]=None
+            record("assignment",i,list(z))
+            record("receipt",i,observed_uptake,unknown=[j for j,v in enumerate(observed_uptake) if v is None])
+            last_packet,last_receipt=record("outcome",i,y,unknown=[j for j,v in enumerate(y) if v is None])
+            actual_rows.append((z,observed_uptake,y))
+            if i==3:
+                first_pins=deepcopy(pins)
+                first=interference.evaluate_recorded_interference(path,plan,sources=sources,cursors=pins)
+                self.assertFalse(first["full_schedule"])
+                self.assertEqual(first["record_counts"]["assigned_not_received"],1)
+                self.assertEqual(first["record_counts"]["unassigned_received"],1)
+                self.assertEqual(first["record_counts"]["receipt_unknown"],1)
+                self.assertEqual(first["record_counts"]["outcome_unknown"],0)
+                self.assertEqual(first["received_treatment_effect_status"],"NOT_IDENTIFIED")
+        complete=interference.evaluate_recorded_interference(path,plan,sources=sources,cursors=pins)
+        self.assertTrue(complete["full_schedule"])
+        self.assertEqual(complete["record_counts"]["outcome_unknown"],1)
+        self.assertEqual(interference.evaluate_recorded_interference(path,plan,
+            sources=sources,cursors=first_pins),first)
+        with self.assertRaisesRegex(ValueError,"before any source collection"):
+            interference.freeze_recorded_interference_plan(path,frozen,**options)
+        with self.assertRaisesRegex(ValueError,"equal analysis prefix"):
+            interference.evaluate_recorded_interference(path,plan,sources=sources,
+                cursors={**pins,"outcome":pins["outcome"][:-1]})
+        with self.assertRaisesRegex(ValueError,"exact replayed commit"):
+            interference.evaluate_recorded_interference(path,plan,sources=sources,
+                cursors={**pins,"outcome":pins["receipt"]})
+        def rational(value):
+            return {"numerator":value.numerator,"denominator":value.denominator}
+        # Independent exact arithmetic for every registered look, including
+        # the realized-estimator range after outcome loss. No trial dropping.
+        for n,report in ((4,first),(8,complete)):
+            low={cell:[] for cell in ("00","01","10","11")}
+            high={cell:[] for cell in low}
+            missing={cell:0 for cell in low}
+            for z,uptake,y in actual_rows[:n]:
+                e=[str(z[j])+str(z[(j+1)%4]) for j in range(4)]
+                for cell,denom in (("00",3),("01",4),("10",4),("11",3)):
+                    values=[v for k,v in zip(e,y) if k==cell]
+                    low[cell].append(Fraction(14*sum(0 if v is None else v for v in values),4*denom))
+                    high[cell].append(Fraction(14*sum(10 if v is None else v for v in values),4*denom))
+                    missing[cell]+=sum(v is None for v in values)
+            self.assertEqual(report["missing_outcomes_by_assignment_exposure"],missing)
+            for name,hi,lo in (("direct_without_neighbor","10","00"),("direct_with_neighbor","11","01"),
+                    ("spillover_untreated","01","00"),("spillover_treated","11","10")):
+                a=[x-y for x,y in zip(low[hi],high[lo])]
+                b=[x-y for x,y in zip(high[hi],low[lo])]
+                result=report["assignment_exposure_contrasts"][name]
+                self.assertEqual(result["realized_estimator_range"],
+                    {"lower":rational(sum(a)/n),"upper":rational(sum(b)/n)})
+                if missing[hi] or missing[lo]:
+                    self.assertEqual(result["status"],"NOT_ESTIMABLE")
+                    self.assertIsNone(result["estimate"])
+                    self.assertIsNone(result["sample_standard_error"])
+                else:
+                    self.assertEqual(result["estimate"],rational(sum(a)/n))
+                    self.assertAlmostEqual(result["sample_standard_error"],(float(variance(a))/n)**.5)
+            self.assertFalse(report["empirical_causal_effect_identified"])
+            self.assertFalse(report["assignment_exposure_sufficiency_verified"])
+        # A rehashed altered seed cannot make an actual allocation match
+        # the frozen draw sequence. Use the canonical registered builder
+        # on an independent empty set to establish the rejection below.
+        tampered=deepcopy(plan)
+        tampered["seed"]+=1
+        tampered["plan_hash"]=_digest({k:v for k,v in tampered.items() if k!="plan_hash"})
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            interference.evaluate_recorded_interference(path,tampered,sources=sources,cursors=pins)
+        # A late correction cannot replace the pinned outcome, while a
+        # sticky withdrawal in any source blocks all later evaluations.
+        prior=next(x["active_packet_hash"] for x in last_receipt["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="behavior")
+        corrected={**last_packet,"source_revision":"outcome-corrected","measurements":[2,2,2,2]}
+        _,[revision]=stream(sources["outcome"],request("late","revise",at(39),corrected,
+            predecessor=prior,review="synthetic-review:correction"))
+        self.assertEqual(interference.evaluate_recorded_interference(path,plan,sources=sources,cursors=pins),
+            complete)
+        prior=next(x["active_packet_hash"] for x in revision["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="behavior")
+        withdrawn={**corrected,"source_revision":"outcome-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,2,2]}
+        stream(sources["outcome"],request("withdraw","revise",at(40),withdrawn,
+            predecessor=prior,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            interference.evaluate_recorded_interference(path,plan,sources=sources,cursors=pins)
+        print("NETWORK_RECORDED_INTERFERENCE_JSON="+json.dumps({
+            "plan_hash":plan["plan_hash"],"interim":first,"final":complete,
+            "independent_exact_record_arithmetic":True,"late_revision_preserved_pins":True,
+            "withdrawal_blocked":True},sort_keys=True),flush=True)
+
     def test_direct_horizon_controls_coverage_exact_receipts_and_withdrawal(self):
         temp=TemporaryDirectory()
         self.addCleanup(temp.cleanup)
