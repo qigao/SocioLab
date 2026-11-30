@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v6"
-RUN="sociolab.agent-llm-run.v6"
+CONFIG="sociolab.agent-llm-society.v7"
+RUN="sociolab.agent-llm-run.v7"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -49,13 +49,18 @@ only yourself; all other members must accept in later rounds. Use
 collective_responses to select an allowed action for exact existing
 proposal IDs in your collectives list, or an empty object. No unilateral
 membership, automatic cooperation, or authority over others.
-A member of a formed group may propose one collective_motion containing
-an eligible proposal_record_id, activity_type, seat capacity, requested
-resource_budget (0–1000000) and positive resource_per_attendee, or null.
-For collective_votes, use eligible motion IDs from allowed_motion_votes,
-each with approve and resource_units. Approve pledges 0–125000 fictional
-resource units; rejection pledges zero. All members must approve, including
-the motion author. Approval requires the organization's available treasury
+A member of a formed group may propose one collective_motion with an
+eligible proposal_record_id, kind and terms, or null. Activity terms
+specify activity_type, capacity, resource_budget (0–1000000) and positive
+resource_per_attendee. Constitution terms specify a new charter and
+activity_rule (unanimous or majority); constitution changes always require
+unanimous consent and zero resource pledges. For collective_votes, use
+eligible motion IDs from allowed_motion_votes, each with approve and
+resource_units. Activity votes approve with 0–125000 fictional resource
+units; rejection pledges zero. Follow the motion's frozen approval_rule:
+unanimous requires every member to approve; majority waits for all votes
+and requires strictly more than half to approve. Nobody must pledge or
+attend. Activity approval requires the organization's available treasury
 plus all new pledges to cover the requested allocation. Only funded
 approval credits the pledges and reserves that allocation. Actual activity
 attendance spends the required units; unused allocation remains available.
@@ -122,14 +127,24 @@ def _personal_schema(view):
             "invitees":{"type":"array","items":{"enum":contacts},"minItems":1,"maxItems":min(7,len(contacts))}})]}
         collective_responses={g["proposal_record_id"]:{"enum":g["allowed_responses"]}
             for g in view["collectives"] if g["allowed_responses"]}
-        motion_options=[{"type":"null"}]+[_object({"proposal_record_id":{"enum":[g["proposal_record_id"]]},
-            "activity_type":{"type":"string","minLength":1,"maxLength":256},
-            "capacity":_integer(1,len(g["members"])),"resource_budget":_integer(0,society.MAX_RESOURCE_UNITS),
-            "resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS)})
-            for g in view["collectives"] if g["can_propose_motion"]]
-        vote_schema={"anyOf":[_object({"approve":{"enum":[True]},"resource_units":_integer(0,society.collectives.MAX_MEMBER_UNITS)}),
-            _object({"approve":{"enum":[False]},"resource_units":{"enum":[0]}})]}
-        vote_options={key:vote_schema for g in view["collectives"] for key in g["allowed_motion_votes"]}
+        motion_options=[{"type":"null"}]
+        vote_options={}
+        for g in view["collectives"]:
+            key={"enum":[g["proposal_record_id"]]}
+            if g["can_propose_motion"]:
+                motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["activity"]},
+                    "terms":_object({"activity_type":{"type":"string","minLength":1,"maxLength":256},
+                        "capacity":_integer(1,len(g["members"])),"resource_budget":_integer(0,society.MAX_RESOURCE_UNITS),
+                        "resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS)})}))
+                motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["constitution"]},
+                    "terms":_object({"charter":{"type":"string","minLength":1,"maxLength":1024},
+                        "activity_rule":{"enum":list(society.collectives.ACTIVITY_RULES)}})}))
+            for m in g["motions"]:
+                if m["motion_record_id"] not in g["allowed_motion_votes"]:
+                    continue
+                units={"enum":[0]} if m["kind"]=="constitution" else _integer(0,society.collectives.MAX_MEMBER_UNITS)
+                vote_options[m["motion_record_id"]]={"anyOf":[_object({"approve":{"enum":[True]},"resource_units":units}),
+                    _object({"approve":{"enum":[False]},"resource_units":{"enum":[0]}})]}
         branches.append(_object({"activity":{"enum":[activity]},
             "behavior":_integer(0,4),"goal":{"type":"string","minLength":1,"maxLength":1024},
             "collaborate_with":ids(invited,len(invited)),

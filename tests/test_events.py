@@ -1420,13 +1420,13 @@ class AgentSocietyTest(unittest.TestCase):
                     group=groups[0]
                     self.assertTrue(group["can_propose_motion"])
                     decision["collective_motion"]={
-                        "proposal_record_id":group["proposal_record_id"],
-                        "activity_type":{3:"competing idea",4:"shared studio",
+                        "proposal_record_id":group["proposal_record_id"],"kind":"activity",
+                        "terms":{"activity_type":{3:"competing idea",4:"shared studio",
                             8:"rejected activity",10:"membership changed",
                             12:"second studio",15:"unfunded activity"}[tick],
-                        "capacity":2 if tick>=12 else 3,
-                        "resource_budget":{3:4,4:4,8:4,10:4,12:3,15:5}[tick],
-                        "resource_per_attendee":1 if tick>=12 else 2}
+                            "capacity":2 if tick>=12 else 3,
+                            "resource_budget":{3:4,4:4,8:4,10:4,12:3,15:5}[tick],
+                            "resource_per_attendee":1 if tick>=12 else 2}}
                     if tick in (12,15):
                         self.assertEqual(group["members"],["A","C"])
                         self.assertEqual(group["treasury"]["available"],4 if tick==12 else 3)
@@ -1512,7 +1512,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(groups[4]["motions"][0]["status"],"pending")
         self.assertEqual(groups[5]["motions"][0]["status"],"pending")
         self.assertEqual(groups[6]["motions"][0]["status"],"approved")
-        self.assertEqual(groups[6]["motions"][0]["resource_budget"],4)
+        self.assertEqual(groups[6]["motions"][0]["terms"]["resource_budget"],4)
         self.assertEqual(groups[6]["motions"][0]["credited_units"],8)
         self.assertEqual(groups[6]["treasury"],{"contributed":8,"spent":0,"reserved":4,
             "balance":8,"available":4,"frozen":False})
@@ -1580,7 +1580,7 @@ class AgentSocietyTest(unittest.TestCase):
                 for p in f["institutional"]) for f in frames],
             "members":[g["members"] if g else [] for g in groups],
             "motions":[[m["status"] for m in g["motions"]] if g else [] for g in groups],
-            "approved_units":groups[7]["motions"][0]["resource_budget"],
+            "approved_units":groups[7]["motions"][0]["terms"]["resource_budget"],
             "resource_used":frames[7]["institutional"][0]["resource_used"],
             "treasury":[g["treasury"] if g else None for g in groups],
             "total_contributed":groups[-1]["treasury"]["contributed"],

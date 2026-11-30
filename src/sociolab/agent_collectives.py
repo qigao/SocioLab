@@ -18,6 +18,7 @@ EXECUTION="collective.motion.executed"
 ORGANIZER_PREFIX="@collective:"
 MAX_MEMBER_UNITS=125000
 MAX_RESOURCE_UNITS=1000000
+ACTIVITY_RULES=("unanimous","majority")
 
 
 def allowed_responses(group,actor):
@@ -45,26 +46,44 @@ def can_vote(motion,actor):
 
 
 def _motion_terms(motion,members):
-    activity=motion["activity_type"]
+    terms=motion["terms"]
+    if motion["kind"]=="constitution":
+        if type(terms) is not dict or set(terms)!={"charter","activity_rule"}:
+            raise ValueError("constitution motion requires charter and activity rule")
+        charter=terms["charter"]
+        if (type(charter) is not str or not charter or charter.strip()!=charter or
+                len(charter.encode("utf-8"))>1024 or terms["activity_rule"] not in ACTIVITY_RULES):
+            raise ValueError("invalid collective constitution terms")
+        return
+    if (motion["kind"]!="activity" or type(terms) is not dict or
+            set(terms)!={"activity_type","capacity","resource_budget","resource_per_attendee"}):
+        raise ValueError("collective motion requires typed activity or constitution terms")
+    activity=terms["activity_type"]
     if (type(activity) is not str or not activity or activity.strip()!=activity or
             len(activity.encode("utf-8"))>256):
         raise ValueError("collective motion requires a bounded activity type")
-    if type(motion["capacity"]) is not int or not 1<=motion["capacity"]<=len(members):
+    if type(terms["capacity"]) is not int or not 1<=terms["capacity"]<=len(members):
         raise ValueError("collective motion capacity must be within its electorate")
-    if type(motion["resource_budget"]) is not int or not 0<=motion["resource_budget"]<=MAX_RESOURCE_UNITS:
+    if type(terms["resource_budget"]) is not int or not 0<=terms["resource_budget"]<=MAX_RESOURCE_UNITS:
         raise ValueError("collective motion requires bounded nonnegative allocation")
-    if (type(motion["resource_per_attendee"]) is not int or
-            not 1<=motion["resource_per_attendee"]<=MAX_RESOURCE_UNITS):
+    if (type(terms["resource_per_attendee"]) is not int or
+            not 1<=terms["resource_per_attendee"]<=MAX_RESOURCE_UNITS):
         raise ValueError("collective motion requires bounded positive resource cost")
 
 
-def _vote_terms(vote):
+def _vote_terms(vote,motion):
     if type(vote) is not dict or set(vote)!={"approve","resource_units"}:
         raise ValueError("collective vote requires approval and explicit pledged units")
     units=vote["resource_units"]
     if (type(vote["approve"]) is not bool or type(units) is not int or
             not 0<=units<=MAX_MEMBER_UNITS or (not vote["approve"] and units!=0)):
         raise ValueError("invalid collective approval or resource pledge")
+    if motion["kind"]=="constitution" and units!=0:
+        raise ValueError("constitution votes cannot pledge resources")
+
+
+def _approval_rule(group,motion):
+    return "unanimous" if motion["kind"]=="constitution" else group["activity_rule"]
 
 
 def approved_activities(groups):
@@ -75,10 +94,7 @@ def approved_activities(groups):
             if motion["status"]=="approved":
                 result.append({"organizer":ORGANIZER_PREFIX+group["proposal_record_id"],
                     "motion_record_id":motion["motion_record_id"],
-                    "opportunity":{"activity_type":motion["activity_type"],
-                        "invited":list(motion["electorate"]),"capacity":motion["capacity"],
-                        "resource_budget":motion["resource_budget"],
-                        "resource_per_attendee":motion["resource_per_attendee"]}})
+                    "opportunity":{**motion["terms"],"invited":list(motion["electorate"])}})
     return sorted(result,key=lambda item:item["organizer"])
 
 
@@ -119,15 +135,16 @@ def _execute_approved(groups,rows,at):
         if sorted(p["actor"] for p in attendance)!=motion["electorate"]:
             raise ValueError("collective activity requires one attendance outcome per authorized member")
         attendees=[p["actor"] for p in attendance if p["status"]=="attended"]
-        used=len(attendees)*motion["resource_per_attendee"]
-        if (len(attendees)>motion["capacity"] or used>motion["resource_budget"] or
+        terms=motion["terms"]
+        used=len(attendees)*terms["resource_per_attendee"]
+        if (len(attendees)>terms["capacity"] or used>terms["resource_budget"] or
                 actual[0]["status"]!=("held" if attendees else "cancelled")):
             raise ValueError("collective attendance exceeds its ratified terms")
         if motion["approved_tick"]+1!=at:
             raise ValueError("collective activity must execute in the next tick")
         treasury=group["treasury"]
         treasury["spent"]+=used
-        treasury["reserved"]-=motion["resource_budget"]
+        treasury["reserved"]-=terms["resource_budget"]
         motion.update(status="executed",executed_tick=at,activity=activity,
             execution_record_id=row["record_id"],resource_used=used)
     if (sorted(offers,key=lambda p:p["organizer"])!=sorted(expected_offers,key=lambda p:p["organizer"])
@@ -146,7 +163,7 @@ def _governance_intents(groups,rows):
             if key not in motions or not can_vote(motions[key][1],actor):
                 raise ValueError("collective vote is not eligible at the prior committed tick")
             vote={k:p[k] for k in ("approve","resource_units")}
-            _vote_terms(vote)
+            _vote_terms(vote,motions[key][1])
             by_actor=votes.setdefault(key,{})
             if actor in by_actor:
                 raise ValueError("one vote per member per motion required")
@@ -159,7 +176,11 @@ def _governance_intents(groups,rows):
                 raise ValueError("only one motion may be admitted per collective per tick")
             if p["electorate"]!=groups[group_id]["members"]:
                 raise ValueError("collective motion electorate must match prior membership")
-            _motion_terms(p,groups[group_id]["members"])
+            group=groups[group_id]
+            _motion_terms(p,group["members"])
+            if (p["constitution_record_id"]!=group["constitution_record_id"] or
+                    p["approval_rule"]!=_approval_rule(group,p)):
+                raise ValueError("collective motion must bind the governing constitution and approval rule")
             proposals[group_id]=row
     return motions,votes,proposals
 
@@ -171,18 +192,32 @@ def _resolve_governance(groups,motions,votes,proposals,at):
         motion["votes"].update(votes.get(key,{}))
         if group["status"]!="formed" or group["members"]!=motion["electorate"]:
             motion["status"]="cancelled_membership"
-        elif any(not v["approve"] for v in motion["votes"].values()):
+        elif motion["approval_rule"]=="unanimous" and any(not v["approve"] for v in motion["votes"].values()):
             motion["status"]="rejected"
         elif set(motion["votes"])==set(motion["electorate"]):
-            pledged=sum(v["resource_units"] for v in motion["votes"].values())
-            treasury=group["treasury"]
-            available=treasury["contributed"]-treasury["spent"]-treasury["reserved"]
-            if motion["resource_budget"]>available+pledged:
-                motion["status"]="unfunded"
+            # Majority motions wait for the entire frozen electorate to vote.
+            # This gives every member a chance to approve and pledge resources.
+            approvals=sum(v["approve"] for v in motion["votes"].values())
+            if approvals<=len(motion["electorate"])//2:
+                motion["status"]="rejected"
+            elif motion["kind"]=="constitution":
+                terms=motion["terms"]
+                group.update(charter=terms["charter"],activity_rule=terms["activity_rule"],
+                    constitution_record_id=key,last_change_tick=at)
+                group["constitution_history"].append({"record_id":key,"effective_tick":at,
+                    "charter":terms["charter"],"activity_rule":terms["activity_rule"]})
+                motion.update(status="adopted",approved_tick=at)
             else:
-                treasury["contributed"]+=pledged
-                treasury["reserved"]+=motion["resource_budget"]
-                motion.update(status="approved",approved_tick=at,credited_units=pledged)
+                pledged=sum(v["resource_units"] for v in motion["votes"].values())
+                treasury=group["treasury"]
+                available=treasury["contributed"]-treasury["spent"]-treasury["reserved"]
+                budget=motion["terms"]["resource_budget"]
+                if budget>available+pledged:
+                    motion["status"]="unfunded"
+                else:
+                    treasury["contributed"]+=pledged
+                    treasury["reserved"]+=budget
+                    motion.update(status="approved",approved_tick=at,credited_units=pledged)
     for group_id,row in proposals.items():
         group=groups[group_id]
         p=row["payload"]
@@ -243,7 +278,11 @@ def collective_state(records,tick):
             p=record["payload"]
             key=record["record_id"]
             groups[key]={"proposal_record_id":key,"proposer":p["proposer"],"name":p["name"],
-                "charter":p["charter"],"invitees":list(p["invitees"]),
+                "charter":p["charter"],"activity_rule":"unanimous",
+                "constitution_record_id":key,
+                "constitution_history":[{"record_id":key,"effective_tick":at,
+                    "charter":p["charter"],"activity_rule":"unanimous"}],
+                "invitees":list(p["invitees"]),
                 "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
                 "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
                 "closed_tick":None,"last_change_tick":at,"response_records":[],"motions":[],
@@ -290,19 +329,19 @@ def validate_decision(proposal,responses,actor,reachable,groups):
 def validate_governance_decision(motion,votes,actor,groups):
     by_id={g["proposal_record_id"]:g for g in groups}
     if motion is not None:
-        if type(motion) is not dict or set(motion)!={"proposal_record_id","activity_type","capacity","resource_budget","resource_per_attendee"}:
-            raise ValueError("collective motion requires an exact group and activity terms")
+        if type(motion) is not dict or set(motion)!={"proposal_record_id","kind","terms"}:
+            raise ValueError("collective motion requires an exact group and typed terms")
         key=motion["proposal_record_id"]
         if type(key) is not str or key not in by_id or not can_propose_motion(by_id[key],actor):
             raise ValueError("collective motion is not eligible at the prior committed tick")
         _motion_terms(motion,by_id[key]["members"])
     if type(votes) is not dict or len(votes)>MAX_RESPONSES:
         raise ValueError("collective vote budget exceeded")
-    allowed={m["motion_record_id"] for g in groups for m in g["motions"] if can_vote(m,actor)}
+    allowed={m["motion_record_id"]:m for g in groups for m in g["motions"] if can_vote(m,actor)}
     for key,vote in votes.items():
         if key not in allowed:
             raise ValueError("collective vote is not eligible at the prior committed tick")
-        _vote_terms(vote)
+        _vote_terms(vote,allowed[key])
 
 
 def resolve_motion_intents(decisions,groups):
@@ -314,8 +353,10 @@ def resolve_motion_intents(decisions,groups):
         motion=d["collective_motion"]
         if motion is not None:
             key=motion["proposal_record_id"]
+            group=by_id[key]
             candidates.setdefault(key,[]).append({**motion,"proposer":actor,
-                "electorate":list(by_id[key]["members"])})
+                "electorate":list(group["members"]),"constitution_record_id":group["constitution_record_id"],
+                "approval_rule":_approval_rule(group,motion)})
         for key,vote in sorted(d["collective_votes"].items()):
             votes.append({"motion_record_id":key,"actor":actor,**vote})
     admitted=[]
