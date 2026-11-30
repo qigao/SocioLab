@@ -2044,5 +2044,190 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_joint_activities_authorized_resources_and_realized_coevolution(self):
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm
+        from sociolab.agent_observer_html import render_society_html
+        actors=("A","B","C","D","E","F")
+        journal=society.initialize_society("fictional-joint-activities",
+            {a:{"behavior":0,"goal":"choose voluntary opportunities"} for a in actors},received_at=RECEIPT)
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"founding discussion","invited":list(actors),
+                "capacity":6,"resource_budget":6,"resource_per_attendee":1}
+
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            groups=view["collectives"]
+            opportunities=view["opportunities"]
+            result={"activity":opportunities[0]["activity"] if tick==1 else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in "ACE":
+                result["collective_proposal"]={"name":{"A":"studio","C":"library","E":"guild"}[actor],
+                    "charter":"Share learning opportunities","invitees":[{"A":"B","C":"D","E":"F"}[actor]]}
+            if tick==2 and actor in "BDF":
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if tick>=3 and groups:
+                group=groups[0]
+                group_id=group["proposal_record_id"]
+                organizations={p["name"]:p["id"] for p in view["organization_context"]["organizations"]}
+                joint=group["joint_activity_options"]
+                relations=group["organization_relation_options"]
+                kind=None
+                terms=None
+                if tick==3 and actor in "ACE":
+                    kind="activity"
+                    terms={"activity_type":"funding","capacity":2,"resource_budget":0,"resource_per_attendee":1}
+                if (actor,tick)==("A",6):
+                    kind="agreement_offer"
+                    terms={"counterparty":organizations["library"],"purpose":"joint workshops","resource_units":0}
+                if (actor,tick)==("E",6):
+                    kind="alliance_offer"
+                    terms={"counterparties":relations["alliance_counterparties"],"purpose":"cooperative learning"}
+                if (actor,tick) in (("A",8),("C",10)):
+                    kind="alliance_accept"
+                    terms={"offer_record_id":relations[kind][0]["offer_record_id"]}
+                if (actor,tick)==("C",8):
+                    kind="agreement_accept"
+                    terms={"offer_record_id":group["agreement_options"]["accept"][0]["offer_record_id"]}
+                if (actor,tick) in (("A",10),("E",15),("A",20),("A",24),("A",28)):
+                    kind="joint_activity_offer"
+                    n=2 if tick==10 else 3
+                    relation=next(r for r in joint["relations"] if len(r["parties"])==n)
+                    allocations={p:0 for p in relation["parties"]}
+                    if tick==10:
+                        allocations.update({organizations["studio"]:4,organizations["library"]:2})
+                    elif tick==20:
+                        allocations[organizations["studio"]]=100
+                    else:
+                        allocations.update({p:2 for p in allocations})
+                    terms={"relation_record_id":relation["relation_record_id"],"activity_type":{
+                        10:"bilateral workshop",15:"alliance forum",20:"unfunded workshop",
+                        24:"declined forum",28:"invalidated forum"}[tick],
+                        "capacity":3,"resource_per_attendee":2,"allocations":allocations}
+                if (actor,tick) in (("C",12),("A",17),("C",17),("C",22),("E",22),("E",26),("C",30)):
+                    kind="joint_activity_accept"
+                    self.assertEqual(len(joint[kind]),1)
+                    terms={"offer_record_id":joint[kind][0]["offer_record_id"]}
+                if (actor,tick)==("C",26):
+                    kind="joint_activity_decline"
+                    terms={"offer_record_id":joint[kind][0]["offer_record_id"]}
+                if (actor,tick)==("E",30):
+                    kind="alliance_exit"
+                    terms={"offer_record_id":relations[kind][0]["offer_record_id"]}
+                if kind:
+                    result["collective_motion"]={"proposal_record_id":group_id,"kind":kind,"terms":terms}
+                    self.assertIn(kind,json.dumps(llm._personal_schema(view)))
+                ballots={4:"ABCDEF",7:"ABEF",9:"ABCD",11:"ABCD",13:"CD",
+                    16:"EF",18:"ABCD",21:"AB",23:"CDEF",25:"AB",27:"CDEF",
+                    29:"AB",31:"CDEF"}
+                if actor in ballots.get(tick,""):
+                    ids=group["allowed_motion_votes"]
+                    self.assertEqual(len(ids),1)
+                    result["collective_votes"]={ids[0]:{"approve":True,
+                        "resource_units":{"A":5,"B":5,"C":4,"D":4,"E":3,"F":3}[actor] if tick==4 else 0}}
+            if tick==14 and actor in "ABCD":
+                self.assertEqual(len(opportunities),1)
+                self.assertEqual(opportunities[0]["invited"],["A","B","C","D"])
+                if actor in "AC":
+                    result["activity"]=opportunities[0]["activity"]
+                    result["collaborate_with"]=["C" if actor=="A" else "A"]
+            if tick==14 and actor in "EF":
+                self.assertEqual(opportunities,[])
+            if tick==19:
+                self.assertEqual(len(opportunities),1)
+                self.assertEqual(opportunities[0]["invited"],list(actors))
+            if tick==15 and actor=="C":
+                settled=[a for a in view["organization_context"]["joint_activities"]
+                    if a["status"]=="executed" and actor in a["attended"]]
+                self.assertEqual(len(settled),1)
+                result["behavior"]=3
+                result["goal"]="continue cross-organization cooperation"
+            return result
+
+        policies={a:policy for a in actors}
+        for tick in range(1,33):
+            journal,audit,bodies=society.advance_society(journal,
+                {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==11:
+                offer=frames[-1]["organization_network"]["joint_activities"][0]["offer_record_id"]
+                def outsider(view):
+                    result=policy(view)
+                    result["collective_motion"]={"proposal_record_id":view["collectives"][0]["proposal_record_id"],
+                        "kind":"joint_activity_accept","terms":{"offer_record_id":offer}}
+                    return result
+                with self.assertRaisesRegex(ValueError,"joint activity motion is not eligible"):
+                    society.advance_society(journal,{}, {**policies,"E":outsider},bodies=bodies,received_at=LATER)
+
+        def accounts(tick):
+            return {g["name"]:g["treasury"] for g in frames[tick]["collectives"]}
+        def joint(tick):
+            return frames[tick]["organization_network"]["joint_activities"]
+        self.assertEqual(joint(11)[0]["status"],"offered")
+        self.assertEqual(accounts(11)["studio"]["reserved"],0)
+        self.assertEqual(joint(13)[0]["status"],"approved")
+        self.assertEqual(accounts(13)["studio"]["reserved"],4)
+        self.assertEqual(accounts(13)["library"]["reserved"],2)
+        self.assertEqual(joint(14)[0]["status"],"executed")
+        self.assertEqual(joint(14)[0]["attended"],["A","C"])
+        self.assertEqual(joint(14)[0]["resource_used"],4)
+        self.assertEqual(accounts(14)["studio"]["spent"],3)
+        self.assertEqual(accounts(14)["library"]["spent"],1)
+        self.assertEqual(accounts(14)["studio"]["balance"],7)
+        self.assertEqual(accounts(14)["library"]["balance"],7)
+        self.assertEqual(accounts(14)["guild"]["balance"],6)
+        self.assertEqual(joint(18)[1]["status"],"approved")
+        self.assertEqual(sum(a["reserved"] for a in accounts(18).values()),6)
+        self.assertEqual(joint(19)[1]["status"],"executed")
+        self.assertEqual(joint(19)[1]["attended"],[])
+        self.assertEqual(joint(19)[1]["resource_used"],0)
+        self.assertEqual(accounts(19),accounts(14))
+        self.assertEqual([a["status"] for a in joint(32)],
+            ["executed","executed","unfunded","declined","cancelled_relation"])
+        self.assertEqual(accounts(32),accounts(14))
+        self.assertEqual([f["tick"] for f in frames if any(i["organizer"].startswith("@collective:joint:")
+            for i in f["institutional"])],[14,19])
+        for f in frames:
+            current=[g["treasury"] for g in f["collectives"]]
+            self.assertEqual(sum(a["balance"] for a in current),sum(a["contributed"]-a["spent"] for a in current))
+            self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in current))
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*14+[1]*19)
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
+            for f in frames],[0]*15+[3]*18)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        corrupted=journal.to_dict()
+        offer=next(r for r in corrupted["records"] if r["kind"]=="activity.opportunity.observed"
+            and r["payload"]["organizer"].startswith("@collective:joint:"))
+        offer["payload"]["resource_budget"]+=1
+        with self.assertRaisesRegex(ValueError,"collective offer differs"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        html=render_society_html(report)
+        self.assertIn("Cross-organization joint activities",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
+            "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
+            "activities":joint(32),"accounts":accounts(32),
+            "personal_edges":[len(f["graphs"]["relation"]["edges"]) for f in frames],
+            "actor_c_behavior":[next(p["behavior"] for p in f["personal"] if p["actor"]=="C") for f in frames],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_JOINT_ACTIVITIES_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"joint-activities"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()

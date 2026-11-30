@@ -576,3 +576,31 @@ private ballots. Personal and external social agents may respond through
 their existing choices. The engine does not force behavior changes or
 infer debt, dependence or causation. Journal v11, LLM v9, observer v10,
 and scenario/live current contracts supersede earlier versions.
+
+
+### S2b.5e — cross-organization joint activities
+
+An active bilateral agreement or alliance makes its current parties eligible
+for a joint_activity_offer. The offer binds the exact relationship, an activity
+type, seat capacity, per-attendee cost and a maximum allocation for every
+current party. All parties independently and unanimously authorize the same
+terms with zero pledges; a decline or authorized withdrawal before approval
+wins over same-tick acceptance. Loss of the relation, changed party set,
+invalid prior authority or insufficient invitation capacity cancels a pending
+offer. No reservation exists until every party authorizes the terms. After
+ordinary collective activity reservations and bilateral transfer settlement,
+all newly fully authorized joint activities compete as one batch: if a
+sponsor's aggregate requested units exceed its available balance, no candidate
+drawing positive units from that sponsor is approved. Other candidates may
+approve without depending on ordering. No debit occurs for refused offers.
+Every approved motion delegates one next-tick activity to the existing
+institutional resolver using the distinct union of authorized member IDs.
+The next tick follows the prior committed invitation contract, even if
+membership changes during that tick; attendance and collaboration remain
+voluntary. Actual cost is split proportionally to allocations (integer
+largest remainders, stable organization ID ties); unused reservations are
+released. Zero attendance incurs no cost. Joint costs are spent, not
+inter-organization transfers. No joint treasury, new resource engine or
+automatic social tie. A new public context reports recent approved and
+executed joint activities without exposing private ballots. Current journal
+v12, LLM v10, observer v11 and scenario/live contracts supersede earlier versions.

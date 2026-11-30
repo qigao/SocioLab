@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v10"
+SCHEMA="sociolab.agent-society-observation.v11"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 

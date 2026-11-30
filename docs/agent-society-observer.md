@@ -181,3 +181,16 @@ observed resource flow, not inferred dependency. A new deterministic
 fixture follows three organizations, staged consent, coexistence of
 competition and conflict with an alliance, exit, declined alternative,
 dissolution and a personal policy responding on the following tick.
+
+
+### Joint activities and realized feedback (S2b.5e)
+
+The existing organization panel now shows joint activity offers, parent
+relation IDs, independent authorization records, allocation ceilings and
+actual charges, attendance, execution evidence and rejected or invalidated
+states. The original person–activity and cooperation layers record only
+actual voluntary attendance and mutual personal cooperation. There is no
+implied cross-organization personal edge. A 32-round deterministic fixture
+covers bilateral and alliance activities, proportional cost, no-attendance
+release, insufficient funds, outsider authorization, decline precedence,
+relation invalidation and a policy reacting to an actual joint activity.

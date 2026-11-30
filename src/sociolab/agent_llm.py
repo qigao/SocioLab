@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v9"
-RUN="sociolab.agent-llm-run.v9"
+CONFIG="sociolab.agent-llm-society.v10"
+RUN="sociolab.agent-llm-run.v10"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -75,6 +75,17 @@ unanimous votes and zero resource pledges. Use organization_relation_options;
 organization_context describes the previous committed public state, not a
 command to change behavior. Resource flows describe actual past transfers,
 not debt, ownership or inferred dependency.
+For joint activities, use joint_activity_offer only against a listed active
+relation_record_id. Include activity_type, capacity, resource_per_attendee,
+and allocations: exact organization IDs of all current relation parties,
+each with its maximum treasury units (zero is allowed; total <= 1000000).
+Every party must ratify the identical offer; other parties may authorize
+joint_activity_accept or joint_activity_decline, and a party already
+authorizing may use joint_activity_withdraw before approval. All require
+unanimous votes and zero pledges. Actual cost is shared proportionally to
+allocations using integer largest remainders, never above any ceiling.
+Only the committed approved activity becomes a voluntary invitation next
+tick. Membership in a joint activity is not attendance or cooperation.
 For collective_votes, use
 eligible motion IDs from allowed_motion_votes, each with approve and
 resource_units. Activity votes approve with 0–125000 fictional resource
@@ -189,6 +200,18 @@ def _personal_schema(view):
                     if relations[kind]:
                         motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":[kind]},
                             "terms":_object({"offer_record_id":{"enum":[p["offer_record_id"] for p in relations[kind]]}})}))
+                joint=g["joint_activity_options"]
+                for relation in joint["relations"]:
+                    motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["joint_activity_offer"]},
+                        "terms":_object({"relation_record_id":{"enum":[relation["relation_record_id"]]},
+                            "activity_type":{"type":"string","minLength":1,"maxLength":256},
+                            "capacity":_integer(1,relation["invitee_count"]),
+                            "resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS),
+                            "allocations":_object({p:_integer(0,society.MAX_RESOURCE_UNITS) for p in relation["parties"]})})}))
+                for kind in ("joint_activity_accept","joint_activity_decline","joint_activity_withdraw"):
+                    if joint[kind]:
+                        motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":[kind]},
+                            "terms":_object({"offer_record_id":{"enum":[p["offer_record_id"] for p in joint[kind]]}})}))
             for m in g["motions"]:
                 if m["motion_record_id"] not in g["allowed_motion_votes"]:
                     continue
