@@ -194,3 +194,13 @@ implied cross-organization personal edge. A 32-round deterministic fixture
 covers bilateral and alliance activities, proportional cost, no-attendance
 release, insufficient funds, outsider authorization, decline precedence,
 relation invalidation and a policy reacting to an actual joint activity.
+
+
+### Organization strategy trajectories (S2b.5f)
+
+The organization panel distinguishes observed advisory recommendations,
+member-approved goal/strategy revisions, rejected motions and frozen
+historical organizations. The committed public strategy is visible to
+personal and external social agents on the next round; the observer
+retains exact advice, motion and vote evidence. No strategic text is treated
+as causal proof or as an executable command.

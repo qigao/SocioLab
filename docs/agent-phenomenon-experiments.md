@@ -102,10 +102,12 @@ artifacts, comparison = run_phenomenon_scenarios(
     scenarios=[
         {"run_id": "limited", "description": "Limited resources",
          "social_policies": limited_social_policies,
-         "personal_policies": limited_personal_policies},
+         "personal_policies": limited_personal_policies,
+         "organization_policy": None},
         {"run_id": "expanded", "description": "Expanded resources",
          "social_policies": expanded_social_policies,
-         "personal_policies": expanded_personal_policies},
+         "personal_policies": expanded_personal_policies,
+         "organization_policy": None},
     ], rounds=3)
 ```
 

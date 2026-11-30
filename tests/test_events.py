@@ -730,7 +730,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(dataset.dataset_id,name)
                 return offer("scenario-workshop",["B","C"],2,budget)
             return {"run_id":name,"description":f"Resource budget {budget}",
-                "social_policies":{"alternative":institution},
+                "social_policies":{"alternative":institution},"organization_policy":None,
                 "personal_policies":{a:adaptive_policy for a in actors}}
         specs=[scenario_spec("multi-limited",2),scenario_spec("multi-expanded",4)]
         artifacts,comparison=experiments.run_phenomenon_scenarios(journal,case,
@@ -1015,7 +1015,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(data)
         configuration={"schema":llm.CONFIG,"run_id":"llm-fictional-fixture","rounds":3,
-            "memory_ticks":1,"public_agenda":["A shared room is available.",None,"The room is available again."],
+            "organization_advisor":True,"memory_ticks":1,"public_agenda":["A shared room is available.",None,"The room is available again."],
             "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
                 "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
             "social_agents":{"workshop":{"charter":"provide cooperation opportunities",
