@@ -321,7 +321,7 @@ def _record_plan(frozen,baseline_wave_id,baseline_cursor,baseline,source_protoco
     return plan,allocations,draws
 
 
-def _record_stream(root,frozen,cursors,*,require_empty=False,require_current=False):
+def _record_stream(root,frozen,cursors,*,require_empty=False,require_current=False,stream="behavior"):
     protocol,_=op._replay(frozen)
     wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
     selected={}
@@ -330,13 +330,13 @@ def _record_stream(root,frozen,cursors,*,require_empty=False,require_current=Fal
             raise ValueError("intervention source differs from registered protocol")
         head=state["head"]
         request=head["request"]
-        if request is not None and request["packet"] is not None and request["packet"]["stream"]!="behavior":
+        if request is not None and request["packet"] is not None and request["packet"]["stream"]!=stream:
             raise ValueError("intervention source accepts only its declared measurement stream")
         i=wanted.get(head["sequence"])
         if i is not None:
             point=protocol["waves"][i]
-            _,values,metadata=_capture_point(state,protocol,point,point["receipt_deadline"],cursors[i])
-            selected[i]=(values,metadata)
+            relation,values,metadata=_capture_point(state,protocol,point,point["receipt_deadline"],cursors[i])
+            selected[i]=(relation if stream=="relation" else values,metadata)
     state,_=receipts._load(root,visitor=capture)
     if state["withdrawal"]:
         raise ValueError("R5 withdrawal requires governance review before causal research")
