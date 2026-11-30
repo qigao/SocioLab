@@ -1,7 +1,8 @@
 """Explicit synthetic protocol succession over separate authenticated sources.
 
-A renewal orders two independently registered protocols. It does not identify
-actors across them, pool metrics, copy model state or admit historical targets.
+A renewal chain orders independently registered protocols. It does not
+identify actors across them, pool metrics, copy model state or admit historical
+targets. All predecessor gates are rechecked before advancing the current tip.
 """
 from contextlib import contextmanager,ExitStack
 from copy import deepcopy
@@ -16,7 +17,8 @@ from .observation_alignment import _LiveObservationReader
 from .semantic_llm import _digest
 
 PLAN="sociolab.network-protocol-renewal-plan.v1"
-REPORT="sociolab.network-protocol-renewal-report.v1"
+REPORT="sociolab.network-protocol-renewal-report.v2"
+MAX_GENERATIONS=16
 
 
 def freeze_network_protocol_renewal(predecessor,successor,*,authorization_ref):
@@ -71,38 +73,89 @@ def _gate(owner,pins):
     return report
 
 
-def _binding(plan,owner,pins,report):
+def _binding(plan,owner,pins,report,policy):
     return {"renewal_plan_hash":plan["plan_hash"],
         "predecessor_owner_hash":_digest(owner.binding),
         "predecessor_final_pin":deepcopy(pins[-1]),
-        "predecessor_report_hashes":[w["report_hash"] for w in report["windows"]]}
+        "predecessor_report_hashes":[w["report_hash"] for w in report["windows"]],
+        "chain_policy":deepcopy(policy)}
+
+
+def _chain_policy(generations,renewal_plans,predecessor_cursors,generation_limit,chain_budget_bytes):
+    if (type(generations) is not list or type(renewal_plans) is not list or
+            type(predecessor_cursors) is not list or type(generation_limit) is not int or
+            not 2<=len(generations)<=generation_limit<=MAX_GENERATIONS or
+            len(renewal_plans)!=len(generations)-1 or
+            len(predecessor_cursors)!=len(renewal_plans)):
+        raise ValueError("invalid registered generation capacity or renewal chain")
+    frozen=[_verify_config(config) for config in generations]
+    hashes=[f["protocol_hash"] for f in frozen]
+    if len(set(hashes))!=len(hashes):
+        raise ValueError("protocol renewal chain requires distinct generations")
+    for i,plan in enumerate(renewal_plans):
+        if plan!=freeze_network_protocol_renewal(frozen[i],frozen[i+1],
+                authorization_ref=plan["authorization_ref"]):
+            raise ValueError("network protocol renewal plan does not replay exactly")
+    reserved=sum(config["checkpoint_budget_bytes"] for config in generations)
+    if type(chain_budget_bytes) is not int or chain_budget_bytes<reserved:
+        raise ValueError("registered generation budgets exceed chain byte budget")
+    roots=[Path(config[k]).resolve() for config in generations
+        for k in ("path","checkpoint_directory")]
+    for i,root in enumerate(roots):
+        if any(root.is_relative_to(other) or other.is_relative_to(root) for other in roots[:i]):
+            raise ValueError("protocol renewal requires disjoint source and checkpoint directories")
+    for config in generations:
+        key=Path(config["key_path"]).resolve()
+        if any(key.is_relative_to(root) for root in roots):
+            raise ValueError("protocol renewal keys must be outside all registered stores")
+    # The same capacity/budget is authenticated at every appended link.
+    # Do not include the current chain length: extending within the
+    # originally reserved capacity must preserve all earlier identities.
+    return {"generation_limit":generation_limit,"chain_budget_bytes":chain_budget_bytes}
+
+
+def _gate_and_release(owner,pins):
+    # Retired protocols need no resident replay cache between governance
+    # checks. The next gate replays its exact bounded source again.
+    try:
+        return _gate(owner,pins)
+    finally:
+        cp._release_reader(owner.reader)
 
 
 class _ProtocolRenewal:
-    def __init__(self,plan,old,new,pins,binding):
-        self.plan=deepcopy(plan)
-        self.old=old
-        self.new=new
+    def __init__(self,plans,owners,pins,bindings,policy):
+        self.plans=deepcopy(plans)
+        self.owners=owners
         self.pins=deepcopy(pins)
-        self.binding=deepcopy(binding)
+        self.bindings=deepcopy(bindings)
+        self.policy=deepcopy(policy)
         self.failed=False
         self.closed=False
 
     def refresh(self,*,cursors):
-        """Revalidate the predecessor before any successor publication."""
+        """Verify every ancestor, in order, before publishing the tip."""
         if self.closed or self.failed:
             raise ValueError("protocol renewal is closed or failed; reopen explicitly")
         self.failed=True
         try:
-            old_report=_gate(self.old,self.pins)
-            if _binding(self.plan,self.old,self.pins,old_report)!=self.binding:
-                raise ValueError("authenticated predecessor handoff identity differs")
-            new_report=self.new.refresh(cursors=cursors)
+            ancestors=[]
+            for plan,owner,pins,binding in zip(self.plans,self.owners,self.pins,self.bindings):
+                report=_gate_and_release(owner,pins)
+                if _binding(plan,owner,pins,report,self.policy)!=binding:
+                    raise ValueError("authenticated predecessor handoff identity differs")
+                ancestors.append({"protocol_hash":owner.plans[0]["frozen"]["protocol_hash"],
+                    "sampled_head":report["sampled_head"],"checkpoint_bytes":report["checkpoint_bytes"],
+                    "report_hashes":[w["report_hash"] for w in report["windows"]]})
+            tip=self.owners[-1].refresh(cursors=cursors)
             result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
-                "renewal_plan_hash":self.plan["plan_hash"],
-                "handoff":deepcopy(self.binding),
-                "predecessor_sampled_head":old_report["sampled_head"],
-                "successor":new_report,
+                "generation_count":len(self.owners),"generation_limit":self.policy["generation_limit"],
+                "renewal_plan_hashes":[p["plan_hash"] for p in self.plans],
+                "handoffs":deepcopy(self.bindings),"ancestors":ancestors,"successor":tip,
+                "checkpoint_bytes":sum(a["checkpoint_bytes"] for a in ancestors)+tip["checkpoint_bytes"],
+                "reserved_checkpoint_bytes":sum(owner.budget for owner in self.owners),
+                "chain_budget_bytes":self.policy["chain_budget_bytes"],
+                "resident_ancestor_readers":0,
                 "actor_identity_established":False,
                 "cross_protocol_comparability_established":False,
                 "cross_protocol_forecast_or_score":False,
@@ -112,52 +165,51 @@ class _ProtocolRenewal:
             return result
         finally:
             if self.failed:
-                self.new.close()
+                for owner in reversed(self.owners):
+                    owner.close()
 
     def close(self):
         self.closed=True
 
 
 @contextmanager
-def open_network_protocol_renewal(plan,*,predecessor,successor,predecessor_cursors,mode):
-    """Own an explicitly linked pair of finite supervisors.
+def open_network_protocol_renewal(*,renewal_plans,generations,predecessor_cursors,
+        generation_limit,chain_budget_bytes,mode):
+    """Own a finite chain and initialize/resume only its current tip.
 
-    Initialize only against a genuinely empty successor source. On every
-    refresh verify the old source's current governance state before
-    advancing the successor. Separate locks and atomic publications do not
-    imply a cross-source transaction or simultaneous samples.
+    All earlier generations must already exist and be drained. A new tip
+    requires an empty source. Every authenticated successor binding commits
+    to the immediately prior owner's binding (which includes its own link)
+    and the same declared chain capacity. Locks remain held until exit.
     """
     if mode not in ("initialize","resume"):
         raise ValueError("protocol renewal mode must be initialize or resume")
-    old_frozen=_verify_config(predecessor)
-    new_frozen=_verify_config(successor)
-    if plan!=freeze_network_protocol_renewal(old_frozen,new_frozen,
-            authorization_ref=plan["authorization_ref"]):
-        raise ValueError("network protocol renewal plan does not replay exactly")
-    roots=[Path(config[k]).resolve() for config in (predecessor,successor)
-        for k in ("path","checkpoint_directory")]
-    for i,root in enumerate(roots):
-        if any(root.is_relative_to(other) or other.is_relative_to(root) for other in roots[:i]):
-            raise ValueError("protocol renewal requires disjoint source and checkpoint directories")
+    policy=_chain_policy(generations,renewal_plans,predecessor_cursors,
+        generation_limit,chain_budget_bytes)
     with ExitStack() as stack:
-        old=stack.enter_context(windows.open_network_window_supervisor(**predecessor,mode="resume"))
-        old_report=_gate(old,predecessor_cursors)
-        binding=_binding(plan,old,predecessor_cursors,old_report)
-        if mode=="initialize":
-            # Do not initialize a successor relationship after its source
-            # has started collecting observations. The ordinary exact-head
-            # consumer still governs every subsequent issuance.
-            reader=_LiveObservationReader(successor["path"],successor["address"],
-                tls_config=successor.get("tls_config"))
-            try:
-                current=nf._read_network_points(reader,successor["window_plans"][0],[])
-                if current["sequence"]!=0 or reader._state["withdrawal"]:
-                    raise ValueError("renewal requires a genuinely empty successor source at initialization")
-            finally:
-                cp._release_reader(reader)
-        new=stack.enter_context(windows.open_network_window_supervisor(**successor,mode=mode,
-            _renewal_binding=binding))
-        session=_ProtocolRenewal(plan,old,new,predecessor_cursors,binding)
+        owners=[]
+        bindings=[]
+        binding=None
+        for i,config in enumerate(generations):
+            last=i==len(generations)-1
+            if last and mode=="initialize":
+                reader=_LiveObservationReader(config["path"],config["address"],
+                    tls_config=config.get("tls_config"))
+                try:
+                    current=nf._read_network_points(reader,config["window_plans"][0],[])
+                    if current["sequence"]!=0 or reader._state["withdrawal"]:
+                        raise ValueError("renewal requires a genuinely empty successor source at initialization")
+                finally:
+                    cp._release_reader(reader)
+            owner=stack.enter_context(windows.open_network_window_supervisor(**config,
+                mode=mode if last else "resume",_renewal_binding=binding))
+            owners.append(owner)
+            if not last:
+                pins=predecessor_cursors[i]
+                report=_gate_and_release(owner,pins)
+                binding=_binding(renewal_plans[i],owner,pins,report,policy)
+                bindings.append(binding)
+        session=_ProtocolRenewal(renewal_plans,owners,predecessor_cursors,bindings,policy)
         try:
             yield session
         finally:

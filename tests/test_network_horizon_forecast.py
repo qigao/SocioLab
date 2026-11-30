@@ -2519,10 +2519,10 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             "window_plans":successor_plans,"monitor_plans":successor_monitors,
             "lifecycle_plans":successor_lifecycles,"checkpoint_directory":root/"successor-checkpoints",
             "key_path":key,"checkpoint_budget_bytes":8*1024*1024}
-        linked={"plan":renewal_plan,"predecessor":supervised,"successor":successor_config,
-            "predecessor_cursors":pins[:]}
+        linked={"renewal_plans":[renewal_plan],"generations":[supervised,successor_config],
+            "predecessor_cursors":[pins[:]],"generation_limit":3,"chain_budget_bytes":24*1024*1024}
         with self.assertRaisesRegex(ValueError,"all predecessor deadline pins"):
-            with renewal.open_network_protocol_renewal(**{**linked,"predecessor_cursors":pins[:-1]},
+            with renewal.open_network_protocol_renewal(**{**linked,"predecessor_cursors":[pins[:-1]]},
                     mode="initialize"):
                 self.fail("incomplete predecessor handoff")
         renew_stack=ExitStack()
@@ -2530,7 +2530,7 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**linked,mode="initialize"))
         initial=session.refresh(cursors=[])
         self.assertEqual(initial["successor"]["sampled_head"]["sequence"],0)
-        self.assertEqual(initial["handoff"]["predecessor_report_hashes"],
+        self.assertEqual(initial["handoffs"][0]["predecessor_report_hashes"],
             [retired["result_hash"],new_report["result_hash"]])
         old_files={p:p.read_bytes() for p in supervised["checkpoint_directory"].rglob("*.json")}
         successor_pins=[]
@@ -2553,8 +2553,10 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                         self.fail("linked successor resumed without predecessor")
                 session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**linked,mode="resume"))
             linked_report=session.refresh(cursors=successor_pins[:])
-            self.assertEqual(linked_report["handoff"],initial["handoff"])
-            self.assertEqual(linked_report["predecessor_sampled_head"],pins[-1])
+            self.assertEqual(linked_report["handoffs"],initial["handoffs"])
+            self.assertEqual(linked_report["ancestors"][0]["sampled_head"],pins[-1])
+            self.assertEqual(linked_report["resident_ancestor_readers"],0)
+            self.assertIsNone(session.owners[0].reader._state)
             self.assertEqual(linked_report["successor"]["sampled_head"],successor_pins[-1])
             self.assertFalse(linked_report["cross_protocol_forecast_or_score"])
             for row in linked_report["successor"]["windows"]:
@@ -2587,6 +2589,136 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         self.assertEqual(len(successor_scores),8)
         self.assertTrue(all(w["phase"]=="COMPLETE" for w in linked_report["successor"]["windows"]))
         successor_files={p:p.read_bytes() for p in successor_config["checkpoint_directory"].rglob("*.json")}
+        renew_stack.close()
+        # Append a third distinct protocol under the originally reserved
+        # chain policy. Reuse the canonical supervisor and edge registration.
+        third_spec=deepcopy(successor_spec)
+        third_spec["study_id"]="voluntary-task-third"
+        third_spec["registered_at"]=at(183)
+        third_spec["authorization"]["decision_at"]=at(183)
+        third_spec["authorization"]["decision_ref"]="synthetic:third"
+        third_spec["retention_until"]=at(270)
+        third_spec["actors"]=[f"p-{i:016x}" for i in range(9,13)]
+        third_spec["relation"]["instrument_revision"]="relation-v3"
+        third_spec["waves"]=[{"wave_id":f"w{i}","time_index":i,
+            "observed_at":at(7*(27+i)),"receipt_deadline":at(7*(27+i),2)} for i in range(10)]
+        third_frozen=op.freeze_observation_protocol(third_spec)
+        next_plan=renewal.freeze_network_protocol_renewal(successor_frozen,third_frozen,
+            authorization_ref="synthetic-live-native-third")
+        third_path=root/"third-observations"
+        third_address=root/"third.sock"
+        receipts.initialize_observation_store(third_path,third_frozen)
+        third_child,third_call=self._serve(third_path,third_address)
+        third_plans=network.freeze_network_forecast_windows(third_frozen,
+            initial_history_waves=2,horizons=[1],origin_counts=[4,4])
+        third_monitors=[]
+        third_lifecycles=[]
+        for index,plan in enumerate(third_plans):
+            monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+                **evidence["selected_monitor_policy"]["thresholds"])
+            third_monitors.append(monitor)
+            third_lifecycles.append(lifecycle.freeze_network_model_lifecycle_plan(plan,monitor,
+                monitor_policy=evidence["selected_monitor_policy"],recovery_policy=evidence["selected_recovery_policy"],
+                authorization_ref=f"synthetic-live-third-{index}",rolling_history_waves=2,
+                minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2))
+        third_config={"path":third_path,"address":third_address,
+            "window_plans":third_plans,"monitor_plans":third_monitors,"lifecycle_plans":third_lifecycles,
+            "checkpoint_directory":root/"third-checkpoints","key_path":key,
+            "checkpoint_budget_bytes":8*1024*1024}
+        chain={**linked,"renewal_plans":[renewal_plan,next_plan],
+            "generations":[supervised,successor_config,third_config],
+            "predecessor_cursors":[pins[:],successor_pins[:]]}
+        with self.assertRaisesRegex(ValueError,"generation capacity"):
+            with renewal.open_network_protocol_renewal(**{**chain,"generation_limit":2},mode="initialize"):
+                self.fail("generation capacity exceeded")
+        with self.assertRaisesRegex(ValueError,"chain byte budget"):
+            with renewal.open_network_protocol_renewal(**{**chain,"chain_budget_bytes":16*1024*1024},
+                    mode="initialize"):
+                self.fail("chain budget exceeded")
+        # Increasing the policy at append would change the authenticated
+        # second-generation binding; it must not silently become larger.
+        with self.assertRaisesRegex(ValueError,"registration, owner or runtime mismatch"):
+            with renewal.open_network_protocol_renewal(**{**chain,"chain_budget_bytes":32*1024*1024},
+                    mode="initialize"):
+                self.fail("changed chain budget admitted")
+        with self.assertRaisesRegex(ValueError,"registration, owner or runtime mismatch"):
+            with renewal.open_network_protocol_renewal(renewal_plans=[next_plan],
+                    generations=[successor_config,third_config],predecessor_cursors=[successor_pins[:]],
+                    generation_limit=3,chain_budget_bytes=24*1024*1024,mode="initialize"):
+                self.fail("truncated ancestry admitted")
+        session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="initialize"))
+        chain_initial=session.refresh(cursors=[])
+        self.assertEqual(chain_initial["generation_count"],3)
+        self.assertEqual(chain_initial["handoffs"][0],initial["handoffs"][0])
+        self.assertEqual(chain_initial["handoffs"][1]["predecessor_report_hashes"],
+            [w["report_hash"] for w in linked_report["successor"]["windows"]])
+        third_pins=[]
+        third_forecasts={}
+        third_scores={}
+        prior_hashes=set(owners.values())|{f["forecast_hash"] for f in successor_forecasts.values()}
+        for i in range(10):
+            for kind,values in (("relation",relation_rows(b if i<5 else a)),("behavior",[1,2,4,5])):
+                third_packet=op.observation_packet_template(third_frozen,stream=kind,wave_id=f"w{i}")
+                third_packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+                third_call("submit",{"request":request(f"{kind}-{i}","submit",
+                    at(7*(27+i),.5 if kind=="relation" else 1),third_packet)})
+            third_receipt=third_call("submit",{"request":request(f"close-{i}","advance",
+                at(7*(27+i),2))})["receipt"]
+            third_pins.append({"schema":CURSOR,**{k:third_receipt[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            if i==5:
+                renew_stack.close()
+                session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
+            with patch("sociolab.observation_alignment.call_observation_service",
+                    wraps=call_observation_service) as sampled:
+                chain_report=session.refresh(cursors=third_pins[:])
+            self.assertEqual(sampled.call_count,3)
+            self.assertEqual(chain_report["handoffs"],chain_initial["handoffs"])
+            self.assertEqual([x["sampled_head"] for x in chain_report["ancestors"]],
+                [pins[-1],successor_pins[-1]])
+            self.assertEqual(chain_report["successor"]["sampled_head"],third_pins[-1])
+            self.assertEqual(chain_report["reserved_checkpoint_bytes"],24*1024*1024)
+            actual=sum(p.stat().st_size for config in chain["generations"]
+                for p in config["checkpoint_directory"].rglob("*.json"))
+            self.assertEqual(chain_report["checkpoint_bytes"],actual)
+            self.assertLessEqual(actual,chain_report["chain_budget_bytes"])
+            for ancestor in session.owners[:-1]:
+                self.assertFalse(ancestor.owners)
+                self.assertIsNone(ancestor.reader._state)
+                self.assertFalse(ancestor.reader._selected)
+                self.assertFalse(ancestor.reader._commits)
+                self.assertFalse(ancestor.reader._replay_cache.entries)
+            for row in chain_report["successor"]["windows"]:
+                if row["report"] is None:
+                    continue
+                for fold in row["report"]["lifecycle"]["folds"]:
+                    forecast=fold["forecast"]
+                    if forecast is None:
+                        continue
+                    identity=(row["plan_hash"],fold["origin_wave_id"])
+                    self.assertEqual(forecast["issuance_head"]["protocol_hash"],third_frozen["protocol_hash"])
+                    self.assertNotIn(forecast["forecast_hash"],prior_hashes)
+                    if identity in third_forecasts:
+                        self.assertEqual(forecast,third_forecasts[identity])
+                    third_forecasts[identity]=deepcopy(forecast)
+                    if fold["origin_wave_id"] in ("w1","w5"):
+                        self.assertEqual(forecast["horizons"][0]["recovery"]["decision"]["status"],"INITIALIZE")
+                    for target in fold["targets"]:
+                        if target["score"] is None:
+                            continue
+                        score=target["score"]
+                        self.assertEqual(score["forecast_hash"],forecast["forecast_hash"])
+                        self.assertEqual(score["target_cursor"],
+                            third_pins[forecast["origin_wave_index"]+target["horizon"]])
+                        if identity in third_scores:
+                            self.assertEqual(score,third_scores[identity])
+                        third_scores[identity]=deepcopy(score)
+            self.assertEqual({p:p.read_bytes() for p in old_files},old_files)
+            self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        self.assertEqual(len(third_forecasts),8)
+        self.assertEqual(len(third_scores),8)
+        self.assertTrue(all(w["phase"]=="COMPLETE" for w in chain_report["successor"]["windows"]))
+        third_files={p:p.read_bytes() for p in third_config["checkpoint_directory"].rglob("*.json")}
         # Both checkpoints have the same withdrawal scope, including the
         # retired window. Revisit each on source withdrawal before expansion.
         prior=next(slot["active_packet_hash"] for slot in closed["slots"]
@@ -2606,10 +2738,11 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
                 patch.object(persistent,"_write_checkpoint",side_effect=interrupt),
                 self.assertRaisesRegex(OSError,"coordinated withdrawal failure")):
-            session.refresh(cursors=successor_pins[:])
+            session.refresh(cursors=third_pins[:])
         self.assertTrue(session.failed)
-        self.assertTrue(session.new.closed)
+        self.assertTrue(all(owner.closed for owner in session.owners))
         self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
         renew_stack.close()
         tombstone_path=supervised["checkpoint_directory"]/"window-0"/persistent.FILENAME
         first_tombstone=tombstone_path.read_bytes()
@@ -2635,9 +2768,13 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         # Its distinct successor is not erased on inferred actor identity.
         with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
                 self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
-            with renewal.open_network_protocol_renewal(**linked,mode="resume"):
-                self.fail("withdrawn predecessor admitted a successor")
+            with renewal.open_network_protocol_renewal(**chain,mode="resume"):
+                self.fail("withdrawn ancestor admitted a descendant")
         self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
+        self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
+        third_call("shutdown",{})
+        out,err=third_child.communicate(timeout=20)
+        self.assertEqual(third_child.returncode,0,(out,err))
         successor_call("shutdown",{})
         out,err=successor_child.communicate(timeout=20)
         self.assertEqual(successor_child.returncode,0,(out,err))
@@ -2652,6 +2789,17 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             self.assertTrue(payload["withdrawn"])
             self.assertEqual(payload["epochs"],{})
             self.assertIsNone(payload["report"])
+        print("NETWORK_PROTOCOL_CHAIN_JSON="+json.dumps({
+            "generation_count":3,"wave_count":36,
+            "forecast_count":len(owners)+len(successor_forecasts)+len(third_forecasts),
+            "score_count":30+len(successor_scores)+len(third_scores),
+            "chain_checkpoint_bytes":chain_report["checkpoint_bytes"],
+            "reserved_checkpoint_bytes":chain_report["reserved_checkpoint_bytes"],
+            "chain_budget_bytes":chain_report["chain_budget_bytes"],
+            "resident_ancestor_readers":0,"restart_preserved":True,
+            "truncated_ancestry_rejected":True,"changed_budget_rejected":True,
+            "generation_limit_rejected":True,"ancestor_withdrawal_blocked_tip":True,
+            "descendant_files_preserved":True,"cross_protocol_target_count":0},sort_keys=True),flush=True)
         print("NETWORK_PROTOCOL_RENEWAL_JSON="+json.dumps({
             "renewal_plan_hash":renewal_plan["plan_hash"],
             "predecessor_protocol_hash":frozen["protocol_hash"],
