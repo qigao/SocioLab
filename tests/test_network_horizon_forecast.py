@@ -471,6 +471,27 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 **graph_options,topology_protocol=wrong_protocol)
         graph_pins=[]
         saved_graphs=[]
+        live_addresses={"assignment":root/"as.sock","receipt":root/"rc.sock",
+            "topology":root/"gt.sock","adoption":[root/f"a{i}.sock" for i in range(4)]}
+        services=[]
+        live_adoption_calls=[]
+        def start_live_sources():
+            self.assertFalse(services)
+            for role in ("assignment","receipt"):
+                services.append(self._serve(sources[role],live_addresses[role]))
+            services.append(self._serve(graph_source,live_addresses["topology"]))
+            for source,address in zip(adoption_sources,live_addresses["adoption"]):
+                child,call=self._serve(source,address)
+                services.append((child,call))
+                live_adoption_calls.append(call)
+        def stop_live_sources():
+            for child,call in services:
+                call("shutdown",{})
+            for child,call in services:
+                out,err=child.communicate(timeout=20)
+                self.assertEqual(child.returncode,0,(out,err))
+            services.clear()
+            live_adoption_calls.clear()
         rolling_forecasts=[]
         rolling_reference=[]
         with self.assertRaisesRegex(ValueError,"disjoint"):
@@ -541,9 +562,12 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             f=adoption_protocols[step]
             raw=packet(f,"behavior",f"t{i}",values)
             day=9+4*i
-            _,saved=stream(adoption_sources[step],
-                request(f"adopt-{i}","submit",at(day,3.5+6*step),raw),
-                request(f"close-{i}","advance",at(day,4+6*step)))
+            operations=[request(f"adopt-{i}","submit",at(day,3.5+6*step),raw),
+                request(f"close-{i}","advance",at(day,4+6*step))]
+            if live_adoption_calls:
+                saved=[live_adoption_calls[step]("submit",{"request":q})["receipt"] for q in operations]
+            else:
+                _,saved=stream(adoption_sources[step],*operations)
             adoption_pins[step].append(cursor(saved[-1]))
             return raw,saved[-1]
         actual=[]
@@ -644,6 +668,22 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                             target.write_text(json.dumps(pair,sort_keys=True),encoding="utf-8")
                             rolling_forecasts.append(json.loads(target.read_text(encoding="utf-8")))
                             rolling_reference.append(expected_pair)
+                    if i in (4,5):
+                        start_live_sources()
+                        if i==4:
+                            live=topology.RollingPropagationConsumer(path,graph_plan,prop_cal,
+                                saved_forecasts[:4],**graph_options,addresses=live_addresses)
+                        issued=live.refresh(cursors=issue_pins,snapshots=saved_graphs)
+                        self.assertEqual(issued["trials"][-1]["status"],"ISSUED")
+                        self.assertEqual(issued["trials"][-1]["forecast_hash"],rolling_forecasts[-1]["forecast_hash"])
+                        self.assertFalse(issued["trials"][-1]["scored"])
+                        with (patch.object(topology,"_make_pair",side_effect=AssertionError("stable reissue")),
+                                patch.object(topology,"_score_pairs",side_effect=AssertionError("premature scoring")),
+                                patch.object(propagation,"_verified_forecasts",side_effect=AssertionError("stable refit"))):
+                            self.assertEqual(live.refresh(cursors=issue_pins,snapshots=saved_graphs),issued)
+                        if i==5:
+                            late_issued=late_live.refresh(cursors=issue_pins,snapshots=saved_graphs)
+                            self.assertEqual(late_issued["trials"][-1]["status"],"ISSUED")
                     # Test-only heterogeneous global threshold schedule, fixed
                     # before collection. Independent held-out trial targets
                     # use .5 rather than selecting another validation model.
@@ -660,7 +700,22 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                             with self.assertRaisesRegex(ValueError,"actual source head|empty source"):
                                 propagation.issue_propagation_forecast(path,propagation_plan,
                                     **propagation_options,cursors=issue_pins)
-                        if i==4 and step==1:
+                        if i in (4,5):
+                            with patch.object(topology,"_make_pair",side_effect=AssertionError("target reissue")):
+                                live_report=live.refresh(cursors=adoption_cursors(),snapshots=saved_graphs)
+                            self.assertEqual(live_report["trials"][-1]["scored"],step==3)
+                            if i==4 and step==1:
+                                late_live=topology.RollingPropagationConsumer(path,graph_plan,prop_cal,
+                                    saved_forecasts[:4],**graph_options,addresses=live_addresses)
+                            with patch.object(topology,"_make_pair",side_effect=AssertionError("late reissue")):
+                                late_report=late_live.refresh(cursors=adoption_cursors(),snapshots=saved_graphs)
+                            self.assertEqual(late_report["trials"][0]["status"],"MISSED_OR_INELIGIBLE")
+                    if i in (4,5):
+                        with (patch.object(topology,"_make_pair",side_effect=AssertionError("stable reissue")),
+                                patch.object(topology,"_score_pairs",side_effect=AssertionError("stable rescore"))):
+                            self.assertEqual(live.refresh(cursors=adoption_cursors(),snapshots=saved_graphs),live_report)
+                        stop_live_sources()
+                        if i==4:
                             with self.assertRaisesRegex(ValueError,"actual source head"):
                                 topology.issue_rolling_propagation_forecast(path,graph_plan,prop_cal,
                                     saved_forecasts[:4],**graph_options,cursors=issue_pins,snapshots=saved_graphs)
@@ -709,6 +764,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 rolling_missing=topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
                     **graph_options,cursors=validation_pins,snapshots=saved_graphs,
                     forecasts=[rolling_forecasts[0],None])
+                self.assertEqual(live_report["registered_looks"],[rolling_complete])
+                self.assertEqual(late_report["registered_looks"][0]["validation_status"],"INCOMPLETE_VALIDATION")
+                self.assertEqual({v["pooled"]["scored_cells"] for v in
+                    late_report["registered_looks"][0]["scores"].values()},{18})
                 self.assertEqual(rolling_missing["validation_status"],"INCOMPLETE_VALIDATION")
                 self.assertEqual({v["pooled"]["scored_cells"] for v in rolling_missing["scores"].values()},{18})
                 self.assertIsNone(rolling_missing["paired_brier_gain"]["fixed_topology"]["pooled"]
@@ -737,6 +796,12 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         rolling_pins=adoption_cursors()
         rolling_final=topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
             **graph_options,cursors=rolling_pins,snapshots=saved_graphs,forecasts=rolling_forecasts)
+        start_live_sources()
+        with patch.object(topology,"_make_pair",side_effect=AssertionError("historical reissue")):
+            live_final=live.refresh(cursors=rolling_pins,snapshots=saved_graphs)
+        self.assertEqual(live_final["registered_looks"],[rolling_complete,rolling_final])
+        self.assertEqual(live_final["matured_validation_trial_count"],4)
+        stop_live_sources()
         self.assertEqual(rolling_final["validation_status"],"INCOMPLETE_VALIDATION")
         self.assertEqual([r["input_status"] for r in rolling_final["trial_bindings"]],
             ["ELIGIBLE","ELIGIBLE","INCOMPLETE_TOPOLOGY","INCOMPLETE_INITIAL_OR_UPTAKE"])
@@ -795,6 +860,17 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             topology.validate_rolling_propagation(path,graph_plan,prop_cal,saved_forecasts[:4],
                 **graph_options,cursors=validation_pins,snapshots=saved_graphs[:6],forecasts=rolling_forecasts[:2])
+        start_live_sources()
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            live.refresh(cursors=rolling_pins,snapshots=saved_graphs)
+        self.assertFalse(live._forecasts)
+        self.assertFalse(live._scores)
+        self.assertFalse(live._looks)
+        stop_live_sources()
+        print("NETWORK_PROPAGATION_ROLLING_LIVE_JSON="+json.dumps({
+            "complete":live_report,"final":live_final,"missed":late_report,
+            "offline_report_parity":True,"unchanged_refresh_no_reissue_or_rescore":True,
+            "withdrawal_cleared_live_state":True},sort_keys=True),flush=True)
         print("NETWORK_PROPAGATION_TOPOLOGY_JSON="+json.dumps({
             "plan_hash":graph_plan["plan_hash"],"snapshots":[{k:v for k,v in g.items() if k!="dataset"}
                 for g in saved_graphs],"late_capture_rejected":True,"revision_preserved_pins":True,
