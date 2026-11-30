@@ -320,8 +320,9 @@ def _live_points(reader,frozen,pins,stream):
         visit=lambda state:ni._check_record_state(state,frozen,stream))
     if reader._state["withdrawal"]:
         raise ValueError("R5 withdrawal requires governance review before rolling propagation")
-    return [(p[0] if stream=="relation" else p[1],p[2])
-        for i in range(len(pins)) for p in [reader._selected[i]]],head
+    value_index=0 if stream=="relation" else 1
+    return [(reader._selected[i][value_index],reader._selected[i][2])
+        for i in range(len(pins))],head
 
 
 def _merge_trial_scores(rows,selected,steps):
@@ -411,11 +412,10 @@ class RollingPropagationConsumer:
             raise ValueError("live rolling requires aligned closed input and consecutive target prefixes")
         if snapshots[:len(self._snapshots)]!=self._snapshots:
             raise ValueError("previously pinned rolling topology snapshots cannot change")
-        baseline,logging,draws=ni._verify_record_design(self._path,self._record,require_current=False)
-        rebuilt,dataset=_prepare(parent,baseline,logging,plan["topology_protocol"])
+        baseline,allocations,draws=ni._verify_record_design(self._path,self._record,require_current=False)
+        rebuilt,dataset=_prepare(parent,baseline,allocations,plan["topology_protocol"])
         if rebuilt!=plan:
             raise ValueError("rolling topology plan does not replay exactly")
-        allocations=logging
         records={}
         samples=[]
         def sample(reader,frozen,pins,stream):
