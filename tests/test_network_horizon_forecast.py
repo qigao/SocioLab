@@ -484,6 +484,12 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         saved_forecasts=[]
         adoption_truth=[]
         reference_predictions=[]
+        mixture_weights={"mixture_uniform":(1,1,1),"mixture_emphasis_0":(2,1,1),
+            "mixture_emphasis_1":(1,2,1),"mixture_emphasis_2":(1,1,2)}
+        denominators={k:sum(w) for k,w in mixture_weights.items()}
+        denominators.update({k:1 for k in ("seed_persistence","ndlib_0","ndlib_1","ndlib_2")})
+        self.assertEqual({m["model_id"]:m["probability_denominator"]
+            for m in propagation_plan["models"]},denominators)
         forecast_dir=root/"private-propagation-forecasts"
         forecast_dir.mkdir(mode=0o700)
         def reference_trace(initial,threshold):
@@ -541,6 +547,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     reference={"seed_persistence":[initial[:] for _ in range(3)],
                         **{f"ndlib_{j}":reference_trace(initial,Fraction(th))
                             for j,th in enumerate((.25,.5,1.0))}}
+                    for key,weights in mixture_weights.items():
+                        reference[key]=[[sum(weights[k] for k in range(3)
+                            if reference[f"ndlib_{k}"][step][actor])
+                            for actor in range(6)] for step in range(3)]
                     reference_predictions.append(reference)
                     issue_pins=adoption_cursors()
                     if i in (6,7):
@@ -555,7 +565,11 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                         target=forecast_dir/f"{i}.json"
                         target.write_text(json.dumps(forecast,sort_keys=True),encoding="utf-8")
                         saved_forecasts.append(json.loads(target.read_text(encoding="utf-8")))
-                    targets=deepcopy(reference["ndlib_1"])
+                    # Test-only heterogeneous global threshold schedule, fixed
+                    # before collection. Independent held-out trial targets
+                    # use .5 rather than selecting another validation model.
+                    truth_key=("ndlib_0","ndlib_2","ndlib_1","ndlib_0")[i] if i<4 else "ndlib_1"
+                    targets=deepcopy(reference[truth_key])
                     if i==7:
                         targets[1][0]=None
                     if i==5:
@@ -584,8 +598,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 calibration_file.write_text(json.dumps(prop_cal,sort_keys=True),encoding="utf-8")
                 prop_cal=json.loads(calibration_file.read_text(encoding="utf-8"))
                 self.assertEqual(prop_cal["selection_status"],"SELECTED")
-                self.assertEqual(prop_cal["selected_model_id"],"ndlib_1")
-                self.assertEqual(prop_cal["selected_threshold"],.5)
+                self.assertEqual(prop_cal["selected_model_id"],"mixture_emphasis_2")
+                self.assertEqual(prop_cal["selected_model"]["threshold_weights"],[1,1,2])
+                self.assertEqual(prop_cal["scores"]["mixture_emphasis_2"]["pooled"]["squared_loss_sum"],
+                    {"numerator":103,"denominator":16})
                 self.assertEqual(prop_cal["scores"],early_propagation["scores"])
                 missing_cal_forecasts=saved_forecasts[:]
                 missing_cal_forecasts[2]=None
@@ -601,7 +617,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 self.assertEqual(validation["validation_status"],"SYNTHETIC_HELD_OUT_IMPROVEMENT")
                 self.assertEqual(validation["validation_trial_count"],2)
                 self.assertEqual(validation["paired_brier_gain"]["pooled"]["complete_planned_brier_gain"],
-                    {"numerator":5,"denominator":12})
+                    {"numerator":1,"denominator":3})
                 incomplete=validation_forecasts[:]
                 incomplete[2]=None
                 no_selection=propagation.validate_propagation_calibration(path,propagation_plan,missing_cal,
@@ -623,7 +639,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         final_validation=propagation.validate_propagation_calibration(path,propagation_plan,prop_cal,
             **propagation_options,cursors=propagation_pins,forecasts=saved_forecasts)
         self.assertEqual(final_validation["validation_status"],"INCOMPLETE_VALIDATION")
-        self.assertEqual(final_validation["selected_model_id"],"ndlib_1")
+        self.assertEqual(final_validation["selected_model_id"],"mixture_emphasis_2")
         self.assertEqual(final_validation["calibration_hash"],prop_cal["calibration_hash"])
         self.assertEqual(final_validation["validation_trial_count"],4)
         self.assertEqual(final_validation["paired_brier_gain"]["pooled"]["scored_cells"],36)
@@ -875,54 +891,65 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
-        # Independent binary-score oracle across all registered slots and
-        # horizons, including missing forecast and target cells.
+        # Independent cell-by-cell fractional scoring and reliability oracle.
+        def reference_score(key,start,stop,steps):
+            denominator=denominators[key]
+            planned=(stop-start)*6*len(steps)
+            known=0
+            pairs=[]
+            for i in range(start,stop):
+                for step in steps:
+                    for j,y in enumerate(adoption_truth[i][step]):
+                        known+=int(y is not None)
+                        if saved_forecasts[i] is not None and y is not None:
+                            p=Fraction(reference_predictions[i][key][step][j],denominator)
+                            pairs.append((p,y))
+            scored=len(pairs)
+            loss=sum(((p-y)**2 for p,y in pairs),Fraction(0))
+            reliability=[]
+            for numerator in range(denominator+1):
+                probability=Fraction(numerator,denominator)
+                ys=[y for p,y in pairs if p==probability]
+                rate=Fraction(sum(ys),len(ys)) if ys else None
+                reliability.append({"probability":ratio(probability),"scored_cells":len(ys),
+                    "positive_outcomes":sum(ys),"observed_fraction":ratio(rate) if ys else None,
+                    "signed_calibration_gap":ratio(rate-probability) if ys else None})
+            return {"planned_cells":planned,"known_outcome_cells":known,
+                "missing_outcome_cells":planned-known,
+                "missing_forecast_cells":6*len(steps)*sum(f is None for f in saved_forecasts[start:stop]),
+                "scored_cells":scored,"squared_loss_sum":ratio(loss),"reliability":reliability,
+                "known_cell_brier":ratio(loss/scored) if scored else None,
+                "complete_planned_brier":ratio(loss/planned) if scored==planned else None,
+                "planned_brier_completion_range":{"lower":ratio(loss/planned),
+                    "upper":ratio((loss+planned-scored)/planned)}}
         for count,observed in ((4,early_propagation),(8,propagation_report)):
             issued=sum(f is not None for f in saved_forecasts[:count])
             self.assertEqual(observed["issued_forecast_count"],issued)
             self.assertEqual(observed["missing_forecast_count"],count-issued)
-            for key in ("seed_persistence","ndlib_0","ndlib_1","ndlib_2"):
-                hs=observed["scores"][key]["horizons"]
-                totals=[0,0,0]
-                for step,row in enumerate(hs):
-                    known=scored=errors=0
-                    for i in range(count):
-                        for j,y in enumerate(adoption_truth[i][step]):
-                            known+=int(y is not None)
-                            if saved_forecasts[i] is not None and y is not None:
-                                scored+=1
-                                errors+=int(y!=reference_predictions[i][key][step][j])
-                    planned=6*count
-                    totals=[a+b for a,b in zip(totals,(known,scored,errors))]
-                    self.assertEqual(row,{"step":step+1,"planned_cells":planned,"known_outcome_cells":known,
-                        "missing_outcome_cells":planned-known,"missing_forecast_cells":6*(count-issued),
-                        "scored_cells":scored,"error_count":errors,
-                        "known_cell_brier":ratio(Fraction(errors,scored)),
-                        "complete_planned_brier":ratio(Fraction(errors,planned)) if scored==planned else None,
-                        "planned_brier_completion_range":{"lower":ratio(Fraction(errors,planned)),
-                            "upper":ratio(Fraction(errors+planned-scored,planned))}})
-                known,scored,errors=totals
-                planned=count*18
-                self.assertEqual(observed["scores"][key]["pooled"],{
-                    "planned_cells":planned,"known_outcome_cells":known,"missing_outcome_cells":planned-known,
-                    "missing_forecast_cells":18*(count-issued),"scored_cells":scored,"error_count":errors,
-                    "known_cell_brier":ratio(Fraction(errors,scored)),"complete_planned_brier":ratio(Fraction(errors,planned)) if scored==planned else None,
-                    "planned_brier_completion_range":{"lower":ratio(Fraction(errors,planned)),
-                        "upper":ratio(Fraction(errors+planned-scored,planned))}})
+            self.assertEqual(set(observed["scores"]),set(denominators))
+            for key in denominators:
+                for step,row in enumerate(observed["scores"][key]["horizons"]):
+                    self.assertEqual(row,{"step":step+1,**reference_score(key,0,count,[step])})
+                self.assertEqual(observed["scores"][key]["pooled"],reference_score(key,0,count,range(3)))
         self.assertEqual(propagation_report["issued_forecast_count"],6)
-        self.assertEqual(propagation_report["scores"]["ndlib_1"]["pooled"]["error_count"],1)
-        self.assertEqual(propagation_report["scores"]["ndlib_1"]["pooled"]["scored_cells"],108)
+        self.assertEqual(propagation_report["scores"]["ndlib_1"]["pooled"]["squared_loss_sum"],
+            ratio(Fraction(13)))
+        self.assertEqual(propagation_report["scores"]["mixture_emphasis_2"]["pooled"]["scored_cells"],108)
         self.assertEqual([r["initial_status"] for r in propagation_report["trial_bindings"]],
             ["ELIGIBLE","ELIGIBLE","ELIGIBLE","ELIGIBLE","ELIGIBLE","ELIGIBLE",
                 "INITIAL_DIFFERS_FROM_RECORDED_UPTAKE","INCOMPLETE_INITIAL_OR_UPTAKE"])
         # Independent validation arithmetic only on post-calibration trials.
         for stop,check in ((6,validation),(8,final_validation)):
+            for key in ("seed_persistence","mixture_emphasis_2"):
+                for step,row in enumerate(check["scores"][key]["horizons"]):
+                    self.assertEqual(row,{"step":step+1,**reference_score(key,4,stop,[step])})
+                self.assertEqual(check["scores"][key]["pooled"],reference_score(key,4,stop,range(3)))
             for step in range(3):
                 rows=[(reference_predictions[i]["seed_persistence"][step][j],
-                    reference_predictions[i]["ndlib_1"][step][j],adoption_truth[i][step][j])
+                    Fraction(reference_predictions[i]["mixture_emphasis_2"][step][j],4),adoption_truth[i][step][j])
                     for i in range(4,stop) if saved_forecasts[i] is not None
                     for j in range(6) if adoption_truth[i][step][j] is not None]
-                gain=sum(int(p!=y)-int(q!=y) for p,q,y in rows)
+                gain=sum(((p-y)**2-(q-y)**2 for p,q,y in rows),Fraction(0))
                 planned=6*(stop-4)
                 row=check["paired_brier_gain"]["horizons"][step]
                 self.assertEqual(row,{"step":step+1,"planned_cells":planned,"scored_cells":len(rows),
@@ -933,13 +960,13 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             row=check["paired_brier_gain"]["pooled"]
             self.assertEqual(row["planned_cells"],18*(stop-4))
             self.assertEqual(row["scored_cells"],36)
-            self.assertEqual(row["known_cell_brier_gain"],ratio(Fraction(15,36)))
+            self.assertEqual(row["known_cell_brier_gain"],ratio(Fraction(1,3)))
         self.assertFalse(propagation_report["model_selected"])
         self.assertFalse(propagation_report["task_score_records_used"])
         self.assertEqual(early_propagation,propagation.evaluate_propagation_forecasts(path,propagation_plan,
             **propagation_options,cursors=first_adoption_pins,forecasts=saved_forecasts[:4]))
         bad=deepcopy(saved_forecasts)
-        bad[0]["models"]["ndlib_0"][0][0]^=1
+        bad[0]["models"]["mixture_emphasis_2"][0][0]^=1
         bad[0]["forecast_hash"]=_digest({k:v for k,v in bad[0].items() if k!="forecast_hash"})
         with self.assertRaisesRegex(ValueError,"does not replay exactly"):
             propagation.evaluate_propagation_forecasts(path,propagation_plan,
@@ -977,10 +1004,11 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             propagation.validate_propagation_calibration(path,propagation_plan,prop_cal,
                 **propagation_options,cursors=validation_pins,forecasts=validation_forecasts)
-        print("NETWORK_PROPAGATION_CALIBRATION_JSON="+json.dumps({
+        print("NETWORK_PROPAGATION_PROBABILITY_JSON="+json.dumps({
             "calibration":prop_cal,"complete_validation":validation,"final_validation":final_validation,
             "missing_calibration":missing_cal,"missing_validation":missing_validation,
-            "independent_validation_arithmetic":True,"late_calibration_and_rehashed_selection_rejected":True,
+            "independent_validation_arithmetic":True,"independent_exact_probability_reliability":True,
+            "late_calibration_and_rehashed_selection_rejected":True,
             "late_revision_preserved_validation":True,"adoption_withdrawal_blocked":True},sort_keys=True),flush=True)
         print("NETWORK_PROPAGATION_OBSERVATION_JSON="+json.dumps({
             "plan_hash":propagation_plan["plan_hash"],"interim":early_propagation,"final":propagation_report,
