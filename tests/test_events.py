@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -893,8 +894,11 @@ class AgentSocietyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"missing committed message"):
             society.advance_society(journal,social_policies,policies,bodies={},received_at=LATER)
         self.assertEqual(journal.content_hash,before)
-        print("AGENT_SOCIETY_EVOLUTION_JSON="+json.dumps({
-            "ticks":[s["tick"] for s in snapshots],"edge_counts":[len(e) for e in expected],
+        summary={
+            "decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
+            "actual_model_inference":False,
+            "ticks":[f["tick"] for f in frames],
+            "edge_counts":[len(f["graphs"]["relation"]["edges"]) for f in frames],
             "behavior_B":[s["behavior"]["B"] for s in snapshots],
             "capacity_denied":first["denied"],"resource_denied":institutions[1]["workshop"]["denied"],
             "simultaneously_held_activities":len(snapshots[2]["participation"].activities),
@@ -918,7 +922,40 @@ class AgentSocietyTest(unittest.TestCase):
             "scenario_C_behavior":[[next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
                 for f in b["frames"]] for b in comparison["scenarios"]],
             "scenario_replay_and_cli_equal":True,
-            "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
+            "forecast_or_evaluation_required":False}
+        print("AGENT_SOCIETY_EVOLUTION_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        # Export the very same accepted trace used by all assertions above.
+        # This is fictional scripted input and real production engine output,
+        # not a prerecorded expected graph or evidence of LLM inference.
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)
+            root.mkdir(parents=True,exist_ok=True)
+            def save_json(name,value):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            save_json("summary.json",summary)
+            save_json("society.json",journal.to_dict())
+            save_json("observation.json",report_view)
+            save_json("phenomenon.json",case)
+            save_json("comparison.json",comparison)
+            save_json("fixture-private-evidence.json",{"decision_source":summary["decision_source"],
+                "audits":audits,"bodies":bodies,"journal_hash":journal.content_hash})
+            entries=[]
+            for scenario in saved:
+                name=scenario["run_id"]+".json"
+                save_json(name,scenario["journal"].to_dict())
+                entries.append({**scenario,"journal":name})
+            save_json("scenarios.json",{"schema":"sociolab.society-scenario-manifest.v1",
+                "rounds":3,"scenarios":entries})
+            (root/"observer.html").write_text(html,encoding="utf-8")
+            (root/"comparison.html").write_text(comparison_html,encoding="utf-8")
+            (root/"README.txt").write_text(
+                "Deterministic fictional society test fixture; no real LLM inference.\n"
+                "All observations and HTML are produced by the production journal and observer.\n"
+                "Open observer.html or comparison.html in a local browser.\n"
+                "This demonstrates executable mechanics, not empirical social validity.\n",
+                encoding="utf-8")
 
 
     def test_local_llm_society_http_actions_and_committed_publication(self):
@@ -935,7 +972,7 @@ class AgentSocietyTest(unittest.TestCase):
         from sociolab.events import load_event_dataset
         from sociolab.snapshots import content_hash
         calls=[]
-        failing={"tick":None}
+        failing={"tick":None,"collaboration":False}
         alias="fixture-local-chat"
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):
@@ -964,6 +1001,10 @@ class AgentSocietyTest(unittest.TestCase):
                         "goal":"continue cooperation" if actor=="B" and received else view["goal"],
                         "collaborate_with":[partner] if activity is not None and partner in activity["invited"] else [],
                         "withdraw_from":[],"messages":messages}
+                    if failing["collaboration"] and actor=="A" and view["tick"]==3:
+                        # Reproduce the class of invalid action from the real
+                        # model run: B is not invited to A's selected activity.
+                        value["collaborate_with"]=["B"]
                 result={"model":alias,"choices":[{"finish_reason":"stop",
                     "message":{"content":json.dumps(value,ensure_ascii=False),
                     "reasoning_content":"fixture hidden reasoning, never exported"}}]}
@@ -1072,10 +1113,21 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),1)
                 self.assertEqual(len(retained_evidence["rounds"]),1)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
+                failing["tick"]=None
+                failing["collaboration"]=True
+                rejected=directory/"rejected-collaboration"
+                with self.assertRaisesRegex(ValueError,"invalid personal collaborate_with decision"):
+                    llm.run_local_society_directory(configuration,provider,rejected)
+                retained=load_event_dataset(rejected/"society.json")
+                retained_evidence=json.loads((rejected/"private-run.json").read_text(encoding="utf-8"))
+                self.assertEqual(max(r["occurred_at"] for r in retained.records),2)
+                self.assertEqual(len(retained_evidence["rounds"]),2)
+                self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
                 print("AGENT_LOCAL_LLM_HTTP_JSON="+json.dumps({
                     "transport_fixture_not_model_inference":True,"completed_rounds":3,
                     "decisions":9,"explicit_decline_observed":True,"expired_memory_excluded":True,
                     "unused_capacity_preserved":True,"failed_round_not_committed":True,
+                    "invalid_collaboration_rejected_without_commit":True,
                     "private_memory_and_social_context_separated":True,
                     "observer_journal_hash":journal.content_hash},sort_keys=True),flush=True)
             finally:

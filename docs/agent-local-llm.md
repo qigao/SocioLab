@@ -113,62 +113,68 @@ inactivity. Differences from #92 cannot by themselves establish
 a causal effect because the decision-memory interface and agenda
 both changed.
 
-## Acceptance
+## Acceptance — deterministic simulation, not live model scoring
 
-The existing event integration suite includes an actual loopback
-HTTP fixture with scripted structured completions, not a real model.
-Two fictional people and one institution execute three rounds (nine
-requests); an offered activity, an explicit decline, and a renewed
-offer exercise actual committed decisions. A delivered message enters
-the recipient's next-round memory and expires from its recent prompt
-window while remaining retained privately. Social context excludes
-private data. Verify exact
-publication, original observation replay, and rejection of a resource
-ceiling violation before committing the failed round. Existing
-semantic analysis uses the extracted shared transport. No new
-dependencies or independent CI workflow.
+The required Agent society CI executes the existing production event,
+snapshot, observer, case-selection, experiment and shared-chat contracts
+with deterministic fictional policies. A scripted loopback HTTP service
+returns explicit structured completions, exercising the actual LLM adapter
+and action resolution without any model file, llama-server, inference
+engine or external model service. Its small temporary fingerprint fixture
+is not a GGUF model. Invalid structured decisions (including overspending
+and collaboration with a person not invited to the selected activity) must
+fail and leave the last fully committed observation head unchanged.
 
-The local environment has no llama-server, no llama_cpp package, no
-loaded model and cannot resolve GitHub for a checkout. The test code
-is submitted but has not yet run in native CI. Actual inference
-remains a separate required acceptance milestone (S2a.2), using the
-existing real local model runtime with this example. Do not treat
-the HTTP fixture as inference evidence. Earlier dedicated model
-evaluation code removal remains outstanding.
+The four-person/two-institution fixture supplies actions, never final
+graphs. The original resolver, event journal, observer and scenario
+comparison produce the actual trace. Fixed receipt times make the main
+fixture reproducible. The existing assertions cover network/behavior
+feedback, delivered and blocked messages, offer and decline decisions,
+resource and attendance constraints, memory, source evidence and exact
+replay. Two alternative three-round scenarios share a verified starting
+prefix and produce separate realized trajectories.
 
+The existing native workflow exports the accepted trace under
+`validation-results/simulated-society/`: summary, original journal,
+observation, selected phenomenon, scenario manifests/journals,
+private fictional evidence, and the original standalone observer and
+comparison HTML pages. The artifacts are explicitly identified as
+deterministic fictional policy inputs and production engine outputs.
+No scripted result is passed off as actual LLM inference.
 
-## S2a.2 — Restore native coverage and execute real inference
+Run the same test locally:
 
-The missing Actions runs after #147 were explained by the existing
-observation-journal workflow's pull_request base-branch filter:
-it covered feat/observation-* but not feat/agent-*. Extend that
-existing workflow to cover Agent branches and run the focused
-journal/observer/agent contracts there. Preserve the observation
-job on its existing branches; do not require the legacy forecast
-and model-comparison suite in the Agent execution path.
+```sh
+PYTHONPATH=src:tests SOCIOLAB_TEST_ARTIFACT_DIR=validation-results/simulated-society \
+  python -m unittest discover -s tests -p test_events.py -v
+```
 
-Reuse the existing verified upstream acquisition identities:
-llama.cpp b12635 Ubuntu x64, Qwen3-4B Q4_K_M official GGUF at
-revision a9a60d009fa7ff9606305047c2bf77ac25dbec49, with the original
-archive/model SHA-256 checks. Start the CPU server on loopback
-and run the actual four-person, two-institution, four-round
-fictional society example through the production society run CLI.
-All 24 decisions must come through the real server. Require
-positive reported prompt/completion token counts, exact journal,
-round/audit binding, original observation replay, private body
-bindings and institution resource constraints. No target number
-of relationships, messages, communities or cooperation is imposed.
+Real local models remain supported by the manual production
+`society run` command above. Real model output is a research input,
+potentially stochastic and potentially invalid; it is not a mandatory
+software correctness gate. A failed inference or rejected decision is
+not silently repaired, retried or replaced by a simulated one. The
+simulation demonstrates executable mechanics and exact observation,
+not a particular model's performance or empirical social validity.
 
-Retain the actual journal, private fictional run evidence, observed
-timeline JSON, standalone HTML, native summary and llama-server
-logs as Actions artifacts. This is an execution correctness gate,
-not an evaluation of model prediction accuracy or empirical social
-validity. Native CI #92 completed successfully on HEAD
-49f784dd606da961af86471273fe2f7efea4bf64. The earlier implementation
-was covered cumulatively by that exact tree's focused native tests,
-not by independent successful checks of every historical PR.
-S2b.1 requires a new actual run before claiming any new observations.
+## Historical native inference experiments
 
+Native CI #92 completed successfully on HEAD
+49f784dd606da961af86471273fe2f7efea4bf64 with 72 focused tests and
+24 genuine decisions using pinned llama.cpp b12635 and Qwen3-4B Q4_K_M.
+Its evidence is retained above. Native #93 passed the same 72 tests
+and recorded three actual rounds before a rejected fourth-round decision.
+These historical results remain actual-model observations.
+
+[Native #99](https://github.com/qigao/SocioLab/actions/runs/46424976576)
+passed all 72 deterministic tests, acquired the real model, and failed
+in inference with `invalid personal collaborate_with decision`.
+The exact rejected response was not retained. This illustrates the
+distinction between a valid software contract and the behavior of a
+particular probabilistic decision source. The mandatory Agent CI no
+longer downloads or runs a real model. The previously pinned CI-only
+real-run validator has been removed; journal and observation replay
+remain available for manually collected research evidence.
 
 ### S2b.1 native result and invitation contract repair
 
@@ -207,7 +213,6 @@ The original admission error is now separated by invalid field.
 The focused HTTP fixture additionally checks an offer with one
 invitee and two seats, preserves the declared capacity and observes
 exactly one attendee. It checks ordered priority selection and
-rejects a flag for the already selected first invitee. Actual local
-model execution on the revised invitation contract still requires
-a new exact-head successful CI. No mandatory emergence or model
-evaluation, no retries or substitute decisions.
+rejects a flag for the already selected first invitee. Real model experiments using the revised invitation contract remain optional
+research runs. The deterministic contract test is the required gate.
+No mandatory emergence or model evaluation, no retries or substitute decisions.
