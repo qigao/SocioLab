@@ -1,0 +1,17 @@
+{
+  "schema": "sociolab.native-network-live-lifecycle-evidence.v1",
+  "head_sha": "2536a7dd48855ddcf146135fc4f50a09c9209042",
+  "source_run_id": 46332666507,
+  "source_job_id": 141565837781,
+  "network_tests_executed": 11,
+  "active_epoch_hash": "sha256:bbc1f22c51992636b6e2550a49e144d41677d73f9bb2eae27a02d5132bb27038",
+  "cold_start_blocked": true,
+  "initial_epoch_hash": "sha256:dfdcb66037977dc702f025629930e82bd5b6629078efe349fd9c66ed26862cd7",
+  "issued_count": 5,
+  "late_revision_immutable": true,
+  "plan_hash": "sha256:c5545f673fd6c0c3530434bf3b82e98b7545ed7b57134fe65683a12e4d347256",
+  "refit_origin_index": 6,
+  "report_hash": "sha256:8cfa8ca115157062107044eb2a8eb773c66c388a36c3a474a8e29ea3c5fac329",
+  "scored_count": 5,
+  "withdrawal_cleared": true
+}

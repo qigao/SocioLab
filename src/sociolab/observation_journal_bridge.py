@@ -9,7 +9,8 @@ from . import observation_protocol as op
 from . import observation_store as store
 from . import relation_blocks as blocks
 from .events import EventDataset, ingest_records
-from .network_tracking import initialize_network_tracking, apply_network_tracking_batch
+from .network_tracking import (MAX_REGISTERED_VIEWS, initialize_network_tracking,
+    apply_network_tracking_batch)
 from .temporal_tracking import initialize_temporal_tracking, advance_temporal_tracking, _format_time
 from .tracking_store import _locked_store
 from .semantic_llm import _digest
@@ -18,7 +19,7 @@ SCHEMA="sociolab.observation-journal-bridge.v1"
 POPULATION="registered-study-cohort"
 LAYER="measured-directed-relation"
 MAX_ACTORS=1000
-MAX_WAVES=8
+MAX_WAVES=min(op.MAX_WAVES,MAX_REGISTERED_VIEWS)
 MAX_CHECKPOINTS=65
 MAX_DERIVED_RECORDS=12000
 ANALYSIS={"algorithm":"louvain","seed":0,"resolution":1.0}

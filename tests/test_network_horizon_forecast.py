@@ -21,6 +21,8 @@ from sociolab import network_adaptation_sensitivity as sensitivity
 from sociolab import network_recovery_study as recovery
 from sociolab import network_recovery_calibration as recovery_calibration
 from sociolab import network_model_lifecycle as lifecycle
+from sociolab import observation_journal_bridge as bridge
+from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -1757,6 +1759,169 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "issued_count":len(issued),"scored_count":len(matured),
             "refit_origin_index":6,"late_revision_immutable":True,
             "cold_start_blocked":True,"withdrawal_cleared":True},sort_keys=True),flush=True)
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+
+    def test_live_long_schedule_restores_retained_epochs_across_owner_restart(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-65-network-recovery-calibration.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["status"],"HELDOUT_GATES_MET")
+        self.assertEqual(evidence["selected_recovery_policy"]["candidate_id"],"compact")
+        spec=protocol()
+        spec["retention_until"]=at(160)
+        def waves(n):
+            return [{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+                "receipt_deadline":at(7*(i+1),2)} for i in range(n)]
+        spec["waves"]=waves(16)
+        frozen=op.freeze_observation_protocol(spec)
+        self.assertEqual(bridge.MAX_WAVES,tracking.MAX_REGISTERED_VIEWS)
+        self.assertEqual(bridge.MAX_WAVES,16)
+        too_long=deepcopy(spec)
+        too_long["waves"]=waves(17)
+        op.freeze_observation_protocol(too_long)
+        with self.assertRaisesRegex(ValueError,"at most .*16 waves"):
+            bridge._limits(too_long)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=3,horizons=[1])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **evidence["selected_monitor_policy"]["thresholds"])
+        registered=lifecycle.freeze_network_model_lifecycle_plan(plan,monitor,
+            monitor_policy=evidence["selected_monitor_policy"],recovery_policy=evidence["selected_recovery_policy"],
+            authorization_ref="synthetic-live-native-6b",rolling_history_waves=3,
+            minimum_known_pairs_per_state=8,minimum_refit_gap_waves=2)
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"long-lifecycle"
+        address=Path(temp.name)/"long-lifecycle.sock"
+        receipts.initialize_observation_store(path,frozen)
+        child,call=self._serve(path,address)
+        warm=network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor,lifecycle_plan=registered)
+        pins=[]
+        issued={}
+        scored={}
+        a={(0,1),(1,2),(2,3),(3,0)}
+        b={(0,2),(1,3),(2,0),(3,1)}
+        # Exact endpoint controls: stable A, three alternating transitions,
+        # stable B, two alternating transitions, stable B, then a lost dyad.
+        # No latent phase labels are passed to the live consumer.
+        states=[a]*6+[b,a,b,b,b,a,b,b,b,b]
+        expected_actions={2:"INITIALIZE",6:"REFIT",8:"REFIT",10:"REUSE_ARCHIVED_EPOCH",
+            12:"REUSE_ARCHIVED_EPOCH",14:"REUSE_ARCHIVED_EPOCH"}
+        actions={}
+        epochs={}
+        for i,edges in enumerate(states):
+            for kind,values in (("relation",relation_rows(edges,
+                    unknown=[(0,2)] if i==15 else [])),("behavior",[1,2,4,5])):
+                packet=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+                packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
+                instant=at(7*(i+1),.5 if kind=="relation" else 1)
+                call("submit",{"request":request(f"{kind}-{i}","submit",instant,packet)})
+            closed=call("submit",{"request":request(f"close-{i}","advance",at(7*(i+1),2))})
+            self.assertEqual(len(closed["bridge_checkpoint"]["waves"]),16)
+            receipt=closed["receipt"]
+            self.assertEqual(receipt["sequence"],3*(i+1))
+            pins.append({"schema":CURSOR,**{k:receipt[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            live=warm.refresh(cursors=pins[:])
+            model=live["lifecycle"]
+            group=model["horizons"][0]
+            self.assertEqual(model["sampled_head"],pins[-1])
+            self.assertEqual(model["result_hash"],_digest({k:v for k,v in model.items()
+                if k!="result_hash"}))
+            for fold in model["folds"]:
+                origin=fold["origin_wave_id"]
+                forecast=fold["forecast"]
+                if forecast is not None:
+                    if origin not in issued:
+                        self.assertEqual(forecast["origin_wave_index"],i)
+                        self.assertEqual(forecast["issuance_head"],pins[-1])
+                        estimate=forecast["horizons"][0]
+                        saved=estimate["recovery"]
+                        decision=saved["decision"]
+                        epoch=estimate["arms"]["recovery_aware"]
+                        status=decision["status"]
+                        if status in ("INITIALIZE","REFIT","REUSE_ARCHIVED_EPOCH"):
+                            self.assertEqual(status,expected_actions[i])
+                            actions[i]=status
+                            epochs[i]=epoch
+                        elif i in expected_actions:
+                            self.fail(f"missing registered control action at {i}: {status}")
+                        if status=="REUSE_ARCHIVED_EPOCH":
+                            self.assertEqual(decision["comparison"]["origin_wave_indices"],[i-2,i-1])
+                            self.assertEqual(decision["comparison"]["evidence"][-1]["target_cursor"],pins[-1])
+                            self.assertEqual(epoch,epochs[2] if i in (10,14) else epochs[8])
+                            previous=decision["previous_epoch_hash"]
+                            candidates=decision["comparison"]["candidates"]
+                            self.assertGreaterEqual(candidates[previous]["brier_full_universe"]-
+                                candidates[epoch["epoch_hash"]]["brier_full_universe"],.01)
+                            self.assertIsNone(decision["evicted_epoch_hash"])
+                        if i==8:
+                            self.assertEqual(decision["evicted_epoch_hash"],epochs[6]["epoch_hash"])
+                            self.assertEqual({e["epoch_hash"] for e in group["retained_epochs"]},
+                                {epochs[2]["epoch_hash"],epochs[8]["epoch_hash"]})
+                        issued[origin]=deepcopy(forecast)
+                    self.assertEqual(forecast,issued[origin])
+                    self.assertEqual(forecast["forecast_hash"],_digest({k:v for k,v in forecast.items()
+                        if k!="forecast_hash"}))
+                score=fold["targets"][0]["score"]
+                if score is not None:
+                    if origin not in scored:
+                        self.assertEqual(score["target_cursor"],pins[-1])
+                        self.assertEqual(score["forecast_hash"],issued[origin]["forecast_hash"])
+                        scored[origin]=deepcopy(score)
+                    self.assertEqual(score,scored[origin])
+                    self.assertEqual(score["score_hash"],_digest({k:v for k,v in score.items() if k!="score_hash"}))
+            if i==8:
+                # Restart only the observation-service owner, retaining the
+                # existing consumer. Replayed service receipt identity must
+                # not change the already-issued model or activate it again.
+                before=deepcopy(live)
+                call("shutdown",{})
+                out,err=child.communicate(timeout=20)
+                self.assertEqual(child.returncode,0,(out,err))
+                child,call=self._serve(path,address)
+                with (patch.object(adaptation,"_epoch",side_effect=AssertionError("owner restart refit")),
+                        patch.object(recovery._RecoveryState,"score",side_effect=AssertionError("owner restart rescore")),
+                        patch.object(recovery._RecoveryState,"issue",side_effect=AssertionError("owner restart activation"))):
+                    self.assertEqual(warm.refresh(cursors=pins[:]),before)
+            self.assertLessEqual(len(group["retained_epochs"]),2)
+        self.assertEqual(actions,expected_actions)
+        self.assertEqual(len(issued),13)
+        self.assertEqual(len(scored),13)
+        self.assertEqual(epochs[6]["probability_present"],{"absent":.25,"present":.5})
+        self.assertEqual(epochs[8]["probability_present"],{"absent":.5,"present":0.0})
+        self.assertEqual(epochs[10],epochs[2])
+        self.assertEqual(epochs[12],epochs[8])
+        self.assertEqual(epochs[14],epochs[2])
+        self.assertEqual(group["active_epoch_hash"],epochs[2]["epoch_hash"])
+        self.assertEqual(group["last_activation_origin_index"],14)
+        self.assertEqual(group["scored_origin_count"],13)
+        self.assertIsNone(group["complete_schedule_summary"]["models"]["recovery_aware"]["brier_full_universe"])
+        self.assertEqual(scored["w14"]["shadow_evaluation"]["candidates"][epochs[2]["epoch_hash"]]["n_scored"],11)
+        self.assertIsNone(scored["w14"]["shadow_evaluation"]["candidates"][epochs[2]["epoch_hash"]]["brier_full_universe"])
+        # The old checkpoint and derived-record limits are unchanged; a
+        # withdrawal still clears every model, including evicted-era scores.
+        self.assertEqual(bridge.MAX_CHECKPOINTS,65)
+        self.assertEqual(bridge.MAX_DERIVED_RECORDS,12000)
+        prior=next(slot["active_packet_hash"] for slot in receipt["slots"]
+            if slot["wave_id"]=="w15" and slot["stream"]=="behavior")
+        withdrawn={**packet,"source_revision":"behavior-15-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        call("submit",{"request":request("withdraw","revise",at(114),withdrawn,
+            predecessor=prior,review="synthetic-review:withdrawal")})
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            warm.refresh(cursors=pins[:])
+        tracker=warm._lifecycle.tracker
+        self.assertFalse(any((tracker.issued,tracker.scores,tracker.fixed,tracker.active,tracker.refits)))
+        self.assertFalse(any((tracker.recovery.archives,tracker.recovery.initial,tracker.recovery.active,
+            tracker.recovery.last_switch,tracker.recovery.shadows)))
+        print("NETWORK_LONG_LIVE_LIFECYCLE_JSON="+json.dumps({
+            "plan_hash":registered["plan_hash"],"report_hash":model["result_hash"],
+            "forecast_count":len(issued),"scored_count":len(scored),"checkpoint_sequence":receipt["sequence"],
+            "actions":actions,"initial_epoch_hash":epochs[2]["epoch_hash"],
+            "evicted_epoch_hash":epochs[6]["epoch_hash"],"reused_shock_epoch_hash":epochs[8]["epoch_hash"],
+            "owner_restart_preserved":True,"withdrawal_cleared":True},sort_keys=True),flush=True)
         call("shutdown",{})
         out,err=child.communicate(timeout=20)
         self.assertEqual(child.returncode,0,(out,err))
