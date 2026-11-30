@@ -8,14 +8,14 @@ from copy import deepcopy
 from hashlib import sha256
 from itertools import combinations
 
-from .events import EventDataset, ingest_records
+from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
 
-REVISION="agent-society.v4"
+REVISION="agent-society.v5"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
-LAYERS=("cooperation","participation","cooperation_actions","communication")
+LAYERS=("cooperation","trust","participation","cooperation_actions","communication","conflict")
 MAX_ACTORS=64
 MAX_SOCIAL_AGENTS=16
 MAX_RESOURCE_UNITS=1000000
@@ -78,14 +78,20 @@ def initialize_society(run_id,initial_agents,*,received_at=None):
     return ingest_records(base,records,received_at=received_at)
 
 
-def _state_view(tick):
-    return {"schema":"sociolab.view.v1","population":POPULATION,"layer":"cooperation",
-        "mode":"state","directed":False,"at":tick}
+def _state_view(tick,layer,directed):
+    return {"schema":"sociolab.view.v1","population":POPULATION,"layer":layer,
+        "mode":"state","directed":directed,"at":tick}
 
 
 def observe_society(dataset,tick):
-    """Three observed surfaces at one source tick, using the original journal."""
-    relation=materialize_snapshot(dataset,_state_view(tick))
+    """Materialize the current society's independent observed layers."""
+    if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
+            dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
+        raise ValueError("observation requires the current fictional society journal")
+    if type(tick) is not int or not 0<=tick<=max(r["occurred_at"] for r in dataset.records):
+        raise ValueError("observation tick must belong to the committed journal")
+    relation=materialize_snapshot(dataset,_state_view(tick,"cooperation",False))
+    trust=materialize_snapshot(dataset,_state_view(tick,"trust",True))
     levels={}
     goals={}
     for record in dataset.as_known():
@@ -98,6 +104,8 @@ def observe_society(dataset,tick):
     participation=None
     interactions=None
     communication=None
+    conflict=None
+    speech_acts=[]
     institutional=[]
     institution_decisions=[]
     public_context=None
@@ -109,7 +117,10 @@ def observe_society(dataset,tick):
             "mode":"events","directed":True,"actions":["cooperation"]})
         communication=materialize_snapshot(dataset,{**common,"layer":"communication",
             "mode":"events","directed":True,"actions":["utterance","reply"]})
+        conflict=materialize_snapshot(dataset,{**common,"layer":"conflict",
+            "mode":"events","directed":True,"actions":["conflict"]})
         points=[r for r in dataset.as_known() if r["occurred_at"]==tick]
+        speech_acts=_speech_entries(points)
         descriptions={r["payload"]["activity"]:r["payload"] for r in points
             if r["kind"]=="activity.observed"}
         participants={}
@@ -134,6 +145,7 @@ def observe_society(dataset,tick):
                 "evidence_record_id":r["record_id"]})
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
+        "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
         "institutional":institutional,"institution_decisions":institution_decisions,
         "public_context":public_context}
 
@@ -164,8 +176,8 @@ def _opportunity(value,actors,organizer,tick,index):
     return {"activity":f"@activity:{tick}:{index}","organizer":organizer,**deepcopy(value)}
 
 
-def _decision(value,actor,opportunities,neighbors):
-    if type(value) is not dict or set(value)!={"activity","behavior","goal","collaborate_with","withdraw_from","messages"}:
+def _decision(value,actor,opportunities,neighbors,contacts,trust,memory):
+    if type(value) is not dict or set(value)!={"activity","behavior","goal","collaborate_with","withdraw_from","messages","trust_updates"}:
         raise ValueError("personal policy must return only its declared decisions")
     activity=value["activity"]
     if activity is not None and (type(activity) is not str or activity not in opportunities):
@@ -181,13 +193,14 @@ def _decision(value,actor,opportunities,neighbors):
     messages=value["messages"]
     if type(messages) is not list or len(messages)>MAX_MESSAGES:
         raise ValueError("personal message budget exceeded")
-    reachable=set(neighbors)|set(invited)
+    reachable=set(contacts)|set(invited)
+    received={m["speech_act_record_id"]:m for m in memory if m["target"]==actor}
     for message in messages:
-        if type(message) is not dict or set(message)!={"target","text","language","topic"}:
-            raise ValueError("message requires target, exact text, declared language and topic")
+        if type(message) is not dict or set(message)!={"target","text","language","topic","act","reply_to"}:
+            raise ValueError("message requires target, exact text, language, topic and explicit speech act")
         target=message["target"]
         if type(target) is not str or target==actor or target not in reachable:
-            raise ValueError("message target requires a current neighbor or shared invitation")
+            raise ValueError("message target requires a prior contact or shared invitation")
         _text(message["text"],"message",MAX_MESSAGE_BYTES)
         _text(message["language"],"language",64)
         if message["topic"] is not None:
@@ -196,7 +209,54 @@ def _decision(value,actor,opportunities,neighbors):
                 raise ValueError("message topic must be trimmed")
         if message["language"].strip()!=message["language"]:
             raise ValueError("message language must be trimmed")
+        act=message["act"]
+        if type(act) is not str or act not in SPEECH_ACTS:
+            raise ValueError("invalid personal speech act")
+        reply=message["reply_to"]
+        if act in RESPONSE_ACTS:
+            if type(reply) is not str or reply not in received:
+                raise ValueError("response requires a received prior proposal")
+            proposal=received[reply]
+            if (proposal["act"] not in {"proposal","counterproposal"} or
+                    proposal["sender"]!=target or proposal["topic"]!=message["topic"]):
+                raise ValueError("response must address its exact received proposal and topic")
+        elif reply is not None:
+            raise ValueError("nonresponse speech act cannot reference a prior proposal")
+    updates=value["trust_updates"]
+    if (type(updates) is not dict or any(target==actor or target not in reachable|set(trust)
+            for target in updates)):
+        raise ValueError("trust updates require eligible contacts or previously declared own trust")
+    for level in updates.values():
+        if type(level) is not int or not 0<=level<=4:
+            raise ValueError("declared trust level must be an integer in [0,4]")
     return deepcopy(value)
+
+
+def _speech_entries(records):
+    """Join exact speech-act, content and interaction records without inferring intent."""
+    by_id={r["record_id"]:r for r in records}
+    contents={r["record_id"] for r in records if r["kind"]=="content.observed"}
+    bound=set()
+    entries=[]
+    for record in records:
+        if record["kind"]!="speech_act.observed":
+            continue
+        speech=record["payload"]
+        content_id=speech["content_record_id"]
+        if content_id in bound:
+            raise ValueError("ambiguous fictional speech act binding")
+        bound.add(content_id)
+        payload=by_id[content_id]["payload"]
+        interaction=by_id[payload["interaction_record_id"]]
+        action=interaction["payload"]
+        entries.append({"speech_act_record_id":record["record_id"],
+            "interaction_record_id":interaction["record_id"],"content_record_id":content_id,
+            "tick":record["occurred_at"],"sender":action["actor"],"target":action["target"],
+            "topic":action["topic"],"language":payload["language"],"content_hash":payload["content_hash"],
+            "length":payload["length"],"act":speech["act"],"reply_to":speech["reply_to"]})
+    if bound!=contents:
+        raise ValueError("fictional content requires exactly one explicit speech act")
+    return entries
 
 
 def _message_memory(dataset,bodies,actors):
@@ -207,31 +267,18 @@ def _message_memory(dataset,bodies,actors):
     by_id={r["record_id"]:r for r in active}
     expected=set()
     memory={a:[] for a in actors}
-    bound=set()
-    for record in active:
-        if record["kind"]!="content.observed":
-            continue
-        payload=record["payload"]
-        key=payload["content_hash"]
+    for entry in _speech_entries(active):
+        key=entry["content_hash"]
         if key not in bodies:
             raise ValueError("missing committed message body")
         body=_text(bodies[key],"message",MAX_MESSAGE_BYTES)
+        payload=by_id[entry["content_record_id"]]["payload"]
         if (payload["content_ref"]!=key or _message_hash(body)!=key or
-                payload["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
+                entry["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
             raise ValueError("committed message body differs from exact content binding")
-        interaction_id=payload["interaction_record_id"]
-        if interaction_id in bound:
-            raise ValueError("ambiguous fictional message binding")
-        bound.add(interaction_id)
-        interaction=by_id[interaction_id]
-        action=interaction["payload"]
         expected.add(key)
-        entry={"interaction_record_id":interaction_id,"content_record_id":record["record_id"],
-            "tick":interaction["occurred_at"],"sender":action["actor"],"target":action["target"],
-            "topic":action["topic"],"language":payload["language"],"text":body,
-            "content_hash":key}
-        memory[action["actor"]].append(entry)
-        memory[action["target"]].append(entry)
+        memory[entry["sender"]].append({**entry,"text":body})
+        memory[entry["target"]].append({**entry,"text":body})
     if set(bodies)!=expected:
         raise ValueError("message bodies must exactly match committed content")
     return memory
@@ -272,6 +319,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     before=observe_society(dataset,before_tick)
     before["relation"].require_complete()
     graph=before["relation"].to_graph()
+    trust_graph=before["trust"].to_graph()
+    prior_trust={a:{b:int(data["strength"]) for b,data in trust_graph[a].items()} for a in actors}
+    prior_contacts={a:set(graph.neighbors(a))|{m["sender"] if m["target"]==a else m["target"]
+        for m in memory[a]} for a in actors}
     opportunities={}
     institution_decisions=[]
     for index,(organizer,policy) in enumerate(sorted(social_policies.items())):
@@ -289,13 +340,14 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         neighbors=sorted(graph.neighbors(actor))
         visible={key:p for key,p in opportunities.items() if actor in p["invited"]}
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
-            "goal":before["goals"][actor],"neighbors":neighbors,"history":history,
+            "goal":before["goals"][actor],"neighbors":neighbors,"contacts":sorted(prior_contacts[actor]),
+            "trust":prior_trust[actor],"history":history,
             "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
                 and r["payload"]["actor"]==actor],
             "public_context":public_context,
             "messages":memory[actor],"opportunities":list(visible.values())}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
-            actor,visible,neighbors)
+            actor,visible,neighbors,prior_contacts[actor],prior_trust[actor],memory[actor])
     previous={tuple(sorted(edge)) for edge in graph.edges}
     withdrawals={tuple(sorted((a,b))) for a,d in decisions.items() for b in d["withdraw_from"]}
     outcomes=[]
@@ -320,7 +372,12 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     removed=withdrawals&previous
     delivered=[]
     blocked=[]
+    realized_trust=[]
+    blocked_trust=[]
     payloads=dict(bodies)
+    def contact(actor,target):
+        return target in prior_contacts[actor] or (actor in actual_activity and
+            actual_activity[actor]==actual_activity.get(target))
     # All decisions see the same committed prefix. Language is an action,
     # not a shortcut to changing a tie or another agent's private goal.
     for actor,d in decisions.items():
@@ -329,20 +386,27 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             key=_message_hash(body)
             target=message["target"]
             event={"sender":actor,"target":target,"content_hash":key,
-                "language":message["language"],"topic":message["topic"]}
-            if graph.has_edge(actor,target) or (actor in actual_activity and
-                    actual_activity[actor]==actual_activity.get(target)):
+                "language":message["language"],"topic":message["topic"],
+                "act":message["act"],"reply_to":message["reply_to"]}
+            if contact(actor,target):
                 delivered.append(event)
                 payloads[key]=body
             else:
                 blocked.append({**event,"reason":"NO_REALIZED_CONTACT"})
+        for target,level in sorted(d["trust_updates"].items()):
+            update={"source":actor,"target":target,"strength":level}
+            if contact(actor,target) or target in prior_trust[actor]:
+                realized_trust.append(update)
+            else:
+                blocked_trust.append({**update,"reason":"NO_REALIZED_CONTACT"})
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v4","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v5","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_decisions":institution_decisions,
         "decisions":decision_audit,
         "delivered_messages":delivered,"blocked_messages":blocked,
+        "realized_trust_updates":realized_trust,"blocked_trust_updates":blocked_trust,
         "realized_collaborations":[list(e) for e in sorted(realized)],
         "added_relations":[list(e) for e in sorted(added)],
         "removed_relations":[list(e) for e in sorted(removed)],
@@ -373,13 +437,21 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     for message in delivered:
         interaction_id=f"agent:{tick}:{len(raw)}"
         add("interaction.observed",{"actor":message["sender"],"target":message["target"],
-            "action":"utterance","topic":message["topic"]})
+            "action":"reply" if message["act"] in RESPONSE_ACTS else "utterance","topic":message["topic"]})
         key=message["content_hash"]
         body=payloads[key]
+        content_id=f"agent:{tick}:{len(raw)}"
         add("content.observed",{"interaction_record_id":interaction_id,
             "content_ref":key,"content_revision":REVISION,"content_hash":key,
             "language":message["language"],
             "length":{"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}})
+        add("speech_act.observed",{"content_record_id":content_id,"act":message["act"],
+            "reply_to":message["reply_to"]})
+        if message["act"]=="conflict":
+            add("interaction.observed",{"actor":message["sender"],"target":message["target"],
+                "action":"conflict","topic":message["topic"]})
+    for update in realized_trust:
+        add("relation.changed",{"layer":"trust","directed":True,**update})
     for strength,edges in ((0,removed),(1,added)):
         for a,b in sorted(edges):
             add("relation.changed",{"layer":"cooperation","source":a,"target":b,
