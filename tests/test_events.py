@@ -440,7 +440,9 @@ class AgentSocietyTest(unittest.TestCase):
         from sociolab import agent_society as society
         from sociolab.changes import compare_snapshots
         actors=("A","B","C","D")
-        journal=society.initialize_society("fictional-agent-society",{a:0 for a in actors},received_at=RECEIPT)
+        journal=society.initialize_society("fictional-agent-society",
+            {a:{"behavior":0,"goal":"find collaborators"} for a in actors},received_at=RECEIPT)
+        bodies={}
         origin=journal
         def social(dataset,tick):
             # The institution changes the opportunity, not personal choices.
@@ -469,14 +471,29 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertIn("A",view["neighbors"])
                     self.assertTrue(any(r["kind"]=="interaction.observed" for r in view["history"]))
                 withdraw=["B"] if actor=="A" and tick==2 else []
-                return {"attend":attend,"behavior":level,"collaborate_with":partners,"withdraw_from":withdraw}
+                goal=view["goal"]
+                messages=[]
+                if tick==1 and actor=="A":
+                    messages=[{"target":"B","text":"一起合作吧。","language":"zh","topic":"joint task"}]
+                if tick==1 and actor=="C":
+                    messages=[{"target":"D","text":"Want to join?","language":"en","topic":None}]
+                if tick==2 and actor=="B":
+                    self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
+                    goal="find a new collaborator after the invitation"
+                    messages=[{"target":"C","text":"Can we work together?","language":"en","topic":"joint task"}]
+                if tick==2 and actor in ("C","D"):
+                    self.assertEqual(view["messages"],[])
+                if tick==3 and actor=="C":
+                    self.assertEqual([m["text"] for m in view["messages"]],["Can we work together?"])
+                return {"attend":attend,"behavior":level,"goal":goal,"collaborate_with":partners,
+                    "withdraw_from":withdraw,"messages":messages}
             return decide
         policies={a:personal(a) for a in actors}
         snapshots=[society.observe_society(journal,0)]
         audits=[]
         for tick in range(1,4):
             previous=journal
-            journal,audit=society.advance_society(journal,social,policies,received_at=LATER)
+            journal,audit,bodies=society.advance_society(journal,social,policies,bodies=bodies,received_at=LATER)
             audits.append(audit)
             snapshots.append(society.observe_society(journal,tick))
             self.assertEqual(journal.records[:len(previous.records)],previous.records)
@@ -491,6 +508,15 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(audits[0]["attended"],["A","B","C"])
         self.assertEqual(audits[0]["capacity_denied"],["D"])
         self.assertEqual(audits[0]["realized_collaborations"],[["A","B"]])
+        self.assertEqual(len(audits[0]["delivered_messages"]),1)
+        self.assertEqual(audits[0]["blocked_messages"][0]["reason"],"NO_REALIZED_CONTACT")
+        self.assertEqual(audits[0]["blocked_messages"][0]["target"],"D")
+        self.assertEqual(set(bodies.values()),{"一起合作吧。","Can we work together?"})
+        self.assertEqual(snapshots[1]["goals"]["B"],"find collaborators")
+        self.assertEqual(snapshots[2]["goals"]["B"],"find a new collaborator after the invitation")
+        self.assertEqual(set(snapshots[1]["communication"].to_graph().edges),{("A","B")})
+        self.assertEqual(set(snapshots[2]["communication"].to_graph().edges),{("B","C")})
+        self.assertEqual(set(snapshots[3]["communication"].to_graph().edges),set())
         self.assertEqual(audits[1]["removed_relations"],[["A","B"]])
         self.assertEqual(audits[1]["added_relations"],[["B","C"]])
         self.assertEqual(snapshots[1]["behavior"]["B"],0)
@@ -503,18 +529,31 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertFalse(report["causal_effect_identified"])
         historical=society.observe_society(EventDataset.from_mapping(journal.to_dict()),1)
         self.assertEqual(historical["behavior"],snapshots[1]["behavior"])
+        self.assertEqual(historical["goals"],snapshots[1]["goals"])
         self.assertEqual(set(historical["relation"].to_graph().edges),set(snapshots[1]["relation"].to_graph().edges))
         self.assertEqual(origin.origin,"simulation_export")
         before=journal.content_hash
-        forged={**policies,"A":lambda view:{"attend":True,"behavior":0,"collaborate_with":[],"withdraw_from":[]}}
+        forged={**policies,"A":lambda view:{"attend":True,"behavior":0,"goal":view["goal"],
+            "collaborate_with":[],"withdraw_from":[],"messages":[]}}
         with self.assertRaisesRegex(ValueError,"invitation"):
-            society.advance_society(journal,lambda dataset,tick:None,forged,received_at=LATER)
+            society.advance_society(journal,lambda dataset,tick:None,forged,bodies=bodies,received_at=LATER)
+        self.assertEqual(journal.content_hash,before)
+        corrupt=dict(bodies)
+        corrupt[next(iter(corrupt))]="different message"
+        with self.assertRaisesRegex(ValueError,"exact content binding"):
+            society.advance_society(journal,social,policies,bodies=corrupt,received_at=LATER)
+        with self.assertRaisesRegex(ValueError,"missing committed message"):
+            society.advance_society(journal,social,policies,bodies={},received_at=LATER)
         self.assertEqual(journal.content_hash,before)
         print("AGENT_SOCIETY_EVOLUTION_JSON="+json.dumps({
             "ticks":[s["tick"] for s in snapshots],"edge_counts":[len(e) for e in expected],
             "behavior_B":[s["behavior"]["B"] for s in snapshots],
             "capacity_denied":audits[0]["capacity_denied"],"explicit_withdrawal":audits[1]["removed_relations"],
-            "journal_hash":journal.content_hash,"forecast_or_evaluation_required":False},sort_keys=True),flush=True)
+            "journal_hash":journal.content_hash,"delivered_messages":sum(len(a["delivered_messages"]) for a in audits),
+            "blocked_messages":sum(len(a["blocked_messages"]) for a in audits),
+            "communication_edges":[0]+[len(s["communication"].to_graph().edges) for s in snapshots[1:]],
+            "goal_B":[s["goals"]["B"] for s in snapshots],
+            "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
 
 
 if __name__ == "__main__":
