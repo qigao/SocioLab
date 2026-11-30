@@ -12,7 +12,7 @@ from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
 
-REVISION="agent-society.v10"
+REVISION="agent-society.v11"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -363,6 +363,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             "goal":before["goals"][actor],"neighbors":neighbors,"contacts":sorted(prior_contacts[actor]),
             "trust":prior_trust[actor],"history":history,
             "collectives":collectives.personal_collectives(before["collectives"],actor),
+            "organization_context":collectives.organization_relations.public_context(before["organization_network"]),
             "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
                 and r["payload"]["actor"]==actor],
             "public_context":public_context,
@@ -436,7 +437,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v10","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v11","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_decisions":institution_decisions,
         "decisions":decision_audit,

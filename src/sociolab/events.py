@@ -17,6 +17,7 @@ import re
 
 from ._json import unique_object
 from . import relation_blocks as blocks
+from . import agent_organization_relations as organization_relations
 from .annotation_schema import (
     ANNOTATION_FIELDS, CONTENT_FIELDS,
     validate_annotation_payload, validate_content_payload,
@@ -240,7 +241,7 @@ def _validate_payload(kind: str, payload: object) -> None:
         case "collective.motion.observed":
             for key in ("proposal_record_id","proposer","constitution_record_id"):
                 _text(payload[key], "collective motion "+key)
-            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end"},"collective motion kind")
+            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end",*organization_relations.KINDS},"collective motion kind")
             _choice(payload["approval_rule"],{"unanimous","majority"},"collective approval rule")
             electorate=payload["electorate"]
             if type(electorate) is not list or not 2<=len(electorate)<=8:
@@ -256,6 +257,10 @@ def _validate_payload(kind: str, payload: object) -> None:
                 _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("constitution amendment requires unanimous approval")
+            elif payload["kind"] in organization_relations.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organization relations require unanimous authorization")
+                organization_relations.validate_terms(payload["kind"],terms)
             elif payload["kind"] in {"agreement_offer","agreement_accept","agreement_end"}:
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("organizational agreements require unanimous authorization")
@@ -412,7 +417,31 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
                     parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
                 raise ValueError("collective motion must reference a prior constitution of the same group")
-        if payload["kind"]=="agreement_offer":
+        if payload["kind"] in organization_relations.KINDS:
+            kind=payload["kind"]
+            terms=payload["terms"]
+            at=parse_time(record["occurred_at"],clock)
+            if kind in {"stance_declare","alliance_offer"}:
+                peers=[terms["counterparty"]] if kind=="stance_declare" else terms["counterparties"]
+                for other in peers:
+                    target(other,"collective.proposal.observed")
+                    if other==prior_id or parse_time(records_by_id[other]["occurred_at"],clock)>=at:
+                        raise ValueError("organization relation requires distinct earlier counterparties")
+            else:
+                key=terms["declaration_record_id"] if kind=="stance_end" else terms["offer_record_id"]
+                other=target(key,"collective.motion.observed")
+                expected="stance_declare" if kind=="stance_end" else "alliance_offer"
+                if other["kind"]!=expected or parse_time(records_by_id[key]["occurred_at"],clock)>=at:
+                    raise ValueError("organization relation requires an exact earlier motion")
+                if kind=="stance_end":
+                    eligible={other["proposal_record_id"]}
+                else:
+                    eligible=set(other["terms"]["counterparties"])
+                    if kind=="alliance_exit":
+                        eligible.add(other["proposal_record_id"])
+                if prior_id not in eligible:
+                    raise ValueError("organization relation motion is not authorized for this organization")
+        elif payload["kind"]=="agreement_offer":
             other=payload["terms"]["counterparty"]
             target(other,"collective.proposal.observed")
             if other==prior_id or parse_time(records_by_id[other]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
@@ -437,6 +466,7 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                 raise ValueError("collective vote requires an eligible named member")
             if prior["kind"]!="activity" and payload["resource_units"]!=0:
                 raise ValueError("constitution votes cannot pledge resources" if prior["kind"]=="constitution"
+                    else "organization relation votes cannot pledge resources" if prior["kind"] in organization_relations.KINDS
                     else "agreement votes cannot pledge resources")
         elif prior["kind"]!="activity":
             raise ValueError("only an activity motion can execute an institutional offer")

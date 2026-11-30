@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v8"
-RUN="sociolab.agent-llm-run.v8"
+CONFIG="sociolab.agent-llm-society.v9"
+RUN="sociolab.agent-llm-run.v9"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -63,6 +63,18 @@ agreement, and the source can withdraw an outstanding offer. Use only
 the listed agreement_options. All such motions need unanimous votes
 with zero pledges, and no transfer occurs until both approvals and funds
 are present. Ending an agreement does not reverse a settled transfer.
+Declare competition or conflict only through stance_declare with a listed
+stance target, relation and purpose. Only your own organization can end
+its exact stance via stance_end (declaration_record_id). Alliances use
+alliance_offer with at least two distinct eligible counterparties and purpose.
+Named organizations can independently authorize alliance_accept or
+alliance_decline using the exact offer_record_id; no alliance activates
+until everyone authorizes it. An authorized party can withdraw a pending
+alliance or leave an active one via alliance_exit. All these motions require
+unanimous votes and zero resource pledges. Use organization_relation_options;
+organization_context describes the previous committed public state, not a
+command to change behavior. Resource flows describe actual past transfers,
+not debt, ownership or inferred dependency.
 For collective_votes, use
 eligible motion IDs from allowed_motion_votes, each with approve and
 resource_units. Activity votes approve with 0–125000 fictional resource
@@ -82,7 +94,7 @@ not mean attendance. Return only the requested JSON decision."""
 
 SOCIAL_SYSTEM="""You are one fictional institution in a social experiment.
 Use your charter, explicit resource and capacity limits, public roster,
-previous cooperation graph, public context and your own remembered prior
+previous cooperation graph, public organization_context, public context and your own remembered prior
 institutional decisions (including declines) to choose whether to offer
 one activity. Consider how your past decisions relate to your charter.
 Choose one first invitee from the public roster. Under additional, give
@@ -158,6 +170,25 @@ def _personal_schema(view):
                     if options[action]:
                         motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["agreement_"+action]},
                             "terms":_object({"offer_record_id":{"enum":[p["offer_record_id"] for p in options[action]]}})}))
+                relations=g["organization_relation_options"]
+                for relation,targets in relations["stance_targets"].items():
+                    if targets:
+                        motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["stance_declare"]},
+                            "terms":_object({"counterparty":{"enum":targets},"relation":{"enum":[relation]},
+                                "purpose":{"type":"string","minLength":1,"maxLength":256}})}))
+                if relations["stance_end"]:
+                    motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["stance_end"]},
+                        "terms":_object({"declaration_record_id":{"enum":[p["declaration_record_id"] for p in relations["stance_end"]]}})}))
+                peers=relations["alliance_counterparties"]
+                if len(peers)>=2:
+                    motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["alliance_offer"]},
+                        "terms":_object({"counterparties":{"type":"array","items":{"enum":peers},
+                            "minItems":2,"maxItems":min(len(peers),society.collectives.organization_relations.MAX_ALLIANCE_PEERS)},
+                            "purpose":{"type":"string","minLength":1,"maxLength":256}})}))
+                for kind in ("alliance_accept","alliance_decline","alliance_exit"):
+                    if relations[kind]:
+                        motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":[kind]},
+                            "terms":_object({"offer_record_id":{"enum":[p["offer_record_id"] for p in relations[kind]]}})}))
             for m in g["motions"]:
                 if m["motion_record_id"] not in g["allowed_motion_votes"]:
                     continue
@@ -359,7 +390,8 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
                     "own_decisions":own_decisions,
                     "resource_limit":profile["resource_limit"],"capacity_limit":profile["capacity_limit"],
                     "actors":graph["persons"],"cooperation_edges":[[e["source"],e["target"]] for e in graph["edges"]],
-                    "previous_activities":observed["institutional"]}
+                    "previous_activities":observed["institutional"],
+                    "organization_context":society.collectives.organization_relations.public_context(observed["organization_network"])}
                 value,trace=provider.decide("social",organizer,at,public,
                     _social_schema(graph["persons"],profile))
                 offer=_social_offer(value,graph["persons"],profile)

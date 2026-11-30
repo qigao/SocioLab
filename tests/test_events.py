@@ -1858,6 +1858,9 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(len(frames[9]["organization_network"]["edges"]),0)
         self.assertEqual(groups(10)["studio"]["treasury"]["balance"],7)
         self.assertEqual(groups(10)["library"]["treasury"]["balance"],3)
+        self.assertEqual(frames[10]["organization_network"]["resource_flows"][0]["units"],3)
+        self.assertEqual(frames[12]["organization_network"]["resource_flows"],
+            frames[10]["organization_network"]["resource_flows"])
         self.assertEqual(len(frames[10]["organization_network"]["edges"]),1)
         self.assertEqual(frames[12]["organization_network"]["agreements"][0]["status"],"terminated")
         self.assertEqual(len(frames[12]["organization_network"]["edges"]),0)
@@ -1891,6 +1894,148 @@ class AgentSocietyTest(unittest.TestCase):
         output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
         if output_dir:
             root=Path(output_dir)/"agreements"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+    def test_organization_stances_multilateral_alliances_and_behavior_feedback(self):
+        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab import agent_llm as llm
+        actors=("A","B","C","D","E","F")
+        journal=society.initialize_society("fictional-organizational-alliances",
+            {a:{"behavior":0,"goal":"observe social change"} for a in actors},received_at=RECEIPT)
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"founding discussion","invited":list(actors),
+                "capacity":6,"resource_budget":6,"resource_per_attendee":1}
+
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            groups=view["collectives"]
+            result={"activity":view["opportunities"][0]["activity"] if tick==1 else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in ("A","C","E"):
+                result["collective_proposal"]={"name":{"A":"studio","C":"library","E":"guild"}[actor],
+                    "charter":"Shared public resources","invitees":[{"A":"B","C":"D","E":"F"}[actor]]}
+            if tick==2 and actor in ("B","D","F"):
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if tick>=3 and groups:
+                group=groups[0]
+                options=group["organization_relation_options"]
+                kind=None
+                terms=None
+                if actor=="A" and tick in (3,11,15):
+                    kind="alliance_offer"
+                    terms={"counterparties":options["alliance_counterparties"],
+                        "purpose":{3:"share knowledge",11:"second invitation",15:"third invitation"}[tick]}
+                if (actor,tick) in (("C",5),("E",7),("C",13),("E",13),("E",9)):
+                    kind={5:"alliance_accept",7:"alliance_accept",9:"alliance_exit",
+                        13:"alliance_accept" if actor=="C" else "alliance_decline"}[tick]
+                    self.assertEqual(len(options[kind]),1)
+                    terms={"offer_record_id":options[kind][0]["offer_record_id"]}
+                if (actor,tick) in (("E",5),("C",7)):
+                    relation="competition" if actor=="E" else "conflict"
+                    target_name="studio" if actor=="E" else "guild"
+                    target=next(p["id"] for p in view["organization_context"]["organizations"] if p["name"]==target_name)
+                    self.assertIn(target,options["stance_targets"][relation])
+                    kind="stance_declare"
+                    terms={"counterparty":target,"relation":relation,"purpose":"different priorities"}
+                if (actor,tick) in (("C",9),("E",11)):
+                    kind="stance_end"
+                    terms={"declaration_record_id":options["stance_end"][0]["declaration_record_id"]}
+                if kind:
+                    result["collective_motion"]={"proposal_record_id":group["proposal_record_id"],
+                        "kind":kind,"terms":terms}
+                    schema=llm._personal_schema(view)
+                    self.assertIn(kind,json.dumps(schema))
+                ballots={4:"AB",6:"CDEF",8:"CDEF",10:"CDEF",12:"ABEF",14:"CDEF",16:"AB"}
+                if actor in ballots.get(tick,""):
+                    ids=group["allowed_motion_votes"]
+                    self.assertEqual(len(ids),1)
+                    result["collective_votes"]={ids[0]:{"approve":True,"resource_units":0}}
+                if actor=="D" and tick==17:
+                    result["collective_responses"]={group["proposal_record_id"]:"withdraw"}
+            if actor=="A" and view["organization_context"]["alliances"]:
+                result["behavior"]=2
+                result["goal"]="respond to observed coalition"
+            return result
+
+        policies={a:policy for a in actors}
+        for tick in range(1,19):
+            journal,audit,bodies=society.advance_society(journal,
+                {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==4:
+                def unauthorized(view):
+                    result=policy(view)
+                    result["collective_motion"]={"proposal_record_id":view["collectives"][0]["proposal_record_id"],
+                        "kind":"alliance_accept","terms":{"offer_record_id":
+                            frames[-1]["organization_network"]["alliances"][0]["offer_record_id"]}}
+                    return result
+                with self.assertRaisesRegex(ValueError,"not eligible at the prior committed tick"):
+                    society.advance_society(journal,{}, {**policies,"A":unauthorized},
+                        bodies=bodies,received_at=LATER)
+
+        networks=[f["organization_network"] for f in frames]
+        self.assertEqual(networks[4]["alliances"][0]["status"],"offered")
+        self.assertEqual(len(networks[6]["alliances"][0]["authorizations"]),2)
+        self.assertEqual(networks[6]["alliance_memberships"],[])
+        self.assertEqual(len(networks[6]["stance_edges"]),1)
+        self.assertEqual(networks[8]["alliances"][0]["status"],"active")
+        self.assertEqual(len(networks[8]["alliance_memberships"]),3)
+        self.assertEqual({s["relation"] for s in networks[8]["stance_edges"]},{"competition","conflict"})
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="A")
+            for f in frames[:10]],[0]*9+[2])
+        self.assertEqual(networks[10]["alliances"][0]["status"],"active")
+        self.assertEqual(len(networks[10]["alliance_memberships"]),2)
+        self.assertEqual(networks[10]["alliances"][0]["departures"][0]["reason"],"authorized_exit")
+        self.assertEqual([s["relation"] for s in networks[10]["stance_edges"]],["competition"])
+        self.assertEqual(networks[12]["stance_edges"],[])
+        self.assertEqual(networks[14]["alliances"][1]["status"],"declined")
+        self.assertEqual(len(networks[14]["alliances"][1]["authorizations"]),1)
+        self.assertEqual(networks[16]["alliances"][2]["status"],"offered")
+        self.assertEqual(networks[17]["alliances"][2]["status"],"cancelled_authority")
+        self.assertEqual(networks[17]["alliances"][0]["status"],"terminated")
+        self.assertEqual(networks[17]["alliances"][0]["departures"][-1]["reason"],"dissolution")
+        self.assertEqual(networks[17]["alliance_memberships"],[])
+        for f in frames:
+            self.assertEqual(f["graphs"]["relation"]["edges"],[])
+            self.assertEqual(f["organization_network"]["edges"],[])
+            self.assertEqual(f["organization_network"]["resource_flows"],[])
+            self.assertTrue(all(g["treasury"]["balance"]==0 for g in f["collectives"]))
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        corrupted=journal.to_dict()
+        motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
+            and r["payload"]["kind"]=="alliance_accept")
+        motion["payload"]["terms"]["offer_record_id"]=motion["record_id"]
+        with self.assertRaises(ValueError):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        html=render_society_html(report)
+        self.assertIn("Multilateral alliances",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
+            "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
+            "alliance_membership_counts":[len(n["alliance_memberships"]) for n in networks],
+            "stance_counts":[len(n["stance_edges"]) for n in networks],
+            "actor_a_behavior":[next(p["behavior"] for p in f["personal"] if p["actor"]=="A") for f in frames],
+            "alliances":networks[-1]["alliances"],"stances":networks[-1]["stances"],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_ORGANIZATION_RELATIONS_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"organization-relations"
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
                     ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
