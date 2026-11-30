@@ -51,47 +51,57 @@ def select_phenomenon(dataset,*,tick,kind,index,anchor):
     return _case(SocietyObserver().refresh(dataset),tick,kind,index,anchor)
 
 
-def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
-    """Start a separate fictional execution immediately before a selected case.
-
-    Return a new immutable journal, its exact prior content map and a private
-    lineage manifest. Call advance_society with explicit new personal/social
-    policies; no future source record or source decision is copied.
-    """
+def _case_prefix(dataset,case):
     report=SocietyObserver().refresh(dataset)
-    expected=_case(report,case["tick"],case["kind"],case["index"],case["anchor"])
-    if expected!=case:
+    if case!=_case(report,case["tick"],case["kind"],case["index"],case["anchor"]):
         raise ValueError("phenomenon case does not replay exactly")
-    if type(run_id) is not str or not run_id or run_id.strip()!=run_id or run_id==dataset.dataset_id:
-        raise ValueError("experiment requires a distinct nonempty run identity")
     cutoff=case["before"]["receipt_cutoff"]
     value=dataset.to_dict()
     value["records"]=value["records"][:cutoff]
     prior=EventDataset.from_mapping(value)
     if prior.content_hash!=case["before"]["journal_hash"]:
         raise ValueError("experiment source prefix does not replay exactly")
-    hashes={r["payload"]["content_hash"] for r in prior.as_known()
-        if r["kind"]=="content.observed"}
-    # Only content bound to the pre-case prefix is inherited. The caller may
-    # supply the full parent body mapping or exactly the earlier bodies.
-    if type(bodies) is not dict or not hashes<=set(bodies):
-        raise ValueError("experiment requires committed pre-case message bodies")
-    inherited={key:bodies[key] for key in sorted(hashes)}
-    actors=list(case["before"]["graphs"]["relation"]["persons"])
-    society._message_memory(prior,inherited,actors)
+    return prior
+
+
+def _fork_prefix(prior,case,run_id):
+    if type(run_id) is not str or not run_id or run_id.strip()!=run_id or run_id==prior.dataset_id:
+        raise ValueError("experiment requires a distinct nonempty run identity")
+    hashes=sorted({r["payload"]["content_hash"] for r in prior.as_known()
+        if r["kind"]=="content.observed"})
+    value=prior.to_dict()
     value["dataset_id"]=run_id
     value["clock"]={"kind":"ticks","run_id":run_id}
     fork=EventDataset.from_mapping(value)
     manifest={"schema":FORK,"profile":"PRIVATE_FICTIONAL_EXPERIMENT",
-        "parent_dataset_id":dataset.dataset_id,"source_case_hash":case["case_hash"],
-        "source_prefix_hash":prior.content_hash,"source_receipt_cutoff":cutoff,
+        "parent_dataset_id":prior.dataset_id,"source_case_hash":case["case_hash"],
+        "source_prefix_hash":prior.content_hash,"source_receipt_cutoff":len(prior.records),
         "start_tick":case["tick"]-1,"experiment_dataset_id":run_id,
         "experiment_initial_journal_hash":fork.content_hash,
-        "inherited_content_hashes":sorted(hashes),
+        "inherited_content_hashes":hashes,
         "policy_reexecution_required":True,"future_source_records_inherited":False,
         "model_evaluation_required":False,"causal_effect_identified":False}
     manifest["fork_hash"]=content_hash(manifest)
-    return fork,inherited,manifest
+    return fork,manifest
+
+
+def _inherited_bodies(prior,lineage,bodies):
+    hashes=lineage["inherited_content_hashes"]
+    # Only content bound to the pre-case prefix is inherited. The caller may
+    # supply the full parent body mapping or exactly the earlier bodies.
+    if type(bodies) is not dict or not set(hashes)<=set(bodies):
+        raise ValueError("experiment requires committed pre-case message bodies")
+    inherited={key:bodies[key] for key in hashes}
+    actors=sorted(a for a,k in prior.entities_at().items() if k=="person")
+    society._message_memory(prior,inherited,actors)
+    return inherited
+
+
+def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
+    """Start a separate fictional execution immediately before a selected case."""
+    prior=_case_prefix(dataset,case)
+    fork,lineage=_fork_prefix(prior,case,run_id)
+    return fork,_inherited_bodies(prior,lineage,bodies),lineage
 
 
 SCENARIOS="sociolab.society-scenario-observation.v1"
@@ -99,13 +109,7 @@ MAX_SCENARIOS=8
 MAX_EXPERIMENT_ROUNDS=32
 
 
-def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=None):
-    """Execute separate caller-defined fictional policies from one observed prefix.
-
-    Return private branch artifacts and one aligned descriptive observation
-    report. The supplied callbacks must have separate state or be stateless;
-    no reproducibility is asserted for opaque/nondeterministic policies.
-    """
+def _scenario_request(dataset,case,scenarios,rounds,fields):
     if type(rounds) is not int or not 1<=rounds<=MAX_EXPERIMENT_ROUNDS:
         raise ValueError("scenario rounds must be between one and thirty-two")
     if case["tick"]-1+rounds>=MAX_TICKS:
@@ -114,42 +118,88 @@ def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=
         raise ValueError("two to eight independently named scenarios required")
     ids=set()
     for scenario in scenarios:
-        if type(scenario) is not dict or set(scenario)!={"run_id","description","social_policies","personal_policies"}:
-            raise ValueError("scenario requires explicit run identity, description and both policy maps")
+        if type(scenario) is not dict or set(scenario)!=fields:
+            raise ValueError("scenario requires exactly its declared fields")
         run_id=scenario["run_id"]
         if (type(run_id) is not str or not run_id or run_id.strip()!=run_id or
                 run_id in ids or run_id==dataset.dataset_id):
             raise ValueError("scenario run identities must be distinct")
         society._text(scenario["description"],"scenario description",1024)
         ids.add(run_id)
-    artifacts=[]
-    observed=[]
-    for scenario in scenarios:
-        run_id=scenario["run_id"]
-        journal,inherited,lineage=fork_phenomenon_experiment(dataset,case,run_id=run_id,bodies=bodies)
-        observer=SocietyObserver()
-        observer.refresh(journal)
-        start=lineage["start_tick"]
-        audits=[]
-        for step in range(rounds):
-            journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],
-                scenario["personal_policies"],bodies=inherited,received_at=received_at)
-            report=observer.refresh(journal)
-            audits.append(audit)
-        frames=report["frames"][start:]
-        observed.append({"run_id":run_id,"description":scenario["description"],
-            "lineage":lineage,"journal_hash":journal.content_hash,"report_hash":report["report_hash"],
-            "frames":frames})
-        artifacts.append({"run_id":run_id,"journal":journal,"bodies":inherited,
-            "lineage":lineage,"audits":audits})
-    # Every comparison uses relative elapsed time from the same committed
-    # starting state. Retain all branches, never choose an optimal one.
-    comparison={"schema":SCENARIOS,"profile":"PRIVATE_FICTIONAL_SCENARIO_OBSERVATION",
+    return _case_prefix(dataset,case)
+
+
+def _scenario_observation(description,lineage,report,rounds):
+    start=lineage["start_tick"]
+    if len(report["frames"])!=start+rounds+1:
+        raise ValueError("scenario does not contain exactly the aligned completed rounds")
+    return {"run_id":lineage["experiment_dataset_id"],"description":description,
+        "lineage":lineage,"journal_hash":report["journal_hash"],"report_hash":report["report_hash"],
+        "frames":report["frames"][start:]}
+
+
+def _comparison(dataset,case,rounds,observed):
+    # Align elapsed time from the same committed starting state. Retain all
+    # branches and their evidence, never choose an optimal one.
+    result={"schema":SCENARIOS,"profile":"PRIVATE_FICTIONAL_SCENARIO_OBSERVATION",
         "source_case_hash":case["case_hash"],"source_prefix_hash":case["before"]["journal_hash"],
         "source_dataset_id":dataset.dataset_id,"start_tick":case["tick"]-1,"rounds":rounds,
         "elapsed_ticks":list(range(rounds+1)),"scenarios":observed,
         "message_bodies_exported":False,"model_evaluation_required":False,
         "causal_effect_identified":False,"future_source_records_inherited":False,
         "comparison_meaning":"REALIZED_FICTIONAL_TRAJECTORIES_NOT_EMPIRICAL_EFFECT_ESTIMATES"}
-    comparison["comparison_hash"]=content_hash(comparison)
-    return artifacts,comparison
+    result["comparison_hash"]=content_hash(result)
+    return result
+
+
+def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=None):
+    """Execute separate caller-defined fictional policies from one observed prefix.
+
+    Return private branch artifacts and an aligned observation report.
+    Callbacks must be stateless or have separate branch-local state.
+    """
+    prior=_scenario_request(dataset,case,scenarios,rounds,
+        {"run_id","description","social_policies","personal_policies"})
+    artifacts=[]
+    observed=[]
+    for scenario in scenarios:
+        run_id=scenario["run_id"]
+        journal,lineage=_fork_prefix(prior,case,run_id)
+        inherited=_inherited_bodies(prior,lineage,bodies)
+        observer=SocietyObserver()
+        observer.refresh(journal)
+        audits=[]
+        for _ in range(rounds):
+            journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],
+                scenario["personal_policies"],bodies=inherited,received_at=received_at)
+            report=observer.refresh(journal)
+            audits.append(audit)
+        observed.append(_scenario_observation(scenario["description"],lineage,report,rounds))
+        artifacts.append({"run_id":run_id,"description":scenario["description"],
+            "journal":journal,"bodies":inherited,"lineage":lineage,"audits":audits})
+    return artifacts,_comparison(dataset,case,rounds,observed)
+
+
+def compare_phenomenon_scenarios(dataset,case,*,scenarios,rounds):
+    """Rebuild aligned observations from independently retained branch journals.
+
+    No policies are called and no message body bytes are read. Reconstruct
+    each exact fork and verify the complete journal prefix and lineage.
+    """
+    prior=_scenario_request(dataset,case,scenarios,rounds,
+        {"run_id","description","journal","lineage"})
+    observed=[]
+    for scenario in scenarios:
+        fork,lineage=_fork_prefix(prior,case,scenario["run_id"])
+        journal=scenario["journal"]
+        if not isinstance(journal,EventDataset):
+            raise ValueError("scenario requires an admitted journal")
+        expected=fork.to_dict()
+        actual=journal.to_dict()
+        records=expected.pop("records")
+        retained=actual.pop("records")
+        if scenario["lineage"]!=lineage or actual!=expected or retained[:len(records)]!=records:
+            raise ValueError("scenario lineage or committed fork prefix does not replay exactly")
+        report=SocietyObserver().refresh(journal)
+        observed.append(_scenario_observation(scenario["description"],lineage,report,rounds))
+    return _comparison(dataset,case,rounds,observed)
