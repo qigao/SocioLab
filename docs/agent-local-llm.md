@@ -634,3 +634,31 @@ world action. Scenario specifications include an explicit organization_policy
 callback or None. Recorded advice and adopted revisions replay without
 inference. Current journal v13, local configuration/run v11, observer v12
 and scenario/live contracts replace earlier versions.
+
+
+### S2b.5g — limited strategic execution mandates
+
+Members can unanimously ratify a mandate_grant tied to the current adopted
+strategy, exact constitution and electorate. It authorizes only one internal
+activity type with a capacity ceiling, per-activity budget, lifetime budget,
+maximum action count and expiry (1–32 ticks following ratification).
+No funds are created or permanently reserved. An organization has at most
+one active mandate. A mandate_revoke motion unanimously authorizes ending
+the exact active mandate; strategy, constitution, membership or dissolution
+changes automatically invalidate authority. Exhaustion and expiry close it.
+A new grant requires a fresh motion. Authority changes apply after the
+current tick's prior-committed actions, just like ratified activities.
+
+The organization policy now returns both recommendation and delegated_activity
+(null or an exact mandate_record_id and typed opportunity). The existing
+advice journal binds that action to the prior authority; execution uses the
+same collective motion execution record, ordinary invitation resolver and
+treasury. Only distinct authorized member IDs can be invited. The available
+budget is the minimum of prior treasury availability, remaining lifetime
+budget and per-action ceiling. Actual attendance cost is charged, never the
+unused ceiling; every offered activity counts even without attendance.
+Out-of-scope actions fail immediately before the round is committed. A
+mandate cannot authorize transfers, joint activities, external stances,
+strategic/constitutional changes or any personal decision. No new engine
+or compatibility path. Current journal v14, LLM v12, observer v13 and
+scenario/live contracts replace previous versions.

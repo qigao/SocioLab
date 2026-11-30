@@ -204,3 +204,13 @@ historical organizations. The committed public strategy is visible to
 personal and external social agents on the next round; the observer
 retains exact advice, motion and vote evidence. No strategic text is treated
 as causal proof or as an executable command.
+
+
+### Delegated organization activities (S2b.5g)
+
+The organization panel records mandate scope, authority, resource ceilings,
+actual spending, action counts, expiry, revocation and invalidation, with
+the exact approval and execution evidence. The normal activity and personal
+network layers still show only realized attendance and mutually chosen
+cooperation. The public organization context includes current mandate
+scope and remaining limits, not other members' private ballots.
