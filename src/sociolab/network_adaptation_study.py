@@ -14,7 +14,7 @@ from . import network_monitor_calibration as nc
 from .semantic_llm import _digest
 
 PLAN="sociolab.network-adaptation-study-plan.v1"
-REPORT="sociolab.network-adaptation-study-report.v1"
+REPORT="sociolab.network-adaptation-study-report.v2"
 FORECAST="sociolab.network-adaptation-forecast.v1"
 EPOCH="sociolab.network-adaptation-epoch.v1"
 ARMS=("fixed","expanding","rolling","drift_triggered")
@@ -202,6 +202,38 @@ class _AdaptiveRun:
             differences["drift_triggered_minus_"+arm]=None if a is None or b is None else a-b
         return {"origin_count":len(origins),"models":models,"paired_brier_differences":differences}
 
+    def _phase_evaluation(self,origins,h):
+        # Evaluation bins are fixed by the registered latent schedule, never
+        # used by the update decision. A forecast spans the destination waves
+        # origin+1 through origin+h, which may cross a rate-phase boundary.
+        phases=ns._phase_ranges(self.plan["study"])
+        targets={phase["phase_id"]:[] for phase in phases}
+        targets["boundary_crossing"]=[]
+        timing=[]
+        for origin in origins:
+            index=self.issued[origin]["origin_wave_index"]
+            name=next((p["phase_id"] for p in phases
+                if p["start_wave_index"]<=index+1 and index+h<p["stop_wave_index"]),
+                "boundary_crossing")
+            targets[name].append(origin)
+        evaluation=[{"phase_id":name,"origins":members,"metrics":self._summary(members,h)}
+            for name,members in targets.items()]
+        for phase in phases:
+            start,stop=phase["start_wave_index"],phase["stop_wave_index"]
+            issued=[self.issued[origin] for origin in origins
+                if start<=self.issued[origin]["origin_wave_index"]<stop]
+            refits=[r["origin_wave_index"] for r in self.refits
+                if r["horizon"]==h and start<=r["origin_wave_index"]<stop]
+            ages=[]
+            for forecast in issued:
+                estimate=next(e for e in forecast["horizons"] if e["horizon"]==h)
+                ages.append(estimate["arms"]["drift_triggered"]["end_wave_index"])
+            timing.append({**phase,"issued_origin_count":len(issued),
+                "refit_origin_indices":refits,"refit_count":len(refits),
+                "active_epoch_predates_phase_count":sum(end<start for end in ages),
+                "first_refit_offset":refits[0]-start if refits else None})
+        return evaluation,timing
+
     def finish(self,forecast_plan):
         origins=[f["origin_wave_id"] for f in forecast_plan["folds"]]
         if list(self.issued)!=origins or len(self.scores)!=len(origins)*len(forecast_plan["horizons"]):
@@ -217,8 +249,10 @@ class _AdaptiveRun:
                     if estimate["horizon"]==h}
                 epochs[arm]={"logical_fit_count":len(unique),
                     "logical_training_endpoint_pairs":sum(epoch["training_endpoint_pairs"] for epoch in unique.values())}
+            evaluation,timing=self._phase_evaluation(origins,h)
             horizons.append({"horizon":h,"all_origins":self._summary(origins,h),
                 "late_origins":self._summary(late,h),"logical_training_work":epochs,
+                "phase_evaluation":evaluation,"phase_refit_timing":timing,
                 "refit_count":sum(row["horizon"]==h for row in self.refits)})
         return {"forecasts":list(self.issued.values()),"scores":[self.scores[origin,h]
             for origin in origins for h in forecast_plan["horizons"]],

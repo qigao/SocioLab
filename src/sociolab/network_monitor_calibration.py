@@ -32,10 +32,16 @@ def freeze_network_monitor_calibration(calibration,holdout,*,candidates,
     ns._verify(holdout)
     # All design choices other than the explicitly different seeds and
     # changed-regime probability must match. No holdout-driven redesign.
-    excluded={"seeds","changed_flip_rate","plan_hash"}
+    excluded={"seeds","regime_phases","plan_hash"}
     if ({k:v for k,v in calibration.items() if k not in excluded}!=
             {k:v for k,v in holdout.items() if k not in excluded}):
         raise ValueError("calibration and holdout require the same frozen study design")
+    # The existing calibration targets a sustained increase. Do not
+    # reinterpret a recovery period as a positive detection target.
+    for study in (calibration,holdout):
+        phases=study["regime_phases"]
+        if len(phases)!=1 or len(set(phases[0]["flip_rates"]))!=1:
+            raise ValueError("threshold calibration requires a constant sustained change")
     seeds=lambda study: {s for values in study["seeds"].values() for s in values}
     if seeds(calibration)&seeds(holdout):
         raise ValueError("calibration and holdout seeds must be disjoint")
@@ -165,7 +171,7 @@ def _selected_holdout(template,thresholds):
         **thresholds)
     return ns.freeze_network_monitor_study(template["forecast_plan"],selected,
         **{key:template[key] for key in ("seeds","change_wave_index","baseline_flip_rate",
-            "changed_flip_rate","missing_rows")})
+            "regime_phases","missing_rows")})
 
 
 def run_network_monitor_calibration(plan):

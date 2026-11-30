@@ -1,0 +1,2555 @@
+{
+  "source_run_id": 46325658051,
+  "source_job_id": 141543709765,
+  "head_sha": "d89ae5714531d2dbc2ffe94dd4176b5455fa705b",
+  "plan_hash": "sha256:079fc8066912c887934b14a17cdcfadf1d870faabf647738d5f5605878b85abf",
+  "report_hash": "sha256:b9e22f2b264ba8bb844d33b42a6c88abb3887785a726bddce82297f5cbb3b0f2",
+  "selected_policy": {
+    "calibration_plan_hash": "sha256:8e2faa931a0f6425c8802b9ed450944497fa627f4a2d49ba005b68872c477cfb",
+    "calibration_report_hash": "sha256:35e227734de0e10de2450b010aba9f42f958e3fab11434eecffb51ebd4abaf6a",
+    "holdout_monitor_plan_hash": "sha256:14989a090f12da32570e2ba3616c30c738db76f6317a837cd1b703b85c46b330",
+    "holdout_study_plan_hash": "sha256:7a77e0d118e6e333e692cd0099c2d0d58cf4821c63bf577fb0dbcac406730d77",
+    "policy_hash": "sha256:9edd169b802d78ee8395a73715c8ee9cfb313564a5c0f65d884d2698b00cbbbb",
+    "schema": "sociolab.network-monitor-selected-policy.v1",
+    "thresholds": {
+      "brier_increase": 0.12,
+      "coverage_drop": 0.1,
+      "transition_rate_change": 0.2
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "weak",
+      "changed_flip_rate": 0.16,
+      "variants": [
+        {
+          "variant_id": "reference",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 4,
+                    "mean_waves": 3,
+                    "minimum_waves": 2,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 4,
+                    "mean_waves": 4,
+                    "minimum_waves": 4,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 1,
+                  "n_postchange_refit": 1,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "variant_id": "frequent",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 4,
+                    "mean_waves": 3,
+                    "minimum_waves": 2,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 4,
+                    "mean_waves": 4,
+                    "minimum_waves": 4,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0.0015400700607033357,
+                  "mean_difference": 0.0007700350303516679,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 1,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 1,
+                  "mean_difference": 0.5,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 1,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 1,
+                  "n_postchange_refit": 1,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "variant_id": "longer_window",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0.0016737500120155013,
+                  "mean_difference": 0.0011653917088327442,
+                  "minimum_difference": 0.0006570334056499871,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 4,
+                    "mean_waves": 3,
+                    "minimum_waves": 2,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0.00029418378441847803,
+                  "mean_difference": -0.00030139263259959526,
+                  "minimum_difference": -0.0008969690496176685,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 1,
+                  "n_lower": 1,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 4,
+                    "mean_waves": 4,
+                    "minimum_waves": 4,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": -0.00023134142133900137,
+                  "minimum_difference": -0.00046268284267800275,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 0,
+                  "n_lower": 1,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 1,
+                  "n_postchange_refit": 1,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "variant_id": "unsupported",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": -1,
+                  "mean_difference": -1,
+                  "minimum_difference": -1,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": -1,
+                  "mean_difference": -1,
+                  "minimum_difference": -1,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": -1,
+                  "minimum_difference": -2,
+                  "n_available": 2,
+                  "n_equal": 1,
+                  "n_higher": 0,
+                  "n_lower": 1,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "scenario_id": "moderate",
+      "changed_flip_rate": 0.32,
+      "variants": [
+        {
+          "variant_id": "reference",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 5
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 5
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 1,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 1,
+                  "total_refits": 6
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "variant_id": "frequent",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0.0021682181527354627,
+                  "mean_difference": 0.0011348972240504962,
+                  "minimum_difference": 0.0001015762953655297,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 2,
+                  "mean_difference": 2,
+                  "minimum_difference": 2,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 9
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0.006322402534479715,
+                  "mean_difference": 0.0032385236656703315,
+                  "minimum_difference": 0.00015464479686094768,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 2,
+                  "mean_difference": 2,
+                  "minimum_difference": 2,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 9
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": -0.003587432620565628,
+                  "mean_difference": -0.007520538391051865,
+                  "minimum_difference": -0.011453644161538101,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 3,
+                  "mean_difference": 2.5,
+                  "minimum_difference": 2,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 1,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 0,
+                    "mean_waves": 0,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 1,
+                  "total_refits": 11
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "variant_id": "longer_window",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0.008332919276988926,
+                  "mean_difference": 0.007722533045205343,
+                  "minimum_difference": 0.00711214681342176,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 5
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0.01055102583320816,
+                  "mean_difference": 0.010028375610982007,
+                  "minimum_difference": 0.009505725388755853,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 0,
+                  "total_refits": 5
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0.030775314397337994,
+                  "mean_difference": 0.017594193588354914,
+                  "minimum_difference": 0.004413072779371835,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 2,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 2,
+                  "n_postchange_refit": 2,
+                  "n_prechange_refit": 1,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": {
+                    "maximum_waves": 1,
+                    "mean_waves": 0.5,
+                    "minimum_waves": 0,
+                    "n_updated": 2
+                  },
+                  "total_prechange_refits": 1,
+                  "total_refits": 6
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "variant_id": "unsupported",
+          "conditions": {
+            "observation_loss": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "regime_change": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": -2,
+                  "mean_difference": -2.5,
+                  "minimum_difference": -3,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": -2,
+                  "mean_difference": -2.5,
+                  "minimum_difference": -3,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": -3,
+                  "mean_difference": -3,
+                  "minimum_difference": -3,
+                  "n_available": 2,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 2,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ],
+            "stationary": [
+              {
+                "horizon": 1,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 2,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              },
+              {
+                "horizon": 3,
+                "late_origins": {
+                  "maximum_difference": null,
+                  "mean_difference": null,
+                  "minimum_difference": null,
+                  "n_available": 0,
+                  "n_equal": 0,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "logical_fit_difference": {
+                  "maximum_difference": 0,
+                  "mean_difference": 0,
+                  "minimum_difference": 0,
+                  "n_available": 2,
+                  "n_equal": 2,
+                  "n_higher": 0,
+                  "n_lower": 0,
+                  "n_planned": 2
+                },
+                "refit_timing": {
+                  "n_any_refit": 0,
+                  "n_postchange_refit": 0,
+                  "n_prechange_refit": 0,
+                  "n_trajectories": 2,
+                  "postchange_refit_delay_among_updated": null,
+                  "total_prechange_refits": 0,
+                  "total_refits": 0
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "declared_prior_seeds": [
+    101,
+    102,
+    103,
+    104,
+    201,
+    202,
+    203,
+    204,
+    301,
+    302,
+    303,
+    304,
+    401,
+    402,
+    403,
+    411,
+    412,
+    413,
+    421,
+    422,
+    423,
+    501,
+    502,
+    503,
+    511,
+    512,
+    513,
+    521,
+    522,
+    523,
+    601,
+    602,
+    603,
+    611,
+    612,
+    613,
+    621,
+    622,
+    623,
+    701,
+    702,
+    711,
+    712,
+    721,
+    722,
+    801,
+    802,
+    811,
+    812,
+    821,
+    822
+  ],
+  "seed_source": "prior native run 60 seed record plus R6f.5b registered sensitivity test at exact HEAD"
+}
