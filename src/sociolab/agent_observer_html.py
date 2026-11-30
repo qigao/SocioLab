@@ -99,10 +99,15 @@ function showInstitutions(frame){
  for(const p of frame.institutional)tableRow(body,[p.organizer+" / "+p.activity_type,p.status,p.attended.join(", ")+" ("+p.attended.length+"/"+p.invited.length+")",p.capacity,p.resource_used+" / "+p.resource_budget,p.resource_remaining,p.evidence_record_id]);
  if(!frame.institutional.length)tableRow(body,["No recorded activity opportunity","—","—","—","—","—","—"]);
 }
-function involves(payload,name){return ["actor","source","target","entity_id"].some(k=>payload[k]===name)||Array.isArray(payload.invited)&&payload.invited.includes(name)}
+function involves(event,name,events){
+ const payload=event.payload;
+ if(["actor","source","target","entity_id"].some(k=>payload[k]===name)||Array.isArray(payload.invited)&&payload.invited.includes(name)||Array.isArray(payload.actors)&&payload.actors.includes(name))return true;
+ if(payload.interaction_record_id){const parent=events.find(e=>e.record_id===payload.interaction_record_id);return !!parent&&(parent.payload.actor===name||parent.payload.target===name)}
+ return false;
+}
 function showEvents(frame){
  const body=$("events");body.replaceChildren();
- const selected=frame.events.filter(e=>filter.value==="all"||involves(e.payload,actor.value));
+ const selected=frame.events.filter(e=>filter.value==="all"||involves(e,actor.value,frame.events));
  for(const e of selected)tableRow(body,[e.receipt+" / "+e.record_id,e.kind,JSON.stringify(e.payload),e.evidence_ref]);
  if(!selected.length)tableRow(body,["—","No matching event","—","—"]);
 }
