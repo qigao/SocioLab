@@ -8,6 +8,7 @@ over another person.
 """
 from itertools import groupby
 from . import agent_organization_relations as organization_relations
+from . import agent_joint_activities as joint_activities
 
 MAX_INVITEES=7
 MAX_RESPONSES=8
@@ -57,6 +58,9 @@ def _motion_terms(motion,members):
                 len(charter.encode("utf-8"))>1024 or terms["activity_rule"] not in ACTIVITY_RULES):
             raise ValueError("invalid collective constitution terms")
         return
+    if motion["kind"] in joint_activities.KINDS:
+        joint_activities.validate_terms(motion["kind"],terms)
+        return
     if motion["kind"] in organization_relations.KINDS:
         organization_relations.validate_terms(motion["kind"],terms)
         return
@@ -98,6 +102,7 @@ def _vote_terms(vote,motion):
     if motion["kind"]!="activity" and units!=0:
         raise ValueError("constitution votes cannot pledge resources" if motion["kind"]=="constitution"
             else "organization relation votes cannot pledge resources" if motion["kind"] in organization_relations.KINDS
+            else "joint activity votes cannot pledge resources" if motion["kind"] in joint_activities.KINDS
             else "agreement votes cannot pledge resources")
 
 
@@ -136,6 +141,9 @@ def agreement_options(groups,group_id):
 
 def _external_relation_reference(motion,groups):
     kind=motion["kind"]
+    if kind in joint_activities.KINDS:
+        joint_activities.validate_reference(motion,groups)
+        return
     if kind in organization_relations.KINDS:
         organization_relations.validate_reference(motion,groups)
         return
@@ -171,7 +179,8 @@ def organization_network(groups):
     return {"nodes":nodes,"memberships":memberships,"agreements":agreements,
         "edges":[{"source":a["source"],"target":a["target"],"offer_record_id":a["offer_record_id"],
             "acceptance_record_id":a["acceptance_record_id"]} for a in agreements if a["status"]=="active"],
-        **organization_relations.network(by_id,agreements)}
+        **organization_relations.network(by_id,agreements),
+        "joint_activities":joint_activities.network(by_id)}
 
 
 def _resolve_agreements(groups,at):
@@ -233,14 +242,17 @@ def _resolve_agreements(groups,at):
 
 
 def approved_activities(groups):
-    """One already ratified motion per group, available for the next tick."""
+    """Already ratified individual or joint institutional opportunities for the next tick."""
     result=[]
     for group in groups:
         for motion in group["motions"]:
             if motion["status"]=="approved":
-                result.append({"organizer":ORGANIZER_PREFIX+group["proposal_record_id"],
+                joint=motion["kind"]=="joint_activity_offer"
+                result.append({"organizer":ORGANIZER_PREFIX+("joint:"+motion["motion_record_id"] if joint
+                        else group["proposal_record_id"]),
                     "motion_record_id":motion["motion_record_id"],
-                    "opportunity":{**motion["terms"],"invited":list(motion["electorate"])}})
+                    "opportunity":joint_activities.opportunity(motion) if joint else
+                        {**motion["terms"],"invited":list(motion["electorate"])}})
     return sorted(result,key=lambda item:item["organizer"])
 
 
@@ -278,19 +290,22 @@ def _execute_approved(groups,rows,at):
         group,motion=next((g,m) for g in groups.values() for m in g["motions"] if m["motion_record_id"]==key)
         attendance=[r["payload"] for r in rows if r["kind"]=="participation.observed"
             and r["payload"]["activity"]==activity]
-        if sorted(p["actor"] for p in attendance)!=motion["electorate"]:
+        if sorted(p["actor"] for p in attendance)!=item["opportunity"]["invited"]:
             raise ValueError("collective activity requires one attendance outcome per authorized member")
         attendees=[p["actor"] for p in attendance if p["status"]=="attended"]
-        terms=motion["terms"]
+        terms=item["opportunity"]
         used=len(attendees)*terms["resource_per_attendee"]
         if (len(attendees)>terms["capacity"] or used>terms["resource_budget"] or
                 actual[0]["status"]!=("held" if attendees else "cancelled")):
             raise ValueError("collective attendance exceeds its ratified terms")
         if motion["approved_tick"]+1!=at:
             raise ValueError("collective activity must execute in the next tick")
-        treasury=group["treasury"]
-        treasury["spent"]+=used
-        treasury["reserved"]-=terms["resource_budget"]
+        if motion["kind"]=="joint_activity_offer":
+            joint_activities.settle(groups,motion,used,attendees)
+        else:
+            treasury=group["treasury"]
+            treasury["spent"]+=used
+            treasury["reserved"]-=terms["resource_budget"]
         motion.update(status="executed",executed_tick=at,activity=activity,
             execution_record_id=row["record_id"],resource_used=used)
     if (sorted(offers,key=lambda p:p["organizer"])!=sorted(expected_offers,key=lambda p:p["organizer"])
@@ -356,7 +371,7 @@ def _resolve_governance(groups,motions,votes,proposals,at):
                 motion.update(status="adopted",approved_tick=at)
             elif motion["kind"]=="agreement_offer":
                 motion.update(status="offered",approved_tick=at)
-            elif motion["kind"] in (*AGREEMENT_KINDS,*organization_relations.KINDS):
+            elif motion["kind"] in (*AGREEMENT_KINDS,*organization_relations.KINDS,*joint_activities.KINDS):
                 motion.update(status="ratified",approved_tick=at)
             else:
                 pledged=sum(v["resource_units"] for v in motion["votes"].values())
@@ -425,6 +440,7 @@ def collective_state(records,tick):
         _resolve_governance(groups,motions,votes,proposals,at)
         _resolve_agreements(groups,at)
         organization_relations.resolve(groups,at)
+        joint_activities.resolve(groups,at,_available)
         for record in rows:
             if record["kind"]!=PROPOSAL:
                 continue
@@ -454,6 +470,8 @@ def personal_collectives(groups,actor):
         "can_propose_motion":can_propose_motion(group,actor),
         "agreement_options":agreement_options({g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
         "organization_relation_options":organization_relations.options(
+            {g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
+        "joint_activity_options":joint_activities.options(
             {g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
         "allowed_motion_votes":[m["motion_record_id"] for m in group["motions"] if can_vote(m,actor)]}
         for group in groups

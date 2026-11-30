@@ -93,13 +93,13 @@ def validate_reference(motion,groups):
         raise ValueError("organization relation motion is not eligible at the prior committed tick")
 
 
-def _authorization(group,motion):
+def authorization(group,motion):
     return {"motion_record_id":motion["motion_record_id"],
         "electorate":list(motion["electorate"]),
         "constitution_record_id":motion["constitution_record_id"]}
 
 
-def _authorized(group,authorization):
+def authorized(group,authorization):
     return (group["status"]=="formed" and group["members"]==authorization["electorate"]
         and group["constitution_record_id"]==authorization["constitution_record_id"])
 
@@ -139,11 +139,11 @@ def resolve(groups,at):
     for key,(source,offer) in alliances.items():
         parties=_parties(source,offer)
         if offer["status"]=="ratified":
-            offer.update(status="offered",authorizations={source["proposal_record_id"]:_authorization(source,offer)},
+            offer.update(status="offered",authorizations={source["proposal_record_id"]:authorization(source,offer)},
                 members=[],departures=[],decision_record_ids=[])
         if offer["status"]=="offered":
             if (any(groups[p]["status"]!="formed" for p in parties) or
-                    any(not _authorized(groups[p],auth) for p,auth in offer["authorizations"].items())):
+                    any(not authorized(groups[p],auth) for p,auth in offer["authorizations"].items())):
                 offer.update(status="cancelled_authority",ended_tick=at)
         decisions=sorted(actions.get(key,[]),key=lambda item:item[0]["proposal_record_id"])
         if offer["status"]=="offered":
@@ -159,7 +159,7 @@ def resolve(groups,at):
                         m["status"]="cancelled_relation"
             else:
                 for g,m in decisions:
-                    offer["authorizations"][g["proposal_record_id"]]=_authorization(g,m)
+                    offer["authorizations"][g["proposal_record_id"]]=authorization(g,m)
                     _finish(m,at)
                 if set(offer["authorizations"])==set(parties):
                     offer.update(status="active",members=parties,activated_tick=at)
@@ -228,4 +228,7 @@ def public_context(network):
             for s in network["stance_edges"]],
         "alliances":[{"alliance":a["offer_record_id"],"members":a["members"],"purpose":a["purpose"]}
             for a in network["alliances"] if a["status"]=="active"],
-        "resource_flows":[{k:f[k] for k in ("source","target","units")} for f in network["resource_flows"]]}
+        "resource_flows":[{k:f[k] for k in ("source","target","units")} for f in network["resource_flows"]],
+        "joint_activities":[{k:a[k] for k in ("offer_record_id","activity_type","relation_record_id",
+            "status","allocations","invited","attended","activity","resource_used","charges","executed_tick")}
+            for a in network["joint_activities"] if a["status"] in ("approved","executed")][-8:]}

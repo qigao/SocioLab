@@ -17,7 +17,7 @@ from .agent_experiments import _case
 from .agent_observer_html import render_society_html
 
 MAX_JOURNAL_BYTES=64*1024*1024
-UPDATE_SCHEMA="sociolab.agent-society-update.v3"
+UPDATE_SCHEMA="sociolab.agent-society-update.v4"
 
 
 class _JournalObserver:
