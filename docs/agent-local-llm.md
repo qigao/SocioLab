@@ -90,7 +90,7 @@ the current contract; there is no old-signature fallback. An offered
 activity may still have no participants, and a decline must not
 invent an activity.
 
-The current v6 local-run configuration requires `memory_ticks` (1–32) and
+The current v7 local-run configuration requires `memory_ticks` (1–32) and
 `public_agenda` (one public description or null per round). Each
 personal context includes its own interaction, state and message
 history restricted to the declared inclusive recent-tick window;
@@ -406,9 +406,8 @@ remain distinct future extensions.
 The group charter and member-approved governance rule continue to
 exist between activities. Resource ownership is now also persistent,
 rather than reconstructing a new budget from scratch for every
-activity. Current journal revision v8, LLM configuration/run schema
-v6 and observer schema v7 supersede the previous single-use resource
-contract.
+activity. S2b.5a introduced journal revision v8, LLM configuration/run schema
+v6 and observer schema v7; S2b.5b supersedes these.
 
 A collective motion additionally specifies `resource_budget`, an
 explicit requested allocation of 0–1,000,000 abstract resource units.
@@ -457,6 +456,67 @@ The extended eighteen-round deterministic governance fixture expects:
 
 The existing governance fixture exports `AGENT_TREASURY_JSON`,
 canonical journals and the standalone observer under
-`simulated-society/governance/`. These extended results are acceptance
-expectations until the corresponding native CI completes. No live
-LLM service is required.
+`simulated-society/governance/`. Native CI #109 confirmed the extended eighteen-round fixture and all
+75 focused tests. No live LLM service is required.
+
+
+## S2b.5b — Evolving organizational charters and approval rules
+
+Organizations no longer have an immutable purpose or activity approval
+rule. Current journal revision v9, LLM configuration/run schema v7,
+and observer schema v8 directly supersede their previous contracts.
+The founding proposal declares the first charter and initially uses
+unanimous activity approval. A constitution history preserves that
+original declaration and later adopted amendments by exact source
+record and effective tick; organizational activity starts only after
+the group forms.
+
+There is one collective motion API: a motion has proposal_record_id,
+kind and terms. An activity motion has kind `activity` and terms
+(activity_type, capacity, resource_budget, resource_per_attendee).
+A constitution motion has kind `constitution` and terms
+(charter, activity_rule). Current callers migrate directly. A motion
+freezes the eligible electorate, the governing constitution record ID
+and the applicable approval rule at admission.
+
+Constitution changes always require unanimous approval and no resource
+pledges. Rejecting an amendment leaves the charter and rule unchanged.
+A successful amendment takes effect in the committed tick in which
+the final approval is recorded; it does not generate an activity.
+The next tick sees the new constitution. Ordinary activity rules are
+`unanimous` (any rejection vetoes) or `majority` (wait for every
+member of the frozen electorate to vote, then require strictly more
+than half to approve). An omitted vote remains pending, not implicit
+approval, rejection or abstention. Even under majority governance
+each person's decision to contribute and attend remains voluntary.
+A majority cannot override the unanimous constitution amendment rule.
+
+The existing ownership and funding contract remains unchanged:
+only funded approved activity motions credit pledges and reserve an
+allocation; rejection or membership invalidation credits nothing.
+A constitution amendment cannot credit resources, spend resources,
+alter individual state, manufacture relationships or authorize a
+different motion. Membership changes still invalidate pending
+motions. Simultaneous competing motions remain explicitly blocked.
+
+The new seventeen-round deterministic fixture exercises a rejected
+amendment, unanimous adoption of majority activity approval, staged
+votes under the new rule, a 2–1 approved and funded workshop with
+two actual attendees, a subsequent amendment veto despite majority
+activity governance, unanimous restoration of the original approval
+rule, and a rejected activity under restored unanimity. Expected
+constitution history effective ticks are 1, 6 and 14. It verifies
+the old constitution remains visible during a pending/rejected
+amendment, the exact historical constitution binds later motions,
+constitution votes cannot pledge resources, tampering with historical
+authorization is rejected, and replay preserves the complete journal.
+Only one collective activity executes, contributing and spending
+four units. The test exports AGENT_CONSTITUTION_JSON and the original
+observer and journal under simulated-society/constitution/.
+These are acceptance expectations until native CI completes.
+
+This phase enables member-authorized organizational purpose and rule
+evolution, not arbitrary executable charters, general political
+governance or organization-to-organization agreements. The next
+phase adds explicit inter-organization agreements with both parties'
+authorization and conserved resource transfers.
