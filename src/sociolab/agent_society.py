@@ -108,7 +108,7 @@ def observe_society(dataset,tick):
         communication=materialize_snapshot(dataset,{**common,"layer":"communication",
             "mode":"events","directed":True,"actions":["utterance","reply"]})
         points=[r for r in dataset.as_known() if r["occurred_at"]==tick]
-        status={r["payload"]["activity"]:r["payload"]["status"] for r in points
+        descriptions={r["payload"]["activity"]:r["payload"] for r in points
             if r["kind"]=="activity.observed"}
         participants={}
         for r in points:
@@ -121,7 +121,9 @@ def observe_society(dataset,tick):
             p=r["payload"]
             attended=sorted(participants.get(p["activity"],[]))
             used=len(attended)*p["resource_per_attendee"]
-            institutional.append({**p,"status":status[p["activity"]],"attended":attended,
+            description=descriptions[p["activity"]]
+            institutional.append({**p,"activity_type":description["activity_type"],
+                "status":description["status"],"attended":attended,
                 "resource_used":used,"resource_remaining":p["resource_budget"]-used,
                 "evidence_record_id":r["record_id"]})
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
