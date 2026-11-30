@@ -11,6 +11,7 @@ from . import network_interference as ni
 from . import network_policy_diffusion as diffusion
 from . import network_propagation_observation as propagation
 from .dataset import NetworkDataset
+from .observation_alignment import _LiveObservationReader
 from .semantic_llm import _digest
 from .tracking_store import _locked_store
 
@@ -304,3 +305,194 @@ def _rolling_report(plan,calibration,cursors,snapshots,forecasts,statuses,select
         "qualification_status":"NOT_ESTABLISHED"}
     result["result_hash"]=_digest(result)
     return result
+
+
+LIVE_REPORT="sociolab.network-propagation-rolling-live.v1"
+
+
+def _live_points(reader,frozen,pins,stream):
+    protocol,_=ni.op._replay(frozen)
+    wanted=ni._selected_sequences(pins,len(protocol["waves"]),0)
+    def capture(state,bound,i,cursor):
+        wave=bound["waves"][i]
+        return ni._capture_point(state,bound,wave,wave["receipt_deadline"],cursor)
+    _,head=reader._read_points(wanted,pins,lambda state:protocol,capture,
+        visit=lambda state:ni._check_record_state(state,frozen,stream))
+    if reader._state["withdrawal"]:
+        raise ValueError("R5 withdrawal requires governance review before rolling propagation")
+    return [(p[0] if stream=="relation" else p[1],p[2])
+        for i in range(len(pins)) for p in [reader._selected[i]]],head
+
+
+def _merge_trial_scores(rows,selected,steps):
+    """Combine existing exact sufficient bin counts, never rescore actors."""
+    result={}
+    for key in ("seed_persistence","fixed_topology","current_topology"):
+        denominator=1 if key=="seed_persistence" else selected["probability_denominator"]
+        def merge(items):
+            bins=[[0,0] for _ in range(denominator+1)]
+            for row in items:
+                for bucket,observed in zip(bins,row["reliability"]):
+                    bucket[0]+=observed["scored_cells"]
+                    bucket[1]+=observed["positive_outcomes"]
+            return propagation._score(bins,denominator,
+                sum(r["known_outcome_cells"] for r in items),
+                sum(r["planned_cells"] for r in items),
+                sum(r["missing_forecast_cells"] for r in items))
+        result[key]={"horizons":[{"step":i+1,**merge([r[key]["horizons"][i] for r in rows])}
+            for i in range(steps)],"pooled":merge([r[key]["pooled"] for r in rows])}
+    return result
+
+
+class RollingPropagationConsumer:
+    """Caller-driven same-account live comparison after a closed calibration.
+
+    Source services are sampled independently. There is no atomic multi-store
+    timestamp, background worker, fallback to stopped reads or retroactive
+    issuance. The caller pins each closed receipt and retains preassignment
+    topology artifacts. Score a trial once all its target horizons close.
+    """
+    def __init__(self,path,plan,calibration,calibration_forecasts,*,sources,
+            adoption_sources,topology_source,addresses):
+        self._path=Path(path).absolute()
+        self._plan=deepcopy(plan)
+        self._calibration=deepcopy(calibration)
+        self._calibration_forecasts=deepcopy(calibration_forecasts)
+        parent=plan["propagation_plan"]
+        self._record=propagation._record_plan(parent["diffusion_plan"])
+        roots,adoption,topology=_roots(path,parent,sources,adoption_sources,topology_source)
+        ni.op._fields(addresses,"assignment receipt adoption topology","live rolling source addresses")
+        if type(addresses["adoption"]) is not list or len(addresses["adoption"])!=len(adoption):
+            raise ValueError("one service address per adoption journal required")
+        self._readers={role:_LiveObservationReader(roots[role],addresses[role])
+            for role in ("assignment","receipt")}
+        self._readers["topology"]=_LiveObservationReader(topology,addresses["topology"])
+        self._adoption=[_LiveObservationReader(root,address)
+            for root,address in zip(adoption,addresses["adoption"])]
+        self._snapshots=[]
+        self._selected=None
+        self._forecasts={}
+        self._scores={}
+        self._looks={}
+        self._failed=False
+
+    def refresh(self,*,cursors,snapshots):
+        if self._failed:
+            raise ValueError("rolling consumer failed; a new consumer cannot recover missed issuance")
+        try:
+            return self._refresh(cursors,snapshots)
+        except Exception:
+            # A failed cross-source sample must not publish partial scores.
+            # The instance is terminal: no guessed recovery or fallback.
+            self._failed=True
+            self._forecasts.clear()
+            self._scores.clear()
+            self._looks.clear()
+            self._snapshots.clear()
+            self._readers.clear()
+            self._adoption.clear()
+            self._calibration_forecasts.clear()
+            self._calibration=None
+            self._selected=None
+            raise
+
+    def _refresh(self,cursors,snapshots):
+        plan=self._plan
+        parent=plan["propagation_plan"]
+        start=parent["calibration_trial_count"]
+        steps=parent["steps"]
+        ni.op._fields(cursors,"assignment receipt adoption","live rolling receipt prefixes")
+        count=len(cursors["assignment"])
+        lengths=[len(p) for p in cursors["adoption"]]
+        if (not start<=count<=len(self._record["schedule"]) or len(cursors["receipt"])!=count or
+                len(lengths)!=steps+1 or lengths[0]!=count or
+                any(not count-1<=k<=count or k<start for k in lengths) or
+                lengths!=sorted(lengths,reverse=True) or len(snapshots)!=count):
+            raise ValueError("live rolling requires aligned closed input and consecutive target prefixes")
+        if snapshots[:len(self._snapshots)]!=self._snapshots:
+            raise ValueError("previously pinned rolling topology snapshots cannot change")
+        baseline,logging,draws=ni._verify_record_design(self._path,self._record,require_current=False)
+        rebuilt,dataset=_prepare(parent,baseline,logging,plan["topology_protocol"])
+        if rebuilt!=plan:
+            raise ValueError("rolling topology plan does not replay exactly")
+        allocations=logging
+        records={}
+        samples=[]
+        def sample(reader,frozen,pins,stream):
+            rows,head=_live_points(reader,frozen,pins,stream)
+            samples.append((reader,head,pins))
+            return rows
+        for role in ("assignment","receipt"):
+            records[role]=sample(self._readers[role],self._record["source_protocols"][role],
+                cursors[role],"behavior")
+        records["adoption"]=[sample(reader,frozen,pins,"behavior")
+            for reader,frozen,pins in zip(self._adoption,parent["adoption_protocols"],cursors["adoption"])]
+        pins=[s["topology_cursor"] for s in snapshots]
+        rows=sample(self._readers["topology"],plan["topology_protocol"],pins,"relation")
+        if snapshots!=_snapshots(plan,dataset,rows,pins,cursors["assignment"][:-1]):
+            raise ValueError("rolling topology snapshots do not replay exactly")
+        for i,row in enumerate(records["assignment"]):
+            ni._recorded_allocation(row[0],draws[i])
+        if self._selected is None:
+            prefix={"assignment":cursors["assignment"][:start],"receipt":cursors["receipt"][:start],
+                "adoption":[p[:start] for p in cursors["adoption"]]}
+            statuses=propagation._verified_forecasts(dataset,allocations,parent,records,prefix,
+                self._calibration_forecasts)
+            if self._calibration!=propagation._calibration(dataset,parent,records,prefix,
+                    self._calibration_forecasts,statuses):
+                raise ValueError("propagation calibration artifact does not replay exactly")
+            selected=self._calibration["selected_model"]
+            if selected is None or selected["model_id"]=="seed_persistence":
+                raise ValueError("rolling comparison requires a frozen propagation candidate")
+            self._selected=deepcopy(selected)
+        selected=self._selected
+        self._snapshots=deepcopy(snapshots)
+        # Current origin is the sole possible issuance. Every earlier
+        # unissued trial is permanently missed, not a late reconstruction.
+        origin=count-1
+        for i in range(start,origin):
+            self._forecasts.setdefault(i,None)
+        if origin>=start and origin not in self._forecasts:
+            if lengths[1:]!=[count-1]*steps:
+                self._forecasts[origin]=None
+            elif all(head==(p[-1] if p else None) for _,head,p in samples):
+                status=_eligibility(allocations,records,snapshots,origin)
+                if status!="ELIGIBLE":
+                    self._forecasts[origin]=None
+                else:
+                    forecast=_make_pair(dataset,plan,self._calibration,records,cursors,snapshots,origin,selected)
+                    # Reject a changed vector during model execution; this
+                    # is a sampled-head check, not a distributed transaction.
+                    if any(reader._sample_head()[1]!=head for reader,head,_ in samples):
+                        raise ValueError("rolling issuance source head advanced during prediction")
+                    self._forecasts[origin]=forecast
+        matured=min(lengths)
+        for i in range(start,matured):
+            self._forecasts.setdefault(i,None)
+            if i not in self._scores:
+                self._scores[i]=_score_pairs(dataset,parent,records,[self._forecasts[i]],i,i+1,selected)
+        for look in parent["validation_trial_counts"]:
+            if look>matured or look in self._looks:
+                continue
+            prefix={"assignment":cursors["assignment"][:look],"receipt":cursors["receipt"][:look],
+                "adoption":[p[:look] for p in cursors["adoption"]]}
+            forecasts=[self._forecasts[i] for i in range(start,look)]
+            statuses=[_eligibility(allocations,records,snapshots,i) for i in range(start,look)]
+            scores=_merge_trial_scores([self._scores[i] for i in range(start,look)],selected,steps)
+            self._looks[look]=_rolling_report(plan,self._calibration,prefix,snapshots[:look],
+                forecasts,statuses,selected,scores)
+        result={"schema":LIVE_REPORT,"profile":"SYNTHETIC_LIVE_ROLLING_PROPAGATION_ONLY",
+            "plan_hash":plan["plan_hash"],"calibration_hash":self._calibration["calibration_hash"],
+            "selected_model_id":selected["model_id"],
+            "sampled_heads":[head for _,head,_ in samples],
+            "pinned_trial_count":count,"matured_validation_trial_count":matured-start,
+            "trials":[{"trial_id":self._record["schedule"][i]["trial_id"],
+                "status":"ISSUED" if self._forecasts.get(i) is not None else
+                    "MISSED_OR_INELIGIBLE" if i in self._forecasts else "PENDING",
+                "forecast_hash":None if self._forecasts.get(i) is None else self._forecasts[i]["forecast_hash"],
+                "scored":i in self._scores} for i in range(start,count)],
+            "registered_looks":[self._looks[k] for k in parent["validation_trial_counts"] if k in self._looks],
+            "multi_source_atomic_sample":False,"individual_outcomes_exported":False,
+            "empirical_forecast_qualified":False,"qualification_status":"NOT_ESTABLISHED"}
+        result["result_hash"]=_digest(result)
+        return deepcopy(result)
