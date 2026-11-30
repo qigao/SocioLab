@@ -461,7 +461,8 @@ class AgentSocietyTest(unittest.TestCase):
         def offer(kind,invited,capacity,budget):
             return {"activity_type":kind,"invited":invited,"capacity":capacity,
                 "resource_budget":budget,"resource_per_attendee":2}
-        def workshop(dataset,tick):
+        def workshop(dataset,tick,public_context):
+            self.assertEqual(public_context,"The community has a shared room." if tick==1 else None)
             self.assertEqual(dataset.content_hash,journal.content_hash)
             prior=society.observe_society(dataset,tick-1)
             self.assertEqual(prior["tick"],tick-1)
@@ -470,7 +471,7 @@ class AgentSocietyTest(unittest.TestCase):
             if tick==2:
                 return offer("joint-task",list(actors),4,4)
             return offer("community-meeting",["A","C","D"],3,6)
-        def community(dataset,tick):
+        def community(dataset,tick,public_context):
             self.assertEqual(dataset.content_hash,journal.content_hash)
             if tick==1:
                 return offer("community-room",["A","D"],2,4)
@@ -483,6 +484,8 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(view["actor"],actor)
                 self.assertNotIn("other_actor_behavior",view)
                 tick=view["tick"]
+                self.assertEqual(view["public_context"],"The community has a shared room." if tick==1 else None)
+                self.assertEqual({r["payload"]["actor"] for r in view["state_history"]},{actor})
                 partners={
                     1:{"A":["B"],"B":["A"],"C":["B"],"D":["C"]},
                     2:{"B":["C"],"C":["B"]},
@@ -538,7 +541,8 @@ class AgentSocietyTest(unittest.TestCase):
         audits=[]
         for tick in range(1,4):
             previous=journal
-            journal,audit,bodies=society.advance_society(journal,social_policies,policies,bodies=bodies,received_at=LATER)
+            journal,audit,bodies=society.advance_society(journal,social_policies,policies,bodies=bodies,
+                public_context="The community has a shared room." if tick==1 else None,received_at=LATER)
             audits.append(audit)
             snapshots.append(society.observe_society(journal,tick))
             with patch.object(observation,"_frame",wraps=observation._frame) as build:
@@ -682,7 +686,7 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(lineage["start_tick"],1)
             self.assertEqual(lineage["experiment_initial_journal_hash"],fork.content_hash)
             self.assertFalse(lineage["future_source_records_inherited"])
-            def institution(dataset,tick):
+            def institution(dataset,tick,public_context):
                 self.assertEqual(dataset.content_hash,fork.content_hash)
                 self.assertEqual(tick,2)
                 return offer("alternative-workshop",["B","C"],2,budget)
@@ -721,7 +725,7 @@ class AgentSocietyTest(unittest.TestCase):
                 "goal":goal,"collaborate_with":[partner] if choice is not None else [],
                 "withdraw_from":[],"messages":messages}
         def scenario_spec(name,budget):
-            def institution(dataset,tick):
+            def institution(dataset,tick,public_context):
                 self.assertEqual(dataset.dataset_id,name)
                 return offer("scenario-workshop",["B","C"],2,budget)
             return {"run_id":name,"description":f"Resource budget {budget}",
@@ -877,10 +881,10 @@ class AgentSocietyTest(unittest.TestCase):
         forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
             "collaborate_with":[],"withdraw_from":[],"messages":[]}}
         with self.assertRaisesRegex(ValueError,"invitation"):
-            society.advance_society(journal,{"none":lambda dataset,tick:None},forged,bodies=bodies,received_at=LATER)
+            society.advance_society(journal,{"none":lambda dataset,tick,public_context:None},forged,bodies=bodies,received_at=LATER)
         self.assertEqual(journal.content_hash,before)
         with self.assertRaisesRegex(ValueError,"resource budget"):
-            society.advance_society(journal,{"bad":lambda dataset,tick:offer("invalid",["A"],1,-1)},
+            society.advance_society(journal,{"bad":lambda dataset,tick,public_context:offer("invalid",["A"],1,-1)},
                 policies,bodies=bodies,received_at=LATER)
         corrupt=dict(bodies)
         corrupt[next(iter(corrupt))]="different message"
@@ -966,6 +970,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(data)
         configuration={"schema":llm.CONFIG,"run_id":"llm-fictional-fixture","rounds":2,
+            "memory_ticks":1,"public_agenda":["A shared room is available.",None],
             "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
                 "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
             "social_agents":{"workshop":{"charter":"provide cooperation opportunities",
@@ -1003,7 +1008,15 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertNotIn("persona",c["context"])
                     self.assertNotIn("B-private-goal",json.dumps(c["context"],ensure_ascii=False))
                     self.assertNotIn("一起合作。",json.dumps(c["context"],ensure_ascii=False))
+                self.assertEqual(calls[0]["context"]["public_context"],"A shared room is available.")
+                self.assertEqual(calls[0]["context"]["own_decisions"],[])
+                self.assertEqual(calls[3]["context"]["memory_start_tick"],1)
+                self.assertEqual(calls[3]["context"]["public_context"],None)
+                self.assertEqual(calls[3]["context"]["own_decisions"],[
+                    {"tick":1,"organizer":"workshop","action":"offer","activity":calls[1]["context"]["perception"]["opportunities"][0]["activity"],"activity_status":"held"}])
+                self.assertEqual(calls[2]["context"]["perception"]["public_context"],"A shared room is available.")
                 self.assertEqual(calls[2]["context"]["perception"]["messages"],[])
+                self.assertEqual({r["occurred_at"] for r in calls[5]["context"]["perception"]["state_history"]},{1})
                 self.assertNotIn("B-private-persona",json.dumps(calls[1]["context"]))
                 self.assertEqual([m["text"] for m in calls[5]["context"]["perception"]["messages"]],
                     ["一起合作。"])
@@ -1011,6 +1024,9 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual([len(r["inference_traces"]) for r in private["rounds"]],[3,3])
                 observed=SocietyObserver().refresh(journal)
                 self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in observed["frames"]],[0,1,1])
+                self.assertEqual(observed["frames"][1]["public_context"]["description"],"A shared room is available.")
+                self.assertEqual(observed["frames"][2]["public_context"],None)
+                self.assertEqual([d["action"] for d in observed["frames"][1]["institution_decisions"]],["offer"])
                 self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
                     for f in observed["frames"]],[0,0,1])
                 self.assertEqual(set(private["bodies"].values()),{"一起合作。"})
