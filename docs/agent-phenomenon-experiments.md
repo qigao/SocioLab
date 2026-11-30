@@ -151,7 +151,8 @@ test expectations, not actual new native results. Viewer JS
 syntax parsed; full native and browser execution remain pending.
 S1b–S1e.1 corresponding exact-head runs remain unobserved.
 
-Next: move beyond rule-only examples to actual language-model
-personal and social policies and a larger independently acting
-fictional society. Dedicated pre-R7 evaluation removal audit
-remains outstanding.
+S2a.1: [local LLM personal and social agents](agent-local-llm.md)
+adds a real-server decision interface and incremental journal publication.
+Actual model inference acceptance and a larger independently acting
+society are next. Dedicated pre-R7 evaluation removal audit remains
+outstanding.
