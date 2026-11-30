@@ -7,6 +7,7 @@ derive a persistent fictional treasury; no membership creates authority
 over another person.
 """
 from itertools import groupby
+from . import agent_organization_relations as organization_relations
 
 MAX_INVITEES=7
 MAX_RESPONSES=8
@@ -55,6 +56,9 @@ def _motion_terms(motion,members):
         if (type(charter) is not str or not charter or charter.strip()!=charter or
                 len(charter.encode("utf-8"))>1024 or terms["activity_rule"] not in ACTIVITY_RULES):
             raise ValueError("invalid collective constitution terms")
+        return
+    if motion["kind"] in organization_relations.KINDS:
+        organization_relations.validate_terms(motion["kind"],terms)
         return
     if motion["kind"] in AGREEMENT_KINDS:
         if motion["kind"]=="agreement_offer":
@@ -131,6 +135,9 @@ def agreement_options(groups,group_id):
 
 def _agreement_reference(motion,groups):
     kind=motion["kind"]
+    if kind in organization_relations.KINDS:
+        organization_relations.validate_reference(motion,groups)
+        return
     if kind not in AGREEMENT_KINDS:
         return
     key=motion["proposal_record_id"]
@@ -162,7 +169,8 @@ def organization_network(groups):
             "resource_transferred":m.get("resource_transferred",0)})
     return {"nodes":nodes,"memberships":memberships,"agreements":agreements,
         "edges":[{"source":a["source"],"target":a["target"],"offer_record_id":a["offer_record_id"],
-            "acceptance_record_id":a["acceptance_record_id"]} for a in agreements if a["status"]=="active"]}
+            "acceptance_record_id":a["acceptance_record_id"]} for a in agreements if a["status"]=="active"],
+        **organization_relations.network(by_id,agreements)}
 
 
 def _resolve_agreements(groups,at):
@@ -347,7 +355,7 @@ def _resolve_governance(groups,motions,votes,proposals,at):
                 motion.update(status="adopted",approved_tick=at)
             elif motion["kind"]=="agreement_offer":
                 motion.update(status="offered",approved_tick=at)
-            elif motion["kind"] in AGREEMENT_KINDS:
+            elif motion["kind"] in (*AGREEMENT_KINDS,*organization_relations.KINDS):
                 motion.update(status="ratified",approved_tick=at)
             else:
                 pledged=sum(v["resource_units"] for v in motion["votes"].values())
@@ -415,6 +423,7 @@ def collective_state(records,tick):
                     group["members"]=[]
         _resolve_governance(groups,motions,votes,proposals,at)
         _resolve_agreements(groups,at)
+        organization_relations.resolve(groups,at)
         for record in rows:
             if record["kind"]!=PROPOSAL:
                 continue
@@ -443,6 +452,8 @@ def personal_collectives(groups,actor):
     return [{**group,"allowed_responses":allowed_responses(group,actor),
         "can_propose_motion":can_propose_motion(group,actor),
         "agreement_options":agreement_options({g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
+        "organization_relation_options":organization_relations.options(
+            {g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
         "allowed_motion_votes":[m["motion_record_id"] for m in group["motions"] if can_vote(m,actor)]}
         for group in groups
         if (group["status"]=="pending" and actor in group["consents"] or

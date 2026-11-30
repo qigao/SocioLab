@@ -545,3 +545,34 @@ by termination. No real money, debt, automatic person-to-person ties or
 implied authority over individuals. The personal schema exposes only
 eligible counterparty and offer IDs. Current journal v10, LLM configuration/run
 v8, observer v9 and current scenario/live contracts replace the earlier versions.
+
+
+### S2b.5d — organization stances and alliances
+
+Existing collective motions are the sole authorization mechanism. A
+unanimously ratified stance_declare records a directed competition or
+conflict from the declaring organization to a distinct formed target,
+with a purpose. It requires no target consent and creates no obligation,
+personal tie or automatic retaliation. One active stance per ordered
+pair and relation is allowed; stance_end is restricted to the declaring
+organization. Dissolution of either party terminates the stance.
+
+An alliance_offer names two to seven distinct formed counterparties.
+All parties, including the initiator, must independently and unanimously
+authorize the exact offer. A ratified alliance_decline or authorized
+withdrawal before activation cancels the entire pending offer and takes
+precedence over simultaneous acceptance. A pending alliance is cancelled
+when any party dissolves or a previously authorizing electorate or
+constitution changes. After activation a ratified alliance_exit or
+dissolution removes only the exiting member; the same alliance persists
+while at least two members remain. New participants require a new offer.
+No automatic pairwise cooperation, joint treasury or multilateral transfer
+is introduced. Bilateral transfers remain the sole resource-transfer path.
+All external relation motions require zero pledges.
+
+Organization context exposes previous committed active stances, alliances,
+bilateral cooperation and cumulative actual flows, without other groups'
+private ballots. Personal and external social agents may respond through
+their existing choices. The engine does not force behavior changes or
+infer debt, dependence or causation. Journal v11, LLM v9, observer v10,
+and scenario/live current contracts supersede earlier versions.

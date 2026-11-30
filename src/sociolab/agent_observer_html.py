@@ -5,7 +5,7 @@ import json
 def render_society_html(report,*,live=False):
     # The viewer is a private fictional observation artifact. Escape JSON
     # for a script-data context, and render every supplied label as text.
-    if live and report["schema"]=="sociolab.society-scenario-observation.v2":
+    if live and report["schema"]=="sociolab.society-scenario-observation.v3":
         raise ValueError("scenario comparison is an offline observation artifact")
     payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
@@ -49,7 +49,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter / rule</th><th>State</th><th>Consents</th><th>Current members</th><th>Resource account</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
-<section class="panel wide"><h2>Organization network and agreements</h2><p class="muted">Solid links are active bilateral agreements; dashed links are current voluntary membership. Resource units are fictional and transfers remain historical after termination.</p><svg id="organizations-graph" viewBox="0 0 640 240" role="img" aria-label="Organizations and membership" style="width:100%;max-height:300px"></svg><div class="scroll"><table><thead><tr><th>Parties / purpose</th><th>Status</th><th>Transferred / authorized</th><th>Activation / end</th><th>Source evidence</th></tr></thead><tbody id="agreements"></tbody></table></div></section>
+<section class="panel wide"><h2>Organization network and agreements</h2><p class="muted">Green links: active bilateral agreements. Blue dashed links: personal membership. Purple links: alliance membership. Amber/red arrows: declared competition/conflict. Resource transfers are historical, not inferred obligations.</p><svg id="organizations-graph" viewBox="0 0 640 300" role="img" aria-label="Organizations and membership" style="width:100%;max-height:300px"></svg><div class="scroll"><table><thead><tr><th>Parties / purpose</th><th>Status</th><th>Transferred / authorized</th><th>Activation / end</th><th>Source evidence</th></tr></thead><tbody id="agreements"></tbody></table></div><h3>Competition and conflict</h3><div class="scroll"><table><thead><tr><th>Source → target / purpose</th><th>Relation</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="organization-stances"></tbody></table></div><h3>Multilateral alliances</h3><div class="scroll"><table><thead><tr><th>Purpose / parties</th><th>Status</th><th>Authorized / current members</th><th>Departure history</th><th>Evidence</th></tr></thead><tbody id="organization-alliances"></tbody></table></div><h3>Observed resource flows</h3><div class="scroll"><table><thead><tr><th>Source → target</th><th>Cumulative transferred units</th><th>Evidence</th></tr></thead><tbody id="organization-flows"></tbody></table></div></section>
 <section class="panel wide"><h2>Collective governance</h2><p class="muted">Member-approved activities and persistent fictional resource accounts. No real financial assets.</p><div class="scroll"><table><thead><tr><th>Group / motion / rule</th><th>Motion state</th><th>Electorate / votes</th><th>Requested / credited / spent</th><th>Execution</th><th>Source evidence</th></tr></thead><tbody id="governance"></tbody></table></div></section>
 <section class="panel wide"><h2>Dialogue and negotiation</h2><p class="muted">Explicit declared speech acts, not inferred sentiment. Message bodies remain private.</p><div class="scroll"><table><thead><tr><th>Sender → recipient</th><th>Speech act</th><th>Topic</th><th>Reply to</th><th>Source evidence</th></tr></thead><tbody id="dialogue"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
@@ -59,7 +59,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <script>
 "use strict";
 const data=JSON.parse(document.getElementById("society-data").textContent);
-const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v2";
+const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v3";
 let frames=comparison?data.scenarios[0].frames:data.frames;
 const actors=frames[0].personal.map(p=>p.actor), ns="http://www.w3.org/2000/svg";
 const live=__SOCIETY_LIVE__;
@@ -190,9 +190,11 @@ function showOrganizations(frame){
  const network=frame.organization_network,root=$("organizations-graph"),body=$("agreements");
  root.replaceChildren();body.replaceChildren();
  const nodes=network.nodes,positions=new Map(),names=new Map(nodes.map(g=>[g.id,g.name]));
- nodes.forEach((g,i)=>positions.set(g.id,[40+560*(i+.5)/Math.max(1,nodes.length),52]));
+ const alliancePositions=new Map(),active=network.alliances.filter(a=>a.status==="active");
+ active.forEach((a,i)=>alliancePositions.set(a.offer_record_id,[40+560*(i+.5)/Math.max(1,active.length),38]));
+ nodes.forEach((g,i)=>positions.set(g.id,[40+560*(i+.5)/Math.max(1,nodes.length),137]));
  const people=frame.personal.map(p=>p.actor),personPositions=new Map();
- people.forEach((a,i)=>personPositions.set(a,[40+560*(i+.5)/Math.max(1,people.length),195]));
+ people.forEach((a,i)=>personPositions.set(a,[40+560*(i+.5)/Math.max(1,people.length),250]));
  for(const edge of network.memberships){
   const [x1,y1]=positions.get(edge.organization),[x2,y2]=personPositions.get(edge.person);
   svg(root,"line",{x1,y1,x2,y2,stroke:"#8ca9c0","stroke-dasharray":"4 4",opacity:.55});
@@ -202,14 +204,38 @@ function showOrganizations(frame){
   const line=svg(root,"line",{x1,y1,x2,y2,stroke:"#67d3a4","stroke-width":3});
   svg(line,"title",{},edge.offer_record_id+" · "+edge.acceptance_record_id);
  }
+ const defs=svg(root,"defs");
+ for(const [relation,color] of [["competition","#e2b477"],["conflict","#ee8585"]]){
+  const marker=svg(defs,"marker",{id:"organization-"+relation,markerWidth:8,markerHeight:8,refX:7,refY:3,orient:"auto"});
+  svg(marker,"path",{d:"M0 0 L7 3 L0 6 Z",fill:color});
+ }
+ for(const edge of network.stance_edges){
+  const [x1,y1]=positions.get(edge.source),[x2,y2]=positions.get(edge.target),color=edge.relation==="competition"?"#e2b477":"#ee8585",bend=edge.relation==="competition"?25:45;
+  const direction=Math.sign(x2-x1);
+  const line=svg(root,"path",{d:"M"+(x1+direction*10)+" "+y1+" Q"+((x1+x2)/2)+" "+(y1-bend)+" "+(x2-direction*12)+" "+y2,fill:"none",stroke:color,"stroke-width":2,"marker-end":"url(#organization-"+edge.relation+")"});
+  svg(line,"title",{},edge.relation+" · "+edge.declaration_record_id);
+ }
+ for(const edge of network.alliance_memberships){
+  const [x1,y1]=alliancePositions.get(edge.alliance),[x2,y2]=positions.get(edge.organization);
+  svg(root,"line",{x1,y1,x2,y2,stroke:"#bb9af7","stroke-width":2,opacity:.75});
+ }
+ for(const a of active){const [x,y]=alliancePositions.get(a.offer_record_id);svg(root,"polygon",{points:[(x)+","+(y-8),(x+8)+","+y,x+","+(y+8),(x-8)+","+y].join(" "),fill:"#bb9af7"});text(root,x,y-13,a.purpose,{"text-anchor":"middle","font-size":11});}
  for(const g of nodes){const [x,y]=positions.get(g.id);svg(root,"rect",{x:x-10,y:y-10,width:20,height:20,rx:4,fill:g.status==="formed"?"#67d3a4":"#87929f"});text(root,x,y-18,g.name,{"text-anchor":"middle","font-size":11});}
  for(const a of people){const [x,y]=personPositions.get(a);svg(root,"circle",{cx:x,cy:y,r:8,fill:"#69b3ed"});text(root,x,y+22,a,{"text-anchor":"middle","font-size":11});}
  for(const a of network.agreements)tableRow(body,[(names.get(a.source)||a.source)+" → "+(names.get(a.target)||a.target)+" / "+a.purpose,a.status,a.resource_transferred+" / "+a.resource_units,(a.activated_tick===null?"—":"T"+a.activated_tick)+" / "+(a.ended_tick===null?"—":"T"+a.ended_tick),[a.offer_record_id,a.acceptance_record_id,...a.termination_record_ids].filter(Boolean).join(" · ")]);
  if(!network.agreements.length)tableRow(body,["No agreements","—","—","—","—"]);
+ const stances=$("organization-stances"),alliances=$("organization-alliances"),flows=$("organization-flows"),name=id=>names.get(id)||id;
+ stances.replaceChildren();alliances.replaceChildren();flows.replaceChildren();
+ for(const a of network.stances)tableRow(stances,[name(a.source)+" → "+name(a.target)+" / "+a.purpose,a.relation,a.status,[a.declaration_record_id,a.termination_record_id].filter(Boolean).join(" · ")]);
+ if(!network.stances.length)tableRow(stances,["No declared stances","—","—","—"]);
+ for(const a of network.alliances)tableRow(alliances,[a.purpose+" / "+a.parties.map(name).join(", "),a.status,Object.keys(a.authorizations).map(name).join(", ")+" / "+a.members.map(name).join(", "),a.departures.map(d=>name(d.organization)+" T"+d.tick+" "+d.reason).join(", ")||"—",[a.offer_record_id,...Object.values(a.authorizations).map(v=>v.motion_record_id),...a.decision_record_ids,...a.departures.flatMap(d=>[d.motion_record_id,...d.evidence_record_ids])].filter(Boolean).join(" · ")]);
+ if(!network.alliances.length)tableRow(alliances,["No alliances","—","—","—","—"]);
+ for(const flow of network.resource_flows)tableRow(flows,[name(flow.source)+" → "+name(flow.target),flow.units,[...flow.offer_record_ids,...flow.acceptance_record_ids].join(" · ")]);
+ if(!network.resource_flows.length)tableRow(flows,["No settled resource flows","—","—"]);
 }
 function showGovernance(frame){
  const body=$("governance");body.replaceChildren();let count=0;
- for(const g of frame.collectives)for(const m of g.motions){count++;const votes=m.electorate.map(a=>a+": "+(m.votes[a]?(m.votes[a].approve?"approve "+m.votes[a].resource_units:"reject"):"pending")).join(", ");tableRow(body,[g.name+" / "+(m.kind==="activity"?m.terms.activity_type:m.kind==="constitution"?"constitution: "+m.terms.charter+" / "+m.terms.activity_rule:m.kind+": "+(m.terms.purpose??m.terms.offer_record_id))+" / "+m.approval_rule,m.status,votes,m.kind==="activity"?m.terms.resource_budget+" / "+m.credited_units+" / "+(m.resource_used??"—"):"—",m.kind==="constitution"?(m.approved_tick===null?"—":"adopted T"+m.approved_tick):(m.activity??"—"),m.motion_record_id+" · "+m.constitution_record_id+" · "+Object.values(m.votes).map(v=>v.vote_record_id).join(", ")+" · "+(m.execution_record_id??"—")]);}
+ for(const g of frame.collectives)for(const m of g.motions){count++;const votes=m.electorate.map(a=>a+": "+(m.votes[a]?(m.votes[a].approve?"approve "+m.votes[a].resource_units:"reject"):"pending")).join(", ");tableRow(body,[g.name+" / "+(m.kind==="activity"?m.terms.activity_type:m.kind==="constitution"?"constitution: "+m.terms.charter+" / "+m.terms.activity_rule:m.kind+": "+(m.terms.purpose??m.terms.offer_record_id??m.terms.declaration_record_id))+" / "+m.approval_rule,m.status,votes,m.kind==="activity"?m.terms.resource_budget+" / "+m.credited_units+" / "+(m.resource_used??"—"):"—",m.kind==="constitution"?(m.approved_tick===null?"—":"adopted T"+m.approved_tick):(m.activity??"—"),m.motion_record_id+" · "+m.constitution_record_id+" · "+Object.values(m.votes).map(v=>v.vote_record_id).join(", ")+" · "+(m.execution_record_id??"—")]);}
  if(!count)tableRow(body,["No collective motions","—","—","—","—","—"]);
 }
 function showDialogue(frame){
@@ -256,7 +282,7 @@ if(live){
    const response=await fetch("/updates?"+new URLSearchParams({after:String(after),anchor}),{cache:"no-store"});
    if(!response.ok)throw Error("Source rejected update (HTTP "+response.status+")");
    const update=await response.json();
-   if(update.schema!=="sociolab.agent-society-update.v2"||update.after!==after||update.anchor!==anchor||
+   if(update.schema!=="sociolab.agent-society-update.v3"||update.after!==after||update.anchor!==anchor||
       !Array.isArray(update.frames)||update.frames.some((f,i)=>f.tick!==after+i)||
       update.journal_hash!==(update.frames.length?update.frames[update.frames.length-1].journal_hash:anchor))
        throw Error("Observation prefix mismatch");

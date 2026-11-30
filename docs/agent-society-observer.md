@@ -167,3 +167,17 @@ treasuries separately expose member contributions, actual spending,
 transferred in/out, reservations and remaining balance. The deterministic
 fixture is fictional evidence only; it does not evaluate an LLM or infer
 real-world causal effects.
+
+
+### Competition, conflict and multilateral alliance observation (S2b.5d)
+
+The organization network contains distinct directed stance histories,
+active stance edges, alliance histories with exact authorizations,
+departures and active organization–alliance memberships. An alliance is
+represented by its own incidence node, not a fabricated clique. Actual
+bilateral resource transfers are accumulated by ordered organization pair
+and retain offer and acceptance IDs after termination. They describe
+observed resource flow, not inferred dependency. A new deterministic
+fixture follows three organizations, staged consent, coexistence of
+competition and conflict with an alliance, exit, declined alternative,
+dissolution and a personal policy responding on the following tick.
