@@ -93,18 +93,24 @@ class _ArchivedGate:
                 raise ValueError("journal bridge checkpoint budget exceeded")
             if any(path.name!=f"{i:08d}.json" for i,path in enumerate(paths)):
                 raise ValueError("observation checkpoint sequence has a gap")
+            # Exact file bytes, not timestamps or stat metadata, establish
+            # whether the complete authenticated prefix is unchanged.
             files=[_file_hash(path) for path in paths]
-            initial=receipts._read_checkpoint(paths[0],0)
-            frozen=initial["frozen"]
-            if frozen!=self.owner.plans[0]["frozen"]:
-                raise ValueError("store protocol differs from frozen network forecast plan")
-            saved=initial if len(paths)==1 else receipts._read_checkpoint(paths[-1],len(paths)-1)
-            # Only sequence zero carries the frozen protocol. Subsequent
-            # checkpoints carry requests, not another protocol copy.
-            # Reconstruct the same INSPECTED receipt using the initial
-            # protocol and exact final checkpoint, under the source lock.
-            receipt=receipts._receipt({"head":saved,"frozen":frozen},saved,"INSPECTED")
-            yield reader._checked_head(receipt),files,"LOCKED_JOURNAL"
+            yield None,files,"LOCKED_JOURNAL"
+
+    def _read_locked_head(self,sequence):
+        reader=self.owner.reader
+        root=reader._root
+        initial=receipts._read_checkpoint(root/"00000000.json",0)
+        frozen=initial["frozen"]
+        if frozen!=self.owner.plans[0]["frozen"]:
+            raise ValueError("store protocol differs from frozen network forecast plan")
+        saved=initial if sequence==0 else receipts._read_checkpoint(
+            root/f"{sequence:08d}.json",sequence)
+        # Only sequence zero carries the frozen protocol. Reconstruct the
+        # original inspected receipt under the still-held source lock.
+        receipt=receipts._receipt({"head":saved,"frozen":frozen},saved,"INSPECTED")
+        return reader._checked_head(receipt)
 
     def _summary(self,head):
         owner=self.owner
@@ -119,37 +125,51 @@ class _ArchivedGate:
             raise ValueError("window supervisor is closed or failed; reopen explicitly")
         try:
             with self._sample() as (sample,files,authority):
-                receipt,head=sample
                 index=owner.manifest["archive"]
                 prior=owner.manifest["anchor"]
-                if prior is not None and head["sequence"]<prior["sequence"]:
+                sequence=len(files)-1 if sample is None else sample[1]["sequence"]
+                if prior is not None and sequence<prior["sequence"]:
                     raise ValueError("archived observation head moved backwards")
-                if head["sequence"]>=bridge.MAX_CHECKPOINTS:
+                if sequence>=bridge.MAX_CHECKPOINTS:
                     raise ValueError("journal bridge checkpoint budget exceeded")
-                same=index is not None and head["sequence"]==prior["sequence"]
-                if same and (head!=prior or _digest(receipt)!=index["receipt_hash"]):
-                    raise ValueError("archived observation receipt differs at unchanged sequence")
+                same=index is not None and sequence==prior["sequence"]
+                if sample is not None:
+                    receipt,head=sample
+                    if same and (head!=prior or _digest(receipt)!=index["receipt_hash"]):
+                        raise ValueError("archived observation receipt differs at unchanged sequence")
                 # Each new process verifies the exact previously indexed
                 # bytes. Locked local governance always checks them; live
                 # unchanged-head checks retain the immutable-source contract.
                 if files is None and (not same or not self.verified):
                     files=[_file_hash(owner.reader._root/f"{i:08d}.json")
-                        for i in range(head["sequence"]+1)]
+                        for i in range(sequence+1)]
                 if index is not None and files is not None:
                     previous=index["files"]
                     if len(previous)!=prior["sequence"]+1 or files[:len(previous)]!=previous:
                         raise ValueError("authenticated archived receipt prefix differs")
                 if same:
+                    # For locked journals the complete ordered byte hashes
+                    # match under the writer lock. The authenticated index
+                    # already identifies the verified nonwithdrawn head;
+                    # decoding the initial and final JSON again adds no
+                    # information. Live service checks still use its actual
+                    # inspected receipt and withdrawal flag.
+                    head=prior if sample is None else head
                     if (owner.manifest["cursors"]!=self.pins or index["children"]!=owner.metadata or
-                            owner.manifest["withdrawn"] or receipt["withdrawal_seen"] or
+                            owner.manifest["withdrawn"] or
+                            (sample is not None and receipt["withdrawal_seen"]) or
                             any(item["withdrawn"] or item["report_hash"] is None for item in owner.metadata)):
                         raise ValueError("authenticated archived governance identity differs")
                     mode="UNCHANGED_HEAD" if self.verified else "AUTHENTICATED_INDEX"
                     self.verified=True
                     return self._summary(head),mode,0,authority
-                # New/unindexed head: exact replay checks pins, child
-                # anchors, and sticky withdrawal before index publication.
+                # New/unindexed head: decode the actual locked head if
+                # needed, then exact replay checks pins, child anchors and
+                # sticky withdrawal before index publication.
+                if sample is None:
+                    sample=self._read_locked_head(sequence)
                 owner._refresh(self.pins,sample=sample,archive_files=files)
+                head=sample[1]
                 self.verified=True
                 return self._summary(head),"EXACT_REPLAY",head["sequence"]+1,authority
         finally:
