@@ -1,5 +1,5 @@
 {
-  "schema": "sociolab.agent-llm-society.v11",
+  "schema": "sociolab.agent-llm-society.v12",
   "run_id": "community-workshop-constitution",
   "rounds": 4,
   "personal_agents": {

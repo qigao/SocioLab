@@ -2259,7 +2259,7 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertEqual(view["organization_context"]["resource_flows"][0]["units"],2)
                     advice={"goal":"conserve","strategy":"retain resources",
                         "rationale":"observed a settled transfer"}
-            return {"recommendation":advice}
+            return {"recommendation":advice,"delegated_activity":None}
 
         def policy(view):
             actor,tick=view["actor"],view["tick"]

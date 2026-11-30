@@ -5,13 +5,14 @@ about that fictional advisor's decision, never an authorized strategy or
 world action. The existing governance resolver alone adopts strategies.
 """
 from copy import deepcopy
+from . import agent_organization_delegation as delegation
 
 ADVICE="collective.strategy.advised"
 KIND="strategy"
 CONTENT_FIELDS={"goal","strategy","rationale"}
 TERMS_FIELDS=CONTENT_FIELDS|{"prior_strategy_record_id","advice_record_id"}
 ADVICE_FIELDS={"proposal_record_id","constitution_record_id","electorate",
-    "prior_strategy_record_id","recommendation"}
+    "prior_strategy_record_id","recommendation","delegated_activity"}
 MAX_ADVISORS=16
 
 
@@ -51,6 +52,7 @@ def validate_advice(payload):
         raise ValueError("organization advice requires a bounded electorate")
     if payload["recommendation"] is not None:
         validate_content(payload["recommendation"])
+    delegation.validate_choice(payload["delegated_activity"])
 
 
 def current(group):
@@ -130,6 +132,7 @@ def perception(group,observed,tick,public_context,organization_context):
         "activity_rule":group["activity_rule"],"members":list(group["members"]),
         "current_strategy":current(group),"recent_strategies":group["strategy_history"][-4:],
         "previous_advice":group["strategy_advice"],"treasury":group["treasury"],
+        "delegation":delegation.execution_options(group,tick,group["treasury"]["available"]),
         "recent_motions":[{k:m[k] for k in ("motion_record_id","kind","terms","status",
             "proposed_tick","approved_tick","executed_tick","activity","resource_used")}
             for m in group["motions"][-6:]],
@@ -152,9 +155,9 @@ def recommend(policy,groups,observed,tick,public_context,organization_context):
     for group in formed:
         view=perception(group,observed,tick,public_context,organization_context)
         choice=policy(deepcopy(view))
-        if type(choice) is not dict or set(choice)!={"recommendation"}:
-            raise ValueError("organization policy must return only recommendation or null")
-        payload={**binding(group),"recommendation":deepcopy(choice["recommendation"])}
+        if type(choice) is not dict or set(choice)!={"recommendation","delegated_activity"}:
+            raise ValueError("organization policy requires recommendation and delegated_activity choices")
+        payload={**binding(group),**deepcopy(choice)}
         validate_advice(payload)
         result.append(payload)
     return result
