@@ -129,3 +129,11 @@ mainline priorities.
 S1d.1: [synchronized society observation workbench](agent-society-observer.md)
 adds a read-only incremental observer and standalone HTML/JSON timeline.
 Next: live delivery, phenomenon discovery, and richer institutions when needed.
+
+
+S2b.2 extends the current fictional execution with explicit speech acts,
+exact reciprocal proposal references, previously delivered contacts,
+directed self-declared trust and a separate conflict-event layer.
+See [the dialogue contract and deterministic acceptance](agent-local-llm.md).
+The cooperation graph remains independent of speech acts and declared
+trust; only realized mutual cooperation changes its positive ties.
