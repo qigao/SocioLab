@@ -168,3 +168,46 @@ validity. Native CI #92 completed successfully on HEAD
 was covered cumulatively by that exact tree's focused native tests,
 not by independent successful checks of every historical PR.
 S2b.1 requires a new actual run before claiming any new observations.
+
+
+### S2b.1 native result and invitation contract repair
+
+[Native #93](https://github.com/qigao/SocioLab/actions/runs/46419489304)
+passed all 72 focused tests. The actual Qwen3 run committed three of
+four planned rounds before the fourth-round opportunity was rejected.
+The [retained partial evidence](experiments/2026-11-30-agent-society/native-run-93-partial-real-llm.json)
+records 18 committed decisions, cooperation edge counts 0/3/3/1,
+component counts 4/2/2/3, and B voluntarily withdrawing both prior
+ties despite attending the third activity. D remained isolated.
+This is partial observed evidence, not a successful complete run.
+
+The original error combined duplicate/ineligible invitations and a
+capacity-to-invitation-count bound; the rejected raw response was not
+retained, so its exact invalid field cannot be inferred. The old
+array grammar did not encode unique invitees, and the old capacity
+rule conflated available seats with invitation count.
+
+The current social LLM protocol represents an invitation with a
+first eligible actor and an exact boolean flag for each other actor.
+The grammar selects the matching actor-keyed object; the first
+invitee gets priority and additional invitees follow canonical
+roster order. Decode this explicit choice to the canonical ordered
+invitation list. Duplicate/unknown actor choices and malformed flags
+are rejected, never deduplicated or repaired. The first invitee
+makes every non-null proposal nonempty. Declining remains legal.
+
+Seat capacity is the declared number of available seats, bounded
+by the institution and society roster; fewer invitations than seats
+is valid. It is neither reduced to the invitation count nor used to
+invite additional people. Only explicitly invited people who elect
+to attend may consume seats and resources. Resource ceilings,
+voluntary cooperation and withdrawal semantics are unchanged.
+The original admission error is now separated by invalid field.
+
+The focused HTTP fixture additionally checks an offer with one
+invitee and two seats, preserves the declared capacity and observes
+exactly one attendee. It checks ordered priority selection and
+rejects a flag for the already selected first invitee. Actual local
+model execution on the revised invitation contract still requires
+a new exact-head successful CI. No mandatory emergence or model
+evaluation, no retries or substitute decisions.
