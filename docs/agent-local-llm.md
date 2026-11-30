@@ -90,7 +90,7 @@ the current contract; there is no old-signature fallback. An offered
 activity may still have no participants, and a decline must not
 invent an activity.
 
-The v2 local-run configuration requires `memory_ticks` (1–32) and
+The current v3 local-run configuration requires `memory_ticks` (1–32) and
 `public_agenda` (one public description or null per round). Each
 personal context includes its own interaction, state and message
 history restricted to the declared inclusive recent-tick window;
@@ -216,3 +216,57 @@ exactly one attendee. It checks ordered priority selection and
 rejects a flag for the already selected first invitee. Real model experiments using the revised invitation contract remain optional
 research runs. The deterministic contract test is the required gate.
 No mandatory emergence or model evaluation, no retries or substitute decisions.
+
+
+## S2b.2 — Dialogue, negotiation and declared trust
+
+Every personal decision now explicitly includes `trust_updates`, an
+object mapping eligible actor IDs to self-declared integer trust
+levels 0–4. An empty object means no update. Messages explicitly
+declare `act` and `reply_to` in addition to target, exact text,
+language and topic. The six acts are statement, proposal, accept,
+reject, counterproposal and conflict. Accept/reject/counterproposal
+must reference the exact received, earlier proposal or counterproposal
+speech-act record, with reversed sender/recipient and the same topic.
+Other acts use null reply_to. The original content and interaction
+records remain authoritative; a speech-act record binds their exact
+content ID and the prior proposal ID. No language classifier infers
+a speech act or sentiment.
+
+A previous cooperation tie or previously delivered message establishes
+a contact for subsequent communication even if there is no new
+activity. Otherwise communication requires actual coattendance; merely
+being invited cannot deliver a message. A previously declared outgoing
+trust tie can be updated or removed by its owner. New trust declarations
+require actual contact. The trust layer is directed and independent of
+the cooperation graph. Zero removes a positive trust tie, rather than
+asserting hostility. Unobserved/missing declarations are not an
+inferred psychological score.
+
+An explicit conflict act generates a directed conflict event in that
+round. It does not itself establish a lasting hostile relationship.
+Rejection, acceptance, conflict and trust do not automatically change
+cooperation, goals or another person's trust. Cooperation continues to
+require both people to choose it while actually attending the same
+activity. The observer exposes separate communication, cooperation,
+conflict-event and persistent declared-trust layers, plus exact
+negotiation references. Raw message bodies remain private.
+
+The local LLM configuration/run schema is now v3 and the fictional
+society journal revision v5. Personal output schemas are built per
+selected activity rather than combining invitees from unrelated
+activities. Older personal decision shapes are not accepted and the
+new observer does not silently reinterpret older journal revisions.
+The original archived experiment artifacts are unchanged.
+
+Deterministic acceptance adds a four-round dialogue trace with three
+actors. Expected positive cooperation edges: 0/0/0/0/1; directed
+trust edges: 0/1/2/1/1; conflict-event edges: 0/0/0/1/0. A and B
+exchange proposals, counterproposal, rejection and acceptance before
+cooperating. C's capacity denial blocks both a proposed message and a
+trust declaration. The test checks exact reciprocal proposal references,
+asymmetric trust and explicit removal, invalid reference rejection,
+observer replay and export to `simulated-society/dialogue/`. These
+are synthetic acceptance expectations until native CI passes. The
+fixture verifies the real software pipeline, not empirical social
+validity or real LLM quality. CI does not download or run a model.
