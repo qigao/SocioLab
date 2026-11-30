@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v13"
-RUN="sociolab.agent-llm-run.v13"
+CONFIG="sociolab.agent-llm-society.v14"
+RUN="sociolab.agent-llm-run.v14"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -102,7 +102,7 @@ Use mandate_revoke with the exact active mandate_record_id to revoke it.
 Mandates permit internal activities only, never forced participation,
 transfers, alliances, constitutional changes or other direct social actions.
 Members may separately approve negotiation_grant for the current strategy
-and a specific formed counterparty. Specify strategy_record_id, counterparty,
+and a named set of one to seven formed counterparties. Specify strategy_record_id, counterparties,
 allowed_kinds, joint_activity_type (null unless joint activity actions are
 allowed), max_capacity, max_commitment, total_commitment, max_actions and
 duration_ticks. Negotiation commitments count against authorization ceilings,
@@ -159,7 +159,11 @@ actual attendance determines costs. Do not exceed any per-action, remaining
 resource, count or expiry limit. If negotiation is not null, you may select
 one delegated_negotiation with the exact mandate_record_id, kind and terms
 from its choices. You can commit only your own organization to its named
-counterparty; another organization must separately authorize acceptance.
+counterparties; every other organization must separately authorize acceptance.
+Allowed actions include directed competition/conflict declarations, ending your
+own stance, alliance offer/accept/decline/exit, and joint activities under
+active scoped relations. Alliances require at least two other parties in scope.
+An alliance does not automatically create bilateral cooperation or personal ties.
 A joint offer is not an authorization for its other party. Use the exact
 joint activity type, own commitment limits and relation or offer record ID.
 Otherwise return delegated_negotiation null. Treat historical
@@ -248,11 +252,12 @@ def _personal_schema(view):
                 if strategy_id is not None and negotiation["counterparties"]:
                     motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["negotiation_grant"]},
                         "terms":_object({"strategy_record_id":{"enum":[strategy_id]},
-                            "counterparty":{"enum":negotiation["counterparties"]},
+                            "counterparties":{"type":"array","items":{"enum":negotiation["counterparties"]},
+                                "minItems":1,"maxItems":min(7,len(negotiation["counterparties"])),"uniqueItems":True},
                             "allowed_kinds":{"type":"array","items":{"enum":list(society.collectives.organization_negotiation.ACTIONS)},
                                 "minItems":1,"maxItems":len(society.collectives.organization_negotiation.ACTIONS),"uniqueItems":True},
                             "joint_activity_type":{"anyOf":[{"type":"null"},{"type":"string","minLength":1,"maxLength":256}]},
-                            "max_capacity":_integer(1,16),"max_commitment":_integer(0,society.MAX_RESOURCE_UNITS),
+                            "max_capacity":_integer(1,64),"max_commitment":_integer(0,society.MAX_RESOURCE_UNITS),
                             "total_commitment":_integer(0,society.MAX_RESOURCE_UNITS),"max_actions":_integer(1,32),
                             "duration_ticks":_integer(1,32)})}))
                 if negotiation["revoke_mandate_record_id"] is not None:
@@ -334,7 +339,7 @@ def _organization_schema(view):
     if allowed is not None:
         for kind,choices in allowed["choices"].items():
             if kind=="agreement_offer":
-                terms=_object({"counterparty":{"enum":[allowed["counterparty"]]},
+                terms=_object({"counterparty":{"enum":[p["counterparty"] for p in choices]},
                     "purpose":{"type":"string","minLength":1,"maxLength":256},
                     "resource_units":_integer(0,allowed["max_action_commitment"])})
                 negotiation.append(_object({"mandate_record_id":{"enum":[allowed["mandate_record_id"]]},
@@ -345,13 +350,26 @@ def _organization_schema(view):
                         "activity_type":{"enum":[allowed["joint_activity_type"]]},
                         "capacity":_integer(1,relation["capacity"]),
                         "resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS),
-                        "allocations":_object({allowed["organization"]:_integer(0,allowed["max_action_commitment"]),
-                            allowed["counterparty"]:_integer(0,society.MAX_RESOURCE_UNITS)})})
+                        "allocations":_object({p:_integer(0,allowed["max_action_commitment"] if p==allowed["organization"]
+                            else society.MAX_RESOURCE_UNITS) for p in relation["parties"]})})
                     negotiation.append(_object({"mandate_record_id":{"enum":[allowed["mandate_record_id"]]},
                         "kind":{"enum":[kind]},"terms":terms}))
-            else:
+            elif kind=="stance_declare":
+                for item in choices:
+                    negotiation.append(_object({"mandate_record_id":{"enum":[allowed["mandate_record_id"]]},
+                        "kind":{"enum":[kind]},"terms":_object({"counterparty":{"enum":[item["counterparty"]]},
+                            "relation":{"enum":[item["relation"]]},
+                            "purpose":{"type":"string","minLength":1,"maxLength":256}})}))
+            elif kind=="alliance_offer":
+                peers=choices[0]["counterparties"]
                 negotiation.append(_object({"mandate_record_id":{"enum":[allowed["mandate_record_id"]]},
-                    "kind":{"enum":[kind]},"terms":_object({"offer_record_id":{"enum":[p["offer_record_id"] for p in choices]}})}))
+                    "kind":{"enum":[kind]},"terms":_object({"counterparties":{"type":"array",
+                        "items":{"enum":peers},"minItems":2,"maxItems":len(peers),"uniqueItems":True},
+                        "purpose":{"type":"string","minLength":1,"maxLength":256}})}))
+            else:
+                field="declaration_record_id" if kind=="stance_end" else "offer_record_id"
+                negotiation.append(_object({"mandate_record_id":{"enum":[allowed["mandate_record_id"]]},
+                    "kind":{"enum":[kind]},"terms":_object({field:{"enum":[p[field] for p in choices]}})}))
     return _object({"recommendation":{"anyOf":[{"type":"null"},_object({
         k:{"type":"string","minLength":1,"maxLength":1024} for k in ("goal","strategy","rationale")})]},
         "delegated_activity":action,"delegated_negotiation":{"anyOf":negotiation} if len(negotiation)>1 else negotiation[0]})

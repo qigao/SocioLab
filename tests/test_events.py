@@ -2675,7 +2675,7 @@ class AgentSocietyTest(unittest.TestCase):
             action=None
             if (name,tick) in (("studio",10),("studio",15),("studio",16),("library",20)):
                 self.assertIsNotNone(allowed)
-                action=decision(allowed,"agreement_offer",{"counterparty":allowed["counterparty"],
+                action=decision(allowed,"agreement_offer",{"counterparty":allowed["counterparties"][0],
                     "purpose":"share tools","resource_units":{10:3,15:1,16:0,20:1}[tick]})
             elif name=="library" and tick in (11,17):
                 offers=allowed["choices"]["agreement_accept"]
@@ -2686,7 +2686,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(len(relations),1)
                 action=decision(allowed,"joint_activity_offer",{"relation_record_id":relations[0]["relation_record_id"],
                     "activity_type":"workshop","capacity":3,"resource_per_attendee":2,
-                    "allocations":{allowed["organization"]:4,allowed["counterparty"]:2}})
+                    "allocations":{allowed["organization"]:4,allowed["counterparties"][0]:2}})
             elif name=="library" and tick==13:
                 offers=allowed["choices"]["joint_activity_accept"]
                 self.assertEqual(len(offers),1)
@@ -2728,7 +2728,7 @@ class AgentSocietyTest(unittest.TestCase):
                     kind="negotiation_grant"
                     options=g["negotiation_options"]
                     terms={"strategy_record_id":options["grant_strategy_record_id"],
-                        "counterparty":options["counterparties"][0],
+                        "counterparties":options["counterparties"],
                         "allowed_kinds":list(society.collectives.organization_negotiation.ACTIONS),
                         "joint_activity_type":"workshop","max_capacity":3,
                         "max_commitment":5 if actor=="A" else 4,"total_commitment":8 if actor=="A" else 4,
@@ -2788,8 +2788,8 @@ class AgentSocietyTest(unittest.TestCase):
             if tick in (9,15,17):
                 grant=next(m for g in frame["collectives"] if g["name"]=="studio"
                     for m in g["motions"] if m["kind"]=="negotiation_grant")
-                for units,counterparty in ([(6,grant["terms"]["counterparty"]), (1,grant["proposal_record_id"])]
-                        if tick==9 else [(1 if tick==15 else 0,grant["terms"]["counterparty"])]):
+                for units,counterparty in ([(6,grant["terms"]["counterparties"][0]), (1,grant["proposal_record_id"])]
+                        if tick==9 else [(1 if tick==15 else 0,grant["terms"]["counterparties"][0])]):
                     def invalid(view):
                         action=None
                         if view["name"]=="studio":
@@ -2862,7 +2862,7 @@ class AgentSocietyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
-        self.assertIn("Bilateral negotiation mandates",html)
+        self.assertIn("Organization negotiation mandates",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
             "ticks":[f["tick"] for f in frames],"balances":[balances(t) for t in range(len(frames))
                 if t>=2],"agreements":agreements(22),"joint_activities":joint(22),

@@ -224,3 +224,14 @@ Delegated motions are explicitly labelled as such, with mandate and decision
 record IDs instead of imaginary member votes. Bilateral transfers and actual
 joint attendance still appear in the existing treasury, organization and
 personal network layers. Unsettled commitments do not represent spending.
+
+
+### Scoped multilateral negotiation (S2b.5i)
+
+Negotiation mandates display the named counterpart set, action scope,
+consumed commitment allowance and exact delegated motion history. Alliance
+authorizations and declared stances retain their authority references;
+delegated departures retain the grant and decision record IDs. Existing
+alliance incidence, directed stance, actual resource and individual network
+layers remain independent. Active relations survive expiry of the mandate
+that formed them; pending authorizations do not.
