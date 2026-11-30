@@ -1,8 +1,9 @@
 """Voluntary fictional collectives derived only from committed proposal/response facts.
 
 A proposal commits its author. Others decide independently in later rounds.
-No collective state creates a cooperation edge, confers authority over a
-person, or registers a new institutional policy.
+Ratified activity motions delegate one bounded institutional offer to the
+existing society resolver. No membership creates cooperation or authority
+over a person, and pledged units are not a persistent financial ledger.
 """
 from itertools import groupby
 
@@ -10,6 +11,12 @@ MAX_INVITEES=7
 MAX_RESPONSES=8
 PROPOSAL="collective.proposal.observed"
 RESPONSE="collective.response.observed"
+MOTION="collective.motion.observed"
+VOTE="collective.vote.observed"
+EXECUTION="collective.motion.executed"
+ORGANIZER_PREFIX="@collective:"
+MAX_MEMBER_UNITS=125000
+MAX_RESOURCE_UNITS=1000000
 
 
 def allowed_responses(group,actor):
@@ -24,13 +31,158 @@ def allowed_responses(group,actor):
     return []
 
 
+def _active_motion(group):
+    return any(m["status"] in {"pending","approved"} for m in group["motions"])
+
+
+def can_propose_motion(group,actor):
+    return group["status"]=="formed" and actor in group["members"] and not _active_motion(group)
+
+
+def can_vote(motion,actor):
+    return motion["status"]=="pending" and actor in motion["electorate"] and actor not in motion["votes"]
+
+
+def _motion_terms(motion,members):
+    activity=motion["activity_type"]
+    if (type(activity) is not str or not activity or activity.strip()!=activity or
+            len(activity.encode("utf-8"))>256):
+        raise ValueError("collective motion requires a bounded activity type")
+    if type(motion["capacity"]) is not int or not 1<=motion["capacity"]<=len(members):
+        raise ValueError("collective motion capacity must be within its electorate")
+    if (type(motion["resource_per_attendee"]) is not int or
+            not 1<=motion["resource_per_attendee"]<=MAX_RESOURCE_UNITS):
+        raise ValueError("collective motion requires bounded positive resource cost")
+
+
+def _vote_terms(vote):
+    if type(vote) is not dict or set(vote)!={"approve","resource_units"}:
+        raise ValueError("collective vote requires approval and explicit pledged units")
+    units=vote["resource_units"]
+    if (type(vote["approve"]) is not bool or type(units) is not int or
+            not 0<=units<=MAX_MEMBER_UNITS or (not vote["approve"] and units!=0)):
+        raise ValueError("invalid collective approval or resource pledge")
+
+
+def approved_activities(groups):
+    """One already ratified motion per group, available for the next tick."""
+    result=[]
+    for group in groups:
+        for motion in group["motions"]:
+            if motion["status"]=="approved":
+                result.append({"organizer":ORGANIZER_PREFIX+group["proposal_record_id"],
+                    "motion_record_id":motion["motion_record_id"],
+                    "opportunity":{"activity_type":motion["activity_type"],
+                        "invited":list(motion["electorate"]),"capacity":motion["capacity"],
+                        "resource_budget":motion["resource_budget"],
+                        "resource_per_attendee":motion["resource_per_attendee"]}})
+    return sorted(result,key=lambda item:item["organizer"])
+
+
+def _execute_approved(groups,rows,at):
+    # The motion must generate precisely one offer in the next committed tick.
+    # No separate activity engine or independently writable collective balance.
+    expected={item["motion_record_id"]:item for item in approved_activities(groups.values())}
+    executions={}
+    for row in rows:
+        if row["kind"]!=EXECUTION:
+            continue
+        p=row["payload"]
+        key=p["motion_record_id"]
+        if key in executions:
+            raise ValueError("collective motion cannot execute twice")
+        executions[key]=row
+    if set(executions)!=set(expected):
+        raise ValueError("collective executions must match previously approved motions")
+    offers=[r["payload"] for r in rows if r["kind"]=="activity.opportunity.observed"
+        and r["payload"]["organizer"].startswith(ORGANIZER_PREFIX)]
+    decisions=[r["payload"] for r in rows if r["kind"]=="institution.decision.observed"
+        and r["payload"]["organizer"].startswith(ORGANIZER_PREFIX)]
+    expected_offers=[]
+    expected_decisions=[]
+    for key,item in expected.items():
+        row=executions[key]
+        activity=row["payload"]["activity"]
+        expected_offers.append({"organizer":item["organizer"],"activity":activity,
+            **{k:v for k,v in item["opportunity"].items() if k!="activity_type"}})
+        expected_decisions.append({"organizer":item["organizer"],"activity":activity,"action":"offer"})
+        actual=[r["payload"] for r in rows if r["kind"]=="activity.observed"
+            and r["payload"]["activity"]==activity]
+        if len(actual)!=1 or actual[0]["activity_type"]!=item["opportunity"]["activity_type"]:
+            raise ValueError("collective execution must bind its approved activity type")
+        motion=next(m for g in groups.values() for m in g["motions"] if m["motion_record_id"]==key)
+        if motion["approved_tick"]+1!=at:
+            raise ValueError("collective activity must execute in the next tick")
+        motion.update(status="executed",executed_tick=at,activity=activity,
+            execution_record_id=row["record_id"])
+    if (sorted(offers,key=lambda p:p["organizer"])!=sorted(expected_offers,key=lambda p:p["organizer"])
+            or sorted(decisions,key=lambda p:p["organizer"])!=sorted(expected_decisions,key=lambda p:p["organizer"])):
+        raise ValueError("collective offer differs from the exact ratified motion")
+
+
+def _governance_intents(groups,rows):
+    motions={m["motion_record_id"]:(g,m) for g in groups.values() for m in g["motions"]}
+    votes={}
+    proposals={}
+    for row in rows:
+        p=row["payload"]
+        if row["kind"]==VOTE:
+            key,actor=p["motion_record_id"],p["actor"]
+            if key not in motions or not can_vote(motions[key][1],actor):
+                raise ValueError("collective vote is not eligible at the prior committed tick")
+            vote={k:p[k] for k in ("approve","resource_units")}
+            _vote_terms(vote)
+            by_actor=votes.setdefault(key,{})
+            if actor in by_actor:
+                raise ValueError("one vote per member per motion required")
+            by_actor[actor]={**vote,"vote_record_id":row["record_id"]}
+        elif row["kind"]==MOTION:
+            group_id=p["proposal_record_id"]
+            if group_id not in groups or not can_propose_motion(groups[group_id],p["proposer"]):
+                raise ValueError("collective motion is not eligible at the prior committed tick")
+            if group_id in proposals:
+                raise ValueError("only one motion may be admitted per collective per tick")
+            if p["electorate"]!=groups[group_id]["members"]:
+                raise ValueError("collective motion electorate must match prior membership")
+            _motion_terms(p,groups[group_id]["members"])
+            proposals[group_id]=row
+    return motions,votes,proposals
+
+
+def _resolve_governance(groups,motions,votes,proposals,at):
+    for key,(group,motion) in motions.items():
+        if motion["status"]!="pending":
+            continue
+        motion["votes"].update(votes.get(key,{}))
+        if group["status"]!="formed" or group["members"]!=motion["electorate"]:
+            motion["status"]="cancelled_membership"
+        elif any(not v["approve"] for v in motion["votes"].values()):
+            motion["status"]="rejected"
+        elif set(motion["votes"])==set(motion["electorate"]):
+            motion.update(status="approved",approved_tick=at,
+                resource_budget=sum(v["resource_units"] for v in motion["votes"].values()))
+    for group_id,row in proposals.items():
+        group=groups[group_id]
+        p=row["payload"]
+        # The recorded electorate was eligible at the start of this tick.
+        electorate=p["electorate"]
+        group["motions"].append({**p,"motion_record_id":row["record_id"],
+            "status":"pending" if group["status"]=="formed" and group["members"]==electorate
+                else "cancelled_membership",
+            "votes":{},"proposed_tick":at,"approved_tick":None,"resource_budget":None,
+            "executed_tick":None,"execution_record_id":None,"activity":None})
+
+
 def collective_state(records,tick):
     """Replay simultaneous responses against the prior tick's group state."""
     groups={}
-    source=(r for r in records if r["kind"] in {PROPOSAL,RESPONSE}
-        and r["occurred_at"]<=tick)
+    source=(r for r in records if r["occurred_at"]<=tick)
     for at,batch in groupby(source,key=lambda r:r["occurred_at"]):
         rows=list(batch)
+        # Validate new decisions against the prior state, even if an approved
+        # motion will be executed and membership changes in this same tick.
+        motions,votes,proposals=_governance_intents(groups,rows)
+        _execute_approved(groups,rows,at)
         responses={}
         for record in rows:
             if record["kind"]!=RESPONSE:
@@ -62,6 +214,7 @@ def collective_state(records,tick):
                     group["status"]="dissolved"
                     group["closed_tick"]=at
                     group["members"]=[]
+        _resolve_governance(groups,motions,votes,proposals,at)
         for record in rows:
             if record["kind"]!=PROPOSAL:
                 continue
@@ -71,13 +224,16 @@ def collective_state(records,tick):
                 "charter":p["charter"],"invitees":list(p["invitees"]),
                 "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
                 "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
-                "closed_tick":None,"last_change_tick":at,"response_records":[]}
+                "closed_tick":None,"last_change_tick":at,"response_records":[],"motions":[]}
     return list(groups.values())
 
 
 def personal_collectives(groups,actor):
     """Expose only actionable groups and the actor's own allowed responses."""
-    return [{**group,"allowed_responses":allowed_responses(group,actor)} for group in groups
+    return [{**group,"allowed_responses":allowed_responses(group,actor),
+        "can_propose_motion":can_propose_motion(group,actor),
+        "allowed_motion_votes":[m["motion_record_id"] for m in group["motions"] if can_vote(m,actor)]}
+        for group in groups
         if (group["status"]=="pending" and actor in group["consents"] or
             group["status"]=="formed" and actor in group["members"])]
 
@@ -101,3 +257,44 @@ def validate_decision(proposal,responses,actor,reachable,groups):
     for key,action in responses.items():
         if key not in eligible or action not in eligible[key]:
             raise ValueError("collective response is not eligible at the prior committed tick")
+
+
+def validate_governance_decision(motion,votes,actor,groups):
+    by_id={g["proposal_record_id"]:g for g in groups}
+    if motion is not None:
+        if type(motion) is not dict or set(motion)!={"proposal_record_id","activity_type","capacity","resource_per_attendee"}:
+            raise ValueError("collective motion requires an exact group and activity terms")
+        key=motion["proposal_record_id"]
+        if type(key) is not str or key not in by_id or not can_propose_motion(by_id[key],actor):
+            raise ValueError("collective motion is not eligible at the prior committed tick")
+        _motion_terms(motion,by_id[key]["members"])
+    if type(votes) is not dict or len(votes)>MAX_RESPONSES:
+        raise ValueError("collective vote budget exceeded")
+    allowed={m["motion_record_id"] for g in groups for m in g["motions"] if can_vote(m,actor)}
+    for key,vote in votes.items():
+        if key not in allowed:
+            raise ValueError("collective vote is not eligible at the prior committed tick")
+        _vote_terms(vote)
+
+
+def resolve_motion_intents(decisions,groups):
+    """Admit at most one uncontested motion per collective in this tick."""
+    by_id={g["proposal_record_id"]:g for g in groups}
+    candidates={}
+    votes=[]
+    for actor,d in decisions.items():
+        motion=d["collective_motion"]
+        if motion is not None:
+            key=motion["proposal_record_id"]
+            candidates.setdefault(key,[]).append({**motion,"proposer":actor,
+                "electorate":list(by_id[key]["members"])})
+        for key,vote in sorted(d["collective_votes"].items()):
+            votes.append({"motion_record_id":key,"actor":actor,**vote})
+    admitted=[]
+    blocked=[]
+    for key,rows in sorted(candidates.items()):
+        if len(rows)==1:
+            admitted.append(rows[0])
+        else:
+            blocked.extend({**row,"reason":"CONCURRENT_MOTIONS"} for row in rows)
+    return admitted,blocked,votes
