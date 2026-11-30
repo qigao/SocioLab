@@ -9,6 +9,9 @@ from copy import deepcopy
 from pathlib import Path
 
 from . import observation_protocol as op
+from . import observation_store as receipts
+from .observation_checkpoint import _file_hash
+from .tracking_store import _locked_store
 from . import observation_journal_bridge as bridge
 from . import network_horizon_forecast as nf
 from . import network_window_supervisor as windows
@@ -17,7 +20,7 @@ from .observation_alignment import _LiveObservationReader
 from .semantic_llm import _digest
 
 PLAN="sociolab.network-protocol-renewal-plan.v1"
-REPORT="sociolab.network-protocol-renewal-report.v3"
+REPORT="sociolab.network-protocol-renewal-report.v4"
 MAX_GENERATIONS=16
 
 
@@ -63,46 +66,92 @@ def _verify_config(config):
 
 
 class _ArchivedGate:
-    """Process-local compact proof of a completely verified retired source.
+    """Authenticate retired governance in the existing bounded manifest.
 
-    The live service and immutable owned receipt directory remain the trust
-    boundary. A new context or an advanced head requires exact replay. The
-    unchanged-head path retains no source points, models or receipt payload.
+    Live IPC is explicit when an address is supplied. An address of None
+    selects the authoritative local journal under its existing writer
+    lock. Never switch authority on connection failure.
     """
     def __init__(self,owner,pins):
         if len(pins)!=len(owner.plans[0]["frozen"]["protocol"]["waves"]):
             raise ValueError("renewal requires all predecessor deadline pins")
         self.owner=owner
         self.pins=deepcopy(pins)
-        self.receipt_hash=None
-        self.summary=None
+        self.verified=False
+
+    @contextmanager
+    def _sample(self):
+        reader=self.owner.reader
+        if reader._address is not None:
+            yield reader._sample_head(),None,"LIVE_SERVICE"
+            return
+        with _locked_store(reader._root) as root:
+            if cp._private_directory(root)!=list(reader._identity):
+                raise ValueError("live observation directory identity or ownership changed")
+            paths=receipts._paths(root)
+            if len(paths)>bridge.MAX_CHECKPOINTS:
+                raise ValueError("journal bridge checkpoint budget exceeded")
+            if any(path.name!=f"{i:08d}.json" for i,path in enumerate(paths)):
+                raise ValueError("observation checkpoint sequence has a gap")
+            files=[_file_hash(path) for path in paths]
+            initial=receipts._read_checkpoint(paths[0],0)
+            frozen=initial["frozen"]
+            if frozen!=self.owner.plans[0]["frozen"]:
+                raise ValueError("store protocol differs from frozen network forecast plan")
+            saved=initial if len(paths)==1 else receipts._read_checkpoint(paths[-1],len(paths)-1)
+            # Only sequence zero carries the frozen protocol. Subsequent
+            # checkpoints carry requests, not another protocol copy.
+            # Reconstruct the same INSPECTED receipt using the initial
+            # protocol and exact final checkpoint, under the source lock.
+            receipt=receipts._receipt({"head":saved,"frozen":frozen},saved,"INSPECTED")
+            yield reader._checked_head(receipt),files,"LOCKED_JOURNAL"
+
+    def _summary(self,head):
+        owner=self.owner
+        return {"sampled_head":deepcopy(head),
+            "checkpoint_bytes":sum(item["bytes"] for item in owner.metadata)+
+                (owner.root/windows.FILENAME).stat().st_size,
+            "windows":[{"report_hash":item["report_hash"]} for item in owner.metadata]}
 
     def verify(self):
         owner=self.owner
         if owner.closed or owner.failed:
             raise ValueError("window supervisor is closed or failed; reopen explicitly")
         try:
-            sample=owner.reader._sample_head()
-            receipt,head=sample
-            fingerprint=_digest(receipt)
-            if self.summary is not None:
-                prior=self.summary["sampled_head"]
-                if head["sequence"]<prior["sequence"]:
+            with self._sample() as (sample,files,authority):
+                receipt,head=sample
+                index=owner.manifest["archive"]
+                prior=owner.manifest["anchor"]
+                if prior is not None and head["sequence"]<prior["sequence"]:
                     raise ValueError("archived observation head moved backwards")
-                if head["sequence"]==prior["sequence"]:
-                    if head!=prior or fingerprint!=self.receipt_hash:
-                        raise ValueError("archived observation receipt differs at unchanged sequence")
-                    return deepcopy(self.summary),"UNCHANGED_HEAD",0
-            # First or advanced source head: verify all exact receipts,
-            # anchors, pins and withdrawal using the sole supervisor path.
-            report=owner._refresh(self.pins,sample=sample)
-            if any(w["phase"]!="COMPLETE" or w["report_hash"] is None for w in report["windows"]):
-                raise ValueError("renewal requires every predecessor window to be drained")
-            self.summary={"sampled_head":deepcopy(report["sampled_head"]),
-                "checkpoint_bytes":report["checkpoint_bytes"],
-                "windows":[{"report_hash":w["report_hash"]} for w in report["windows"]]}
-            self.receipt_hash=fingerprint
-            return deepcopy(self.summary),"EXACT_REPLAY",head["sequence"]+1
+                if head["sequence"]>=bridge.MAX_CHECKPOINTS:
+                    raise ValueError("journal bridge checkpoint budget exceeded")
+                same=index is not None and head["sequence"]==prior["sequence"]
+                if same and (head!=prior or _digest(receipt)!=index["receipt_hash"]):
+                    raise ValueError("archived observation receipt differs at unchanged sequence")
+                # Each new process verifies the exact previously indexed
+                # bytes. Locked local governance always checks them; live
+                # unchanged-head checks retain the immutable-source contract.
+                if files is None and (not same or not self.verified):
+                    files=[_file_hash(owner.reader._root/f"{i:08d}.json")
+                        for i in range(head["sequence"]+1)]
+                if index is not None and files is not None:
+                    previous=index["files"]
+                    if len(previous)!=prior["sequence"]+1 or files[:len(previous)]!=previous:
+                        raise ValueError("authenticated archived receipt prefix differs")
+                if same:
+                    if (owner.manifest["cursors"]!=self.pins or index["children"]!=owner.metadata or
+                            owner.manifest["withdrawn"] or receipt["withdrawal_seen"] or
+                            any(item["withdrawn"] or item["report_hash"] is None for item in owner.metadata)):
+                        raise ValueError("authenticated archived governance identity differs")
+                    mode="UNCHANGED_HEAD" if self.verified else "AUTHENTICATED_INDEX"
+                    self.verified=True
+                    return self._summary(head),mode,0,authority
+                # New/unindexed head: exact replay checks pins, child
+                # anchors, and sticky withdrawal before index publication.
+                owner._refresh(self.pins,sample=sample,archive_files=files)
+                self.verified=True
+                return self._summary(head),"EXACT_REPLAY",head["sequence"]+1,authority
         finally:
             cp._release_reader(owner.reader)
 
@@ -122,6 +171,8 @@ def _chain_policy(generations,renewal_plans,predecessor_cursors,generation_limit
             len(renewal_plans)!=len(generations)-1 or
             len(predecessor_cursors)!=len(renewal_plans)):
         raise ValueError("invalid registered generation capacity or renewal chain")
+    if generations[-1]["address"] is None:
+        raise ValueError("active protocol tip requires a live observation service")
     frozen=[_verify_config(config) for config in generations]
     hashes=[f["protocol_hash"] for f in frozen]
     if len(set(hashes))!=len(hashes):
@@ -167,13 +218,14 @@ class _ProtocolRenewal:
             ancestors=[]
             for plan,gate,binding in zip(self.plans,self.gates,self.bindings):
                 owner=gate.owner
-                report,verification,replayed=gate.verify()
+                report,verification,replayed,authority=gate.verify()
                 if _binding(plan,owner,gate.pins,report,self.policy)!=binding:
                     raise ValueError("authenticated predecessor handoff identity differs")
                 ancestors.append({"protocol_hash":owner.plans[0]["frozen"]["protocol_hash"],
                     "sampled_head":report["sampled_head"],"checkpoint_bytes":report["checkpoint_bytes"],
                     "report_hashes":[w["report_hash"] for w in report["windows"]],
-                    "governance_verification":verification,"replayed_receipt_count":replayed})
+                    "governance_verification":verification,"replayed_receipt_count":replayed,
+                    "governance_source":authority})
             tip=self.owners[-1].refresh(cursors=cursors)
             result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY",
                 "generation_count":len(self.owners),"generation_limit":self.policy["generation_limit"],
@@ -234,7 +286,7 @@ def open_network_protocol_renewal(*,renewal_plans,generations,predecessor_cursor
             owners.append(owner)
             if not last:
                 gate=_ArchivedGate(owner,predecessor_cursors[i])
-                report,_,_=gate.verify()
+                report,_,_,_=gate.verify()
                 binding=_binding(renewal_plans[i],owner,gate.pins,report,policy)
                 bindings.append(binding)
                 gates.append(gate)

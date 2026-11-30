@@ -20,7 +20,7 @@ from .tracking_store import _locked_store,_fsync_directory
 from ._json import unique_object
 from .semantic_llm import _digest
 
-SCHEMA="sociolab.network-window-supervisor.v1"
+SCHEMA="sociolab.network-window-supervisor.v2"
 FILENAME="windows.json"
 MANIFEST_LIMIT=65536
 MIN_WINDOW_BYTES=4096
@@ -77,7 +77,7 @@ class _WindowSupervisor:
                     not hmac.compare_digest(envelope["mac"],self._mac(envelope["payload"]))):
                 raise ValueError("authenticated window supervisor manifest mismatch")
             self.manifest=envelope["payload"]
-            op._fields(self.manifest,"binding anchor cursors withdrawn","window supervisor payload")
+            op._fields(self.manifest,"binding anchor cursors withdrawn archive","window supervisor payload")
             if self.manifest["binding"]!=self.binding:
                 raise ValueError("window supervisor registration, owner or runtime mismatch")
             if self.manifest["withdrawn"]:
@@ -96,8 +96,17 @@ class _WindowSupervisor:
     def _mac(self,payload):
         return hmac.new(self.key,_canonical(payload),sha256).hexdigest()
 
-    def _save(self,anchor,cursors,withdrawn):
-        payload={"binding":self.binding,"anchor":anchor,"cursors":cursors,"withdrawn":withdrawn}
+    def _save(self,anchor,cursors,withdrawn,*,archive=None):
+        # An ordinary same-head refresh preserves a verified retired index.
+        # A changed head/pin prefix or withdrawal invalidates it unless
+        # this publication itself follows exact archived-source validation.
+        if (archive is None and not withdrawn and self.manifest is not None and
+                self.manifest["anchor"]==anchor and self.manifest["cursors"]==cursors):
+            prior=self.manifest["archive"]
+            if prior is not None and prior["children"]==self.metadata:
+                archive=prior
+        payload={"binding":self.binding,"anchor":anchor,"cursors":cursors,
+            "withdrawn":withdrawn,"archive":archive}
         if self.manifest==payload:
             return
         if cp._private_directory(self.root)!=self.binding["identity"]:
@@ -147,7 +156,7 @@ class _WindowSupervisor:
         """
         return self._refresh(cursors)
 
-    def _refresh(self,cursors,*,sample=None):
+    def _refresh(self,cursors,*,sample=None,archive_files=None):
         if self.closed or self.failed:
             raise ValueError("window supervisor is closed or failed; reopen explicitly")
         self.failed=True
@@ -187,7 +196,14 @@ class _WindowSupervisor:
             windows.append({"plan_hash":plan["plan_hash"],"phase":phase,
                 "report_hash":item["report_hash"],"report_head":deepcopy(item["anchor"]),
                 "checkpoint_bytes":item["bytes"],"report":report})
-        self._save(current,cursors,False)
+        archive=None
+        if archive_files is not None:
+            if (len(cursors)!=len(self.plans[0]["frozen"]["protocol"]["waves"]) or
+                    any(row["phase"]!="COMPLETE" or row["report_hash"] is None for row in windows)):
+                raise ValueError("renewal requires every predecessor window to be drained")
+            archive={"receipt_hash":_digest(sample[0]),"files":archive_files,
+                "children":deepcopy(self.metadata)}
+        self._save(current,cursors,False,archive=archive)
         used=sum(row["checkpoint_bytes"] for row in windows)+(self.root/FILENAME).stat().st_size
         result={"schema":SCHEMA,"profile":"SYNTHETIC_RESEARCH_ONLY",
             "sampled_head":deepcopy(current),"pinned_wave_count":len(cursors),"windows":windows,
