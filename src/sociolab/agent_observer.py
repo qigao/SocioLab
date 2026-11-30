@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v2"
+SCHEMA="sociolab.agent-society-observation.v3"
 MAX_TICKS=256
 LAYERS=("relation","communication","interactions","participation")
 
@@ -88,6 +88,12 @@ def _frame(dataset,tick,records,previous):
             states[r["payload"]["name"]].append(r["payload"]["actor"])
     if any(sorted(values)!=actors for values in states.values()):
         raise ValueError("society observer requires a complete committed personal state at every tick")
+    decisions=observed["institution_decisions"]
+    offers=observed["institutional"]
+    if tick and (not decisions or len({d["organizer"] for d in decisions})!=len(decisions) or
+            sorted((d["organizer"],d["activity"]) for d in decisions if d["action"]=="offer")!=
+            sorted((o["organizer"],o["activity"]) for o in offers)):
+        raise ValueError("society observer requires one decision per participating institution and exact offered activities")
     graphs={key:_graph(observed[key],actors) for key in LAYERS}
     current=graphs["relation"]
     if not current["coverage_complete"]:
@@ -103,7 +109,7 @@ def _frame(dataset,tick,records,previous):
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
         "graphs":graphs,"relation_changes":changes,"personal":personal,
         "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous),
-        "institutional":observed["institutional"],
+        "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
             "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
             for r in records]}

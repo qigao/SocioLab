@@ -40,6 +40,8 @@ _PAYLOAD_FIELDS = {
     "membership.changed": {"actor", "population", "status"},
     "actor.attribute.observed": {"actor", "name", "value"},
     "activity.observed": {"activity", "status", "activity_type"},
+    "institution.decision.observed": {"organizer", "action", "activity"},
+    "society.context.observed": {"description"},
     "activity.opportunity.observed": {"activity", "organizer", "invited", "capacity",
         "resource_budget", "resource_per_attendee"},
     "participation.observed": {"actor", "activity", "role", "status"},
@@ -153,6 +155,15 @@ def _validate_payload(kind: str, payload: object) -> None:
             _text(payload["activity"], "activity ID")
             _text(payload["activity_type"], "activity type")
             _choice(payload["status"], {"scheduled", "held", "cancelled"}, "activity status")
+        case "society.context.observed":
+            _text(payload["description"], "public society context")
+        case "institution.decision.observed":
+            _text(payload["organizer"], "organizer ID")
+            _choice(payload["action"], {"offer", "decline"}, "institutional action")
+            if payload["action"] == "offer":
+                _text(payload["activity"], "activity ID")
+            elif payload["activity"] is not None:
+                raise ValueError("declined institutional decision must not reference an activity")
         case "activity.opportunity.observed":
             _text(payload["activity"], "activity ID")
             _text(payload["organizer"], "organizer ID")
@@ -164,7 +175,7 @@ def _validate_payload(kind: str, payload: object) -> None:
             if len(set(invited))!=len(invited):
                 raise ValueError("opportunity invitations must be distinct")
             capacity,budget,cost=(payload[k] for k in ("capacity","resource_budget","resource_per_attendee"))
-            if (type(capacity) is not int or not 1<=capacity<=len(invited) or
+            if (type(capacity) is not int or capacity<1 or
                     type(budget) is not int or budget<0 or type(cost) is not int or cost<1):
                 raise ValueError("opportunity capacity and resource constraints must be explicit integers")
         case "participation.observed":
@@ -227,7 +238,8 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         start = parse_time(interval[0], clock)
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
-        if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed", blocks.KIND}:
+        if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed",
+                "institution.decision.observed", "society.context.observed", blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -328,6 +340,8 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
     if kind in {"membership.observed", "membership.changed", "actor.attribute.observed"}:
         entity(payload["actor"], "person")
     elif kind == "activity.observed":
+        entity(payload["activity"], "activity")
+    elif kind == "institution.decision.observed" and payload["action"] == "offer":
         entity(payload["activity"], "activity")
     elif kind == "activity.opportunity.observed":
         entity(payload["activity"], "activity")
