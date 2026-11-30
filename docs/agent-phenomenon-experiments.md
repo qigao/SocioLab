@@ -83,7 +83,75 @@ edges, and three vs two connected components. Check the parent journal
 unchanged. These are test expectations, not a new native CI result.
 Embedded JS syntax checked; browser and full native execution pending.
 
-Next: S1e.2 — researcher-selected multistep scenario runs and
-side-by-side observation timelines, then larger independently
-acting societies. Dedicated pre-R7 evaluation removal audit remains
-outstanding.
+## S1e.2 — Multi-round experiments and aligned observation
+
+Starting from the same verified pre-case state, run two to eight
+independently named fictional scenarios for one to thirty-two rounds
+(within the existing 256-tick observation bound). Each scenario
+provides its own named social and personal policy maps. Callbacks
+must be stateless or have separate branch-local state; the engine
+does not isolate arbitrary callback closures or authenticate policy
+identity.
+
+```python
+from sociolab.agent_experiments import run_phenomenon_scenarios
+from sociolab.agent_observer_html import render_society_html
+
+artifacts, comparison = run_phenomenon_scenarios(
+    original_journal, case, bodies=original_private_bodies,
+    scenarios=[
+        {"run_id": "limited", "description": "Limited resources",
+         "social_policies": limited_social_policies,
+         "personal_policies": limited_personal_policies},
+        {"run_id": "expanded", "description": "Expanded resources",
+         "social_policies": expanded_social_policies,
+         "personal_policies": expanded_personal_policies},
+    ], rounds=3)
+```
+
+Retain the private artifacts: exact journals, content-body mappings,
+fork lineages and per-round audits. Each round sees only its own
+committed history. The observer materializes new rounds through
+the existing canonical observer. A comparison contains all realized
+trajectories, aligned by elapsed ticks starting at the common fork.
+It neither ranks policies nor computes an empirical causal effect.
+
+For saved experiments, create a JSON manifest with schema
+`sociolab.society-scenario-manifest.v1`, `rounds`, and a
+`scenarios` array. Each entry has exactly `run_id`, `description`,
+`journal` (path relative to the manifest directory), and the full
+saved `lineage` object. Save each journal's `to_dict()` separately.
+
+```sh
+python -m sociolab society compare society.json phenomenon.json scenarios.json > comparison.json
+python -m sociolab society compare society.json phenomenon.json scenarios.json --format html > comparison.html
+```
+
+The compare command reconstructs and verifies each exact fork prefix
+and lineage, checks equal completed round counts, and replays only
+observations. No policies execute and no body bytes are required.
+The same self-contained workbench renderer provides a shared elapsed
+time slider, selected network layer and actor focus, parallel network
+views, behavior and institutional summaries, and the selected
+scenario's detailed trajectory and event evidence. No external
+frontend dependency or new simulation engine.
+
+### Native acceptance
+
+The existing integration fixture now executes two independent
+three-round scenarios with identical stateless personal policies and
+different resource budgets. A new realized cooperation changes
+subsequent personal behavior; a new delivered message is retained
+only in the expanded scenario. Expected cooperation edge histories
+are 1/1/1/1 and 1/2/2/2; C's behavior histories are 0/0/0/0
+and 0/0/1/2. Verify unchanged parent, future-memory exclusion,
+exact saved replay and CLI JSON/HTML parity, rejection of duplicate
+run IDs, wrong round count and altered fork lineage. These are
+test expectations, not actual new native results. Viewer JS
+syntax parsed; full native and browser execution remain pending.
+S1b–S1e.1 corresponding exact-head runs remain unobserved.
+
+Next: move beyond rule-only examples to actual language-model
+personal and social policies and a larger independently acting
+fictional society. Dedicated pre-R7 evaluation removal audit
+remains outstanding.
