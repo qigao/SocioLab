@@ -469,6 +469,13 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"before|between"):
             topology.freeze_rolling_topology_plan(path,propagation_plan,
                 **graph_options,topology_protocol=wrong_protocol)
+        monitor_options={"reference_trials":2,"rolling_trials":2,"brier_increase_bp":1000,
+            "coverage_drop_bp":1000,"calibration_gap_increase_bp":1000,"gain_drop_bp":1000}
+        rolling_monitor=topology.freeze_rolling_monitor_plan(graph_plan,**monitor_options)
+        with self.assertRaisesRegex(ValueError,"disjoint monitoring window"):
+            topology.freeze_rolling_monitor_plan(graph_plan,**{**monitor_options,"rolling_trials":3})
+        with self.assertRaisesRegex(ValueError,"basis points"):
+            topology.freeze_rolling_monitor_plan(graph_plan,**{**monitor_options,"brier_increase_bp":0})
         graph_pins=[]
         saved_graphs=[]
         live_addresses={"assignment":root/"as.sock","receipt":root/"rc.sock",
@@ -672,7 +679,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                         start_live_sources()
                         if i==4:
                             live=topology.RollingPropagationConsumer(path,graph_plan,prop_cal,
-                                saved_forecasts[:4],**graph_options,addresses=live_addresses)
+                                saved_forecasts[:4],**graph_options,addresses=live_addresses,monitor_plan=rolling_monitor)
                         issued=live.refresh(cursors=issue_pins,snapshots=saved_graphs)
                         self.assertEqual(issued["trials"][-1]["status"],"ISSUED")
                         self.assertEqual(issued["trials"][-1]["forecast_hash"],rolling_forecasts[-1]["forecast_hash"])
@@ -706,7 +713,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                             self.assertEqual(live_report["trials"][-1]["scored"],step==3)
                             if i==4 and step==1:
                                 late_live=topology.RollingPropagationConsumer(path,graph_plan,prop_cal,
-                                    saved_forecasts[:4],**graph_options,addresses=live_addresses)
+                                    saved_forecasts[:4],**graph_options,addresses=live_addresses,monitor_plan=rolling_monitor)
                             with patch.object(topology,"_make_pair",side_effect=AssertionError("late reissue")):
                                 late_report=late_live.refresh(cursors=adoption_cursors(),snapshots=saved_graphs)
                             self.assertEqual(late_report["trials"][0]["status"],"MISSED_OR_INELIGIBLE")
@@ -765,6 +772,15 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                     **graph_options,cursors=validation_pins,snapshots=saved_graphs,
                     forecasts=[rolling_forecasts[0],None])
                 self.assertEqual(live_report["registered_looks"],[rolling_complete])
+                monitor_reference=live_report["monitoring"]
+                self.assertEqual(monitor_reference["status"],"WARMUP")
+                self.assertEqual(monitor_reference["reference"]["complete_trial_count"],2)
+                self.assertEqual(monitor_reference["reference"]["mean_complete_trial_brier"]["current_topology"],
+                    {"numerator":11,"denominator":144})
+                self.assertEqual(monitor_reference["reference"]["current_vs_fixed_mean_brier_gain"],
+                    {"numerator":5,"denominator":144})
+                self.assertEqual(late_report["monitoring"]["reference"]["complete_trial_count"],1)
+                self.assertIsNone(late_report["monitoring"]["reference"]["mean_complete_trial_brier"]["current_topology"])
                 self.assertEqual(late_report["registered_looks"][0]["validation_status"],"INCOMPLETE_VALIDATION")
                 self.assertEqual({v["pooled"]["scored_cells"] for v in
                     late_report["registered_looks"][0]["scores"].values()},{18})
@@ -801,6 +817,22 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             live_final=live.refresh(cursors=rolling_pins,snapshots=saved_graphs)
         self.assertEqual(live_final["registered_looks"],[rolling_complete,rolling_final])
         self.assertEqual(live_final["matured_validation_trial_count"],4)
+        monitor_final=live_final["monitoring"]
+        self.assertEqual(monitor_final["status"],"OBSERVATION_REVIEW")
+        self.assertEqual(monitor_final["reference"],monitor_reference["reference"])
+        comparison=monitor_final["comparisons"][0]
+        self.assertEqual(comparison["rolling"]["planned_cells"],36)
+        self.assertEqual(comparison["rolling"]["scored_cells"],0)
+        self.assertEqual(comparison["signals"]["coverage"]["score_coverage"]["status"],"THRESHOLD_CROSSED")
+        self.assertEqual(comparison["signals"]["coverage"]["issuance_coverage"]["status"],"THRESHOLD_CROSSED")
+        self.assertEqual(comparison["signals"]["brier_increase"]["current_topology"]["status"],"NOT_ESTIMABLE")
+        self.assertEqual(comparison["signals"]["calibration_gap_increase"]["status"],"NOT_ESTIMABLE")
+        self.assertEqual(comparison["signals"]["relative_gain_drop"]["status"],"NOT_ESTIMABLE")
+        with (patch.object(topology,"_make_pair",side_effect=AssertionError("monitor reissue")),
+                patch.object(topology,"_score_pairs",side_effect=AssertionError("monitor rescore")),
+                patch.object(topology,"_monitor_window",side_effect=AssertionError("monitor recompute")),
+                patch.object(topology,"_compare_monitor_windows",side_effect=AssertionError("monitor recompare"))):
+            self.assertEqual(live.refresh(cursors=rolling_pins,snapshots=saved_graphs),live_final)
         stop_live_sources()
         self.assertEqual(rolling_final["validation_status"],"INCOMPLETE_VALIDATION")
         self.assertEqual([r["input_status"] for r in rolling_final["trial_bindings"]],
@@ -866,6 +898,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         self.assertFalse(live._forecasts)
         self.assertFalse(live._scores)
         self.assertFalse(live._looks)
+        self.assertFalse(live._monitor_cache)
         stop_live_sources()
         print("NETWORK_PROPAGATION_ROLLING_LIVE_JSON="+json.dumps({
             "complete":live_report,"final":live_final,"missed":late_report,
@@ -1167,6 +1200,43 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "complete":rolling_complete,"final":rolling_final,"missing":rolling_missing,
             "independent_paired_arithmetic":True,"late_issuance_and_tamper_rejected":True,
             "revision_preserved_pins_and_withdrawal_blocked":True},sort_keys=True),flush=True)
+        # Controlled score-only degradation arithmetic. Not another
+        # simulated diffusion engine or an observed held-out result.
+        from sociolab.dataset import NetworkDataset
+        control_dataset=NetworkDataset.from_mapping(saved_graphs[0]["dataset"])
+        control_records={"adoption":[[] for _ in range(4)]}
+        control_forecasts={}
+        control_scores={}
+        selected=prop_cal["selected_model"]
+        for i in range(8):
+            targets=[1,1]+([1]*4 if i<6 else [0]*4)
+            for step in range(4):
+                control_records["adoption"][step].append((targets[:],{}))
+            if i<4:
+                continue
+            models={"seed_persistence":[[1,1,0,0,0,0]]*3,
+                "fixed_topology":[[4,4,2,2,2,2]]*3,
+                "current_topology":[[4,4,3,3,3,3]]*3}
+            control_forecasts[i]={"models":models,"forecast_hash":_digest(["score-control",i,models])}
+            control_scores[i]=topology._score_pairs(control_dataset,propagation_plan,control_records,
+                [control_forecasts[i]],i,i+1,selected)
+        controlled_monitor=topology._monitor_report(graph_plan,rolling_monitor,selected,control_scores,
+            control_forecasts,saved_graphs,8,{})
+        self.assertEqual(controlled_monitor["status"],"RECALIBRATION_REVIEW")
+        control=controlled_monitor["comparisons"][0]["signals"]
+        for name,row in (("Brier",control["brier_increase"]["current_topology"]),
+                ("calibration gap",control["calibration_gap_increase"]),
+                ("relative gain",control["relative_gain_drop"])):
+            self.assertEqual(row["status"],"THRESHOLD_CROSSED",name)
+        self.assertEqual(control["brier_increase"]["current_topology"]["delta"],ratio(Fraction(1,3)))
+        self.assertEqual(control["calibration_gap_increase"]["delta"],ratio(Fraction(1,3)))
+        self.assertEqual(control["relative_gain_drop"]["delta"],ratio(Fraction(-1,3)))
+        self.assertEqual(control["coverage"]["score_coverage"]["status"],"WITHIN_THRESHOLD")
+        self.assertEqual(control["brier_increase"]["fixed_topology"]["delta"],ratio(Fraction(0)))
+        print("NETWORK_PROPAGATION_MONITOR_JSON="+json.dumps({
+            "plan":rolling_monitor,"live_reference":monitor_reference,"live_final":monitor_final,
+            "controlled_score_only_degradation":controlled_monitor,"unchanged_refresh_cached":True,
+            "withdrawal_cleared_monitor":True},sort_keys=True),flush=True)
         # Independent cell-by-cell fractional scoring and reliability oracle.
         def reference_score(key,start,stop,steps):
             denominator=denominators[key]
