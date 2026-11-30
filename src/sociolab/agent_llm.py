@@ -14,8 +14,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v4"
-RUN="sociolab.agent-llm-run.v4"
+CONFIG="sociolab.agent-llm-society.v5"
+RUN="sociolab.agent-llm-run.v5"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -49,6 +49,15 @@ only yourself; all other members must accept in later rounds. Use
 collective_responses to select an allowed action for exact existing
 proposal IDs in your collectives list, or an empty object. No unilateral
 membership, automatic cooperation, or authority over others.
+A member of a formed group may propose one collective_motion containing
+an eligible proposal_record_id, activity_type, seat capacity and positive
+resource_per_attendee, or null. For collective_votes, use eligible motion
+IDs from allowed_motion_votes, each with approve and resource_units.
+Approve pledges 0–125000 fictional resource units; rejection pledges zero.
+All members must approve, including the motion author. The ratified
+motion authorizes a one-round member-only activity with the total pledged
+units. It does not require anyone to attend. Concurrent motions for the
+same group are blocked. Membership changes cancel unexecuted motions.
 Withdraw only from current cooperation neighbors. An empty list is a
 valid choice. The institution resolves decisions later; invitation does
 not mean attendance. Return only the requested JSON decision."""
@@ -109,6 +118,13 @@ def _personal_schema(view):
             "invitees":{"type":"array","items":{"enum":contacts},"minItems":1,"maxItems":min(7,len(contacts))}})]}
         collective_responses={g["proposal_record_id"]:{"enum":g["allowed_responses"]}
             for g in view["collectives"] if g["allowed_responses"]}
+        motion_options=[{"type":"null"}]+[_object({"proposal_record_id":{"enum":[g["proposal_record_id"]]},
+            "activity_type":{"type":"string","minLength":1,"maxLength":256},
+            "capacity":_integer(1,len(g["members"])),"resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS)})
+            for g in view["collectives"] if g["can_propose_motion"]]
+        vote_schema={"anyOf":[_object({"approve":{"enum":[True]},"resource_units":_integer(0,society.collectives.MAX_MEMBER_UNITS)}),
+            _object({"approve":{"enum":[False]},"resource_units":{"enum":[0]}})]}
+        vote_options={key:vote_schema for g in view["collectives"] for key in g["allowed_motion_votes"]}
         branches.append(_object({"activity":{"enum":[activity]},
             "behavior":_integer(0,4),"goal":{"type":"string","minLength":1,"maxLength":1024},
             "collaborate_with":ids(invited,len(invited)),
@@ -117,7 +133,9 @@ def _personal_schema(view):
             "trust_updates":{"type":"object","properties":{p:_integer(0,4) for p in trust_targets},
                 "additionalProperties":False},
             "collective_proposal":proposal,
-            "collective_responses":{"type":"object","properties":collective_responses,"additionalProperties":False}}))
+            "collective_responses":{"type":"object","properties":collective_responses,"additionalProperties":False},
+            "collective_motion":{"anyOf":motion_options} if len(motion_options)>1 else motion_options[0],
+            "collective_votes":{"type":"object","properties":vote_options,"additionalProperties":False}}))
     return {"anyOf":branches}
 
 
@@ -237,11 +255,12 @@ def _configuration(config):
         society._level(p["behavior"])
         society._text(p["goal"],"goal",1024)
         society._text(p["persona"],"persona",2048)
-    if type(orgs) is not dict or not 1<=len(orgs)<=society.MAX_SOCIAL_AGENTS:
-        raise ValueError("bounded social agent roster required")
+    if type(orgs) is not dict or len(orgs)>society.MAX_SOCIAL_AGENTS:
+        raise ValueError("bounded external social agent roster required")
     for organizer,p in orgs.items():
         society._text(organizer,"organizer",128)
-        if organizer.strip()!=organizer or type(p) is not dict or set(p)!={"charter","resource_limit","capacity_limit"}:
+        if (organizer.strip()!=organizer or organizer.startswith(society.collectives.ORGANIZER_PREFIX)
+                or type(p) is not dict or set(p)!={"charter","resource_limit","capacity_limit"}):
             raise ValueError("social agent requires explicit charter and resource/capacity limits")
         society._text(p["charter"],"charter",2048)
         if (type(p["resource_limit"]) is not int or not 0<=p["resource_limit"]<=society.MAX_RESOURCE_UNITS or

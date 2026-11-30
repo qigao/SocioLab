@@ -12,7 +12,7 @@ from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
 
-REVISION="agent-society.v6"
+REVISION="agent-society.v7"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -180,7 +180,7 @@ def _opportunity(value,actors,organizer,tick,index):
 
 def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
     if type(value) is not dict or set(value)!={"activity","behavior","goal","collaborate_with","withdraw_from","messages","trust_updates",
-            "collective_proposal","collective_responses"}:
+            "collective_proposal","collective_responses","collective_motion","collective_votes"}:
         raise ValueError("personal policy must return only its declared decisions")
     activity=value["activity"]
     if activity is not None and (type(activity) is not str or activity not in opportunities):
@@ -234,6 +234,7 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             raise ValueError("declared trust level must be an integer in [0,4]")
     collectives.validate_decision(value["collective_proposal"],value["collective_responses"],
         actor,reachable,groups)
+    collectives.validate_governance_decision(value["collective_motion"],value["collective_votes"],actor,groups)
     return deepcopy(value)
 
 
@@ -312,12 +313,12 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     actors=sorted(a for a,k in dataset.entities_at().items() if k=="person")
     if type(personal_policies) is not dict or set(personal_policies)!=set(actors):
         raise ValueError("one explicit personal policy per declared fictional actor required")
-    if type(social_policies) is not dict or not 1<=len(social_policies)<=MAX_SOCIAL_AGENTS:
-        raise ValueError("one to sixteen named social policies required")
+    if type(social_policies) is not dict or len(social_policies)>MAX_SOCIAL_AGENTS:
+        raise ValueError("at most sixteen named external social policies allowed")
     for organizer in social_policies:
         _text(organizer,"organizer",128)
-        if organizer.strip()!=organizer:
-            raise ValueError("organizer ID must be trimmed")
+        if organizer.strip()!=organizer or organizer.startswith(collectives.ORGANIZER_PREFIX):
+            raise ValueError("external organizer ID must be trimmed and not reserved for collectives")
     if public_context is not None:
         _text(public_context,"public society context",2048)
         if public_context.strip()!=public_context:
@@ -326,6 +327,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     before_tick=max(r["occurred_at"] for r in records)
     tick=before_tick+1
     before=observe_society(dataset,before_tick)
+    approved=collectives.approved_activities(before["collectives"])
+    if len(social_policies)+len(approved)>MAX_SOCIAL_AGENTS:
+        raise ValueError("external institutions and approved collective activities exceed the round budget")
     before["relation"].require_complete()
     graph=before["relation"].to_graph()
     trust_graph=before["trust"].to_graph()
@@ -341,6 +345,12 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         institution_decisions.append({"organizer":organizer,
             "action":"decline" if proposal is None else "offer",
             "activity":None if proposal is None else proposal["activity"]})
+    executions=[]
+    for index,item in enumerate(approved,start=len(social_policies)):
+        proposal=_opportunity(item["opportunity"],actors,item["organizer"],tick,index)
+        opportunities[proposal["activity"]]=proposal
+        institution_decisions.append({"organizer":item["organizer"],"action":"offer","activity":proposal["activity"]})
+        executions.append({"motion_record_id":item["motion_record_id"],"activity":proposal["activity"]})
     decisions={}
     for actor in actors:
         history=[r for r in records if
@@ -422,9 +432,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
                 group_proposals.append(entry)
         for key,response in sorted(d["collective_responses"].items()):
             group_responses.append({"proposal_record_id":key,"actor":actor,"response":response})
+    motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v6","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v7","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_decisions":institution_decisions,
         "decisions":decision_audit,
@@ -432,6 +443,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         "realized_trust_updates":realized_trust,"blocked_trust_updates":blocked_trust,
         "collective_proposals":group_proposals,"blocked_collective_proposals":blocked_group_proposals,
         "collective_responses":group_responses,
+        "collective_motions":motions,"blocked_collective_motions":blocked_motions,
+        "collective_votes":votes,"collective_executions":executions,
         "realized_collaborations":[list(e) for e in sorted(realized)],
         "added_relations":[list(e) for e in sorted(added)],
         "removed_relations":[list(e) for e in sorted(removed)],
@@ -459,6 +472,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
                     "action":"cooperation","topic":p["activity_type"]})
     for decision in institution_decisions:
         add("institution.decision.observed",decision)
+    for execution in executions:
+        add(collectives.EXECUTION,execution)
     for message in delivered:
         interaction_id=f"agent:{tick}:{len(raw)}"
         add("interaction.observed",{"actor":message["sender"],"target":message["target"],
@@ -479,6 +494,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         add(collectives.PROPOSAL,proposal)
     for response in group_responses:
         add(collectives.RESPONSE,response)
+    for motion in motions:
+        add(collectives.MOTION,motion)
+    for vote in votes:
+        add(collectives.VOTE,vote)
     for update in realized_trust:
         add("relation.changed",{"layer":"trust","directed":True,**update})
     for strength,edges in ((0,removed),(1,added)):

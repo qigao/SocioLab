@@ -144,3 +144,11 @@ committed responses. Formation, membership changes and dissolution
 are projected from the original journal and do not create cooperation
 or trust. A formed group is not yet an autonomous social agent.
 See [the current collective consent contract](agent-local-llm.md).
+
+
+S2b.4 permits a formed collective to authorize a one-round activity
+through explicit member motions, unanimous approval and resource
+pledges. The original society resolver executes the approved offer;
+members retain voluntary choice of attendance and cooperation.
+Collective governance is derived from the same journal, not a
+separate state owner. See [the member-governed activity contract](agent-local-llm.md).

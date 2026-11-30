@@ -90,7 +90,7 @@ the current contract; there is no old-signature fallback. An offered
 activity may still have no participants, and a decline must not
 invent an activity.
 
-The current v4 local-run configuration requires `memory_ticks` (1–32) and
+The current v5 local-run configuration requires `memory_ticks` (1–32) and
 `public_agenda` (one public description or null per round). Each
 personal context includes its own interaction, state and message
 history restricted to the declared inclusive recent-tick window;
@@ -310,8 +310,8 @@ and a possible organizational seed; it does not yet register or execute
 a new autonomous social policy, own resources, conduct majority voting,
 or govern another person. These are separate subsequent mechanisms.
 
-The fictional journal revision is v6; the local LLM configuration/run
-schema is v4. Migrate decision callers directly; no compatibility
+S2b.3 introduced fictional journal revision v6 and local LLM
+configuration/run schema v4; S2b.4 supersedes these. Migrate decision callers directly; no compatibility
 fallback. The observer exposes each proposal, per-person consent,
 current members, status, formation/closure ticks and exact response
 records, without inferring a group from graph connectedness.
@@ -328,3 +328,75 @@ the actual execution to `simulated-society/collectives/`, including
 the standalone observer. These are acceptance expectations until
 the corresponding native CI completes; no real LLM inference is
 required, no model accuracy or particular human behavior is claimed.
+
+
+## S2b.4 — Member-governed activity and resource commitments
+
+A formed collective can now act as a member-governed organizer without
+a separately provisioned external social policy. The initial governance
+rule is explicit unanimous approval, not a learned or inferred consensus.
+
+A personal decision additionally declares `collective_motion` (null
+or one object with proposal_record_id, activity_type, capacity and
+resource_per_attendee) and `collective_votes` (an object mapping prior
+eligible motion record IDs to {approve, resource_units}). The current
+journal revision is v7, the local LLM configuration/run schema v5, and
+the observer schema v6. Migrate current callers directly.
+
+* A motion can be submitted by a current member of a formed group
+  with no pending or approved motion. It freezes the sorted current
+  membership as its electorate. Multiple competing motions from the
+  same round are all blocked and retained in the audit; no implicit
+  ordering or automatic winner.
+* Every member independently votes on a previously committed motion,
+  including its author. A member may approve and pledge 0–125,000
+  abstract resource units, reject with zero units, or abstain by not
+  voting. No repeated or outsider votes. Any rejection rejects the
+  motion; all members must approve before it becomes approved. A
+  membership change cancels a still-unexecuted pending motion, even
+  if all votes in that same round approve.
+* A motion approved in one committed tick issues exactly one
+  member-only activity offer in the next tick through the existing
+  institution/activity resolver. The organizer identity is derived
+  from the original group proposal, and its budget is exactly the
+  sum of the committed pledges. It is not a financial ledger or a
+  transfer of real assets. Seat capacity and the cost per attendee
+  are as approved. Approval authorizes an offer, not attendance.
+  The normal voluntary participation and resource-denial rules apply.
+* The organizer cannot be spoofed by an external policy. Zero external
+  policies are allowed, so a member-governed society can continue
+  without the founding institution. The existing 16-institution
+  round budget covers external policies and approved collective offers;
+  exceeding it is an explicit capacity error, not silent dropping.
+* Each tick reads the prior committed state. Withdrawal in the tick
+  that an approved motion executes does not retroactively change its
+  electorate or offer; subsequent decisions see the changed group.
+  Executed motions are not repeated automatically. No automatic
+  creation of cooperation ties, trust, authority over people or
+  independent LLM policies.
+
+Motion, vote and execution facts are committed to the original event
+journal. The collective projection derives status and the approved
+budget from votes and checks that the collective offer and execution
+exactly match the previously ratified motion. The workbench exposes
+the motion, electorate, individual votes, resource commitments and
+execution evidence alongside actual attendance and resource usage.
+No parallel world state or model scoring is introduced.
+
+The new twelve-round deterministic fixture forms a studio of A/B/C,
+blocks two concurrent motions, admits one subsequent motion, collects
+approvals over two rounds and executes with a budget of four units at
+two per attendee. A/B attend and C is denied by the resource limit.
+A and B independently choose cooperation during this activity.
+A subsequent motion is rejected; another is cancelled by B's
+withdrawal despite all three votes approving. Neither is executed.
+It also checks outsider/repeated vote rejection, reserved organizer
+rejection, tampered offer rejection, unchanged prior committed
+journals, exact replay and HTML export. These are test expectations
+until native CI succeeds. The artifact path is
+`simulated-society/governance/`.
+
+This is an initial member-governed organizational execution mechanism,
+not general governance, majority voting, a persistent resource economy,
+or a separately reasoning organizational LLM. Those capabilities
+remain distinct future extensions.
