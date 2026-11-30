@@ -4,14 +4,16 @@ A consumer caches only derived observation frames. The EventDataset is the
 single source of truth; no policies, model fitting or forecast scores run.
 """
 from copy import deepcopy
-from itertools import groupby
+from itertools import combinations,groupby
+
+import networkx as nx
 
 from . import agent_society as society
 from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v1"
+SCHEMA="sociolab.agent-society-observation.v2"
 MAX_TICKS=256
 LAYERS=("relation","communication","interactions","participation")
 
@@ -26,9 +28,58 @@ def _graph(snapshot,actors):
         "coverage_complete":snapshot.coverage_complete,"status":"OBSERVED"}
 
 
+def _phenomena(graph,personal,previous):
+    """Describe observable changes; no ranking, causal attribution or forecast."""
+    components=sorted(sorted(group) for group in nx.connected_components(graph))
+    bridges=sorted(sorted(edge) for edge in nx.bridges(graph))
+    articulation=sorted(nx.articulation_points(graph))
+    isolates=sorted(nx.isolates(graph))
+    values=[p["behavior"] for p in personal]
+    distance=sum(abs(a-b) for a,b in combinations(values,2))
+    pairs=len(values)*(len(values)-1)//2
+    state={"components":components,"bridges":bridges,"articulation_points":articulation,
+        "isolated_actors":isolates,
+        "behavior_distribution":[{"level":level,"count":values.count(level)} for level in range(5)],
+        "behavior_pairwise_absolute_distance":{"sum":distance,"pair_count":pairs}}
+    transitions=None
+    if previous is not None:
+        old=previous["phenomena"]["state"]
+        before=[set(group) for group in old["components"]]
+        after=[set(group) for group in components]
+        splits=[{"before":sorted(group),"after":[sorted(g) for g in after if group&g]}
+            for group in before if sum(bool(group&g) for g in after)>1]
+        merges=[{"before":[sorted(g) for g in before if group&g],"after":sorted(group)}
+            for group in after if sum(bool(group&g) for g in before)>1]
+        old_by_actor={p["actor"]:p for p in previous["personal"]}
+        joint=[]
+        behavior_changes=[]
+        for p in personal:
+            prior=old_by_actor[p["actor"]]
+            db=p["behavior"]-prior["behavior"]
+            dd=p["cooperation_degree"]-prior["cooperation_degree"]
+            if db:
+                behavior_changes.append({"actor":p["actor"],"before":prior["behavior"],"after":p["behavior"]})
+            if db and dd:
+                joint.append({"actor":p["actor"],"behavior_delta":db,"degree_delta":dd})
+        old_distance=old["behavior_pairwise_absolute_distance"]["sum"]
+        transitions={"component_splits":splits,"component_merges":merges,
+            "articulation_gained":sorted(set(articulation)-set(old["articulation_points"])),
+            "articulation_lost":sorted(set(old["articulation_points"])-set(articulation)),
+            "isolated_gained":sorted(set(isolates)-set(old["isolated_actors"])),
+            "isolated_lost":sorted(set(old["isolated_actors"])-set(isolates)),
+            "behavior_changes":behavior_changes,"simultaneous_behavior_degree_changes":joint,
+            "behavior_dispersion_direction":"DECREASED" if distance<old_distance else
+                "INCREASED" if distance>old_distance else "UNCHANGED"}
+    return {"state":state,"transitions":transitions,
+        "component_meaning":"CONNECTED_COMPONENT_NOT_INFERRED_SOCIAL_COMMUNITY",
+        "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
+
+
 def _frame(dataset,tick,records,previous):
     observed=society.observe_society(dataset,tick)
     actors=list(observed["relation"].persons)
+    if previous is not None and actors!=[p["actor"] for p in previous["personal"]]:
+        raise ValueError("society observer requires the fixed fictional actor roster")
     # Source rounds are atomic in the society owner. A partial imported
     # tail is not a closed observation of every personal agent.
     states={key:[] for key in (society.BEHAVIOR,society.GOAL)}
@@ -51,6 +102,7 @@ def _frame(dataset,tick,records,previous):
         "cooperation_degree":degree[a]} for a in actors]
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
         "graphs":graphs,"relation_changes":changes,"personal":personal,
+        "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous),
         "institutional":observed["institutional"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
             "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
