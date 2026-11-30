@@ -253,44 +253,54 @@ def validate_rolling_propagation(path,plan,calibration,calibration_forecasts,*,s
                 raise ValueError("saved rolling forecast has ineligible inputs")
             if forecast!=_make_pair(dataset,plan,calibration,records,cursors,snapshots,i,selected):
                 raise ValueError("saved rolling forecast does not replay exactly")
-        # One canonical probability scorer. All three models use precisely
-        # the same issued/known intersection, including the fixed comparator.
-        keys=["seed_persistence","fixed_topology","current_topology"]
-        score_plan={"steps":parent["steps"],"models":[{"model_id":k,
-            "probability_denominator":1 if k=="seed_persistence" else selected["probability_denominator"]}
-            for k in keys]}
-        scores=propagation._score_window(dataset,score_plan,records,[None]*start+forecasts,start,count,keys)
-        gains={}
-        current=scores["current_topology"]
-        for key in keys[:2]:
-            other=scores[key]
-            gains[key]={"horizons":[{"step":step+1,**propagation._paired_gain(a,b)}
-                for step,(a,b) in enumerate(zip(other["horizons"],current["horizons"]))],
-                "pooled":propagation._paired_gain(other["pooled"],current["pooled"])}
-        pooled=gains["fixed_topology"]["pooled"]
-        if pooled["scored_cells"]!=pooled["planned_cells"]:
-            status="INCOMPLETE_VALIDATION"
-        elif propagation._loss_sum(scores["fixed_topology"]["pooled"])>propagation._loss_sum(current["pooled"]):
-            status="SYNTHETIC_TOPOLOGY_IMPROVEMENT"
-        else:
-            status="NO_TOPOLOGY_IMPROVEMENT"
-        result={"schema":REPORT,"profile":"SYNTHETIC_ROLLING_PROPAGATION_ONLY",
-            "plan_hash":plan["plan_hash"],"calibration_hash":calibration["calibration_hash"],
-            "selected_model_id":selected["model_id"],"calibration_trial_count":start,
-            "validation_trial_count":count-start,"validation_status":status,
-            "trial_bindings":[{"trial_id":snapshots[i]["trial_id"],"input_status":statuses[i-start],
-                "topology_snapshot_hash":snapshots[i]["snapshot_hash"],
-                "topology_cursor":deepcopy(snapshots[i]["topology_cursor"]),
-                "forecast_hash":None if forecasts[i-start] is None else forecasts[i-start]["forecast_hash"],
-                "measurement_cursors":{"assignment":deepcopy(cursors["assignment"][i]),
-                    "receipt":deepcopy(cursors["receipt"][i]),
-                    "adoption":[deepcopy(p[i]) for p in cursors["adoption"]]}}
-                for i in range(start,count)],
-            "scores":scores,"paired_brier_gain":gains,
-            "gain_range_meaning":"CONSERVATIVE_PLANNED_PAIRED_LOSS_COMPLETIONS_NOT_CONFIDENCE_OR_CAUSAL_BOUNDS",
-            "model_reselected":False,"within_window_topology_updated":False,
-            "external_timestamp_attested":False,"individual_outcomes_exported":False,
-            "empirical_forecast_qualified":False,"empirical_causal_effect_identified":False,
-            "qualification_status":"NOT_ESTABLISHED"}
-        result["result_hash"]=_digest(result)
-        return result
+        scores=_score_pairs(dataset,parent,records,forecasts,start,count,selected)
+        return _rolling_report(plan,calibration,cursors,snapshots,forecasts,statuses,selected,scores)
+
+
+def _score_pairs(dataset,parent,records,forecasts,start,count,selected):
+    keys=["seed_persistence","fixed_topology","current_topology"]
+    score_plan={"steps":parent["steps"],"models":[{"model_id":k,
+        "probability_denominator":1 if k=="seed_persistence" else selected["probability_denominator"]}
+        for k in keys]}
+    return propagation._score_window(dataset,score_plan,records,[None]*start+forecasts,start,count,keys)
+
+
+def _rolling_report(plan,calibration,cursors,snapshots,forecasts,statuses,selected,scores):
+    parent=plan["propagation_plan"]
+    start=parent["calibration_trial_count"]
+    count=len(cursors["assignment"])
+    keys=["seed_persistence","fixed_topology","current_topology"]
+    gains={}
+    current=scores["current_topology"]
+    for key in keys[:2]:
+        other=scores[key]
+        gains[key]={"horizons":[{"step":step+1,**propagation._paired_gain(a,b)}
+            for step,(a,b) in enumerate(zip(other["horizons"],current["horizons"]))],
+            "pooled":propagation._paired_gain(other["pooled"],current["pooled"])}
+    pooled=gains["fixed_topology"]["pooled"]
+    if pooled["scored_cells"]!=pooled["planned_cells"]:
+        status="INCOMPLETE_VALIDATION"
+    elif propagation._loss_sum(scores["fixed_topology"]["pooled"])>propagation._loss_sum(current["pooled"]):
+        status="SYNTHETIC_TOPOLOGY_IMPROVEMENT"
+    else:
+        status="NO_TOPOLOGY_IMPROVEMENT"
+    result={"schema":REPORT,"profile":"SYNTHETIC_ROLLING_PROPAGATION_ONLY",
+        "plan_hash":plan["plan_hash"],"calibration_hash":calibration["calibration_hash"],
+        "selected_model_id":selected["model_id"],"calibration_trial_count":start,
+        "validation_trial_count":count-start,"validation_status":status,
+        "trial_bindings":[{"trial_id":snapshots[i]["trial_id"],"input_status":statuses[i-start],
+            "topology_snapshot_hash":snapshots[i]["snapshot_hash"],
+            "topology_cursor":deepcopy(snapshots[i]["topology_cursor"]),
+            "forecast_hash":None if forecasts[i-start] is None else forecasts[i-start]["forecast_hash"],
+            "measurement_cursors":{"assignment":deepcopy(cursors["assignment"][i]),
+                "receipt":deepcopy(cursors["receipt"][i]),
+                "adoption":[deepcopy(p[i]) for p in cursors["adoption"]]}}
+            for i in range(start,count)],
+        "scores":scores,"paired_brier_gain":gains,
+        "gain_range_meaning":"CONSERVATIVE_PLANNED_PAIRED_LOSS_COMPLETIONS_NOT_CONFIDENCE_OR_CAUSAL_BOUNDS",
+        "model_reselected":False,"within_window_topology_updated":False,
+        "external_timestamp_attested":False,"individual_outcomes_exported":False,
+        "empirical_forecast_qualified":False,"empirical_causal_effect_identified":False,
+        "qualification_status":"NOT_ESTABLISHED"}
+    result["result_hash"]=_digest(result)
+    return result
