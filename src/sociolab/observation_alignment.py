@@ -287,6 +287,9 @@ class _LiveObservationReader:
     def _sample_head(self):
         """Sample the authorized service and verify the owned source identity."""
         receipt=call_observation_service(self._address,"head",{},tls_config=self._tls_config)["receipt"]
+        return self._checked_head(receipt)
+
+    def _checked_head(self,receipt):
         seq=receipt["sequence"]
         if type(seq) is not int or not 0<=seq<=receipts.MAX_REQUESTS:
             raise ValueError("invalid live observation head sequence")

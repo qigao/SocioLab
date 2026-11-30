@@ -2652,6 +2652,13 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         self.assertEqual(chain_initial["handoffs"][0],initial["handoffs"][0])
         self.assertEqual(chain_initial["handoffs"][1]["predecessor_report_hashes"],
             [w["report_hash"] for w in linked_report["successor"]["windows"]])
+        # The second ancestor now has a durable index in its existing
+        # manifest; no retired prediction file was rewritten.
+        successor_manifest=successor_config["checkpoint_directory"]/windows.FILENAME
+        self.assertNotEqual(successor_manifest.read_bytes(),successor_files[successor_manifest])
+        successor_files[successor_manifest]=successor_manifest.read_bytes()
+        for filename,raw in successor_files.items():
+            self.assertEqual(filename.read_bytes(),raw)
         third_pins=[]
         third_forecasts={}
         third_scores={}
@@ -2681,7 +2688,8 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                 with patch.object(receipts,"_replay_paths",wraps=receipts._replay_paths) as restarted:
                     session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
                 replay_roots={c.args[0][0].parent for c in restarted.call_args_list}
-                self.assertEqual(replay_roots,{path,successor_path})
+                self.assertEqual(replay_roots,set())
+                self.assertTrue(all(gate.verified for gate in session.gates))
             with (patch("sociolab.observation_alignment.call_observation_service",
                     wraps=call_observation_service) as sampled,
                     patch.object(receipts,"_replay_paths",wraps=receipts._replay_paths) as replayed):
@@ -2775,7 +2783,56 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
         self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
         renew_stack.close()
-        session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**chain,mode="resume"))
+        # Explicitly select locked local journals for both ancestors. A
+        # live writer must reject the lock rather than trigger a fallback.
+        offline={**chain,"generations":[{**supervised,"address":None},
+            {**successor_config,"address":None},third_config]}
+        with self.assertRaisesRegex(ValueError,"already in use"):
+            with renewal.open_network_protocol_renewal(**offline,mode="resume"):
+                self.fail("locked archive admitted while writer active")
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
+        successor_call("shutdown",{})
+        out,err=successor_child.communicate(timeout=20)
+        self.assertEqual(successor_child.returncode,0,(out,err))
+        # On process reopen authenticate the old manifest and exact local
+        # bytes, without a historical model/timeline replay or IPC call.
+        with (patch.object(receipts,"_replay_paths",side_effect=AssertionError("archive replay")),
+                patch("sociolab.observation_alignment.call_observation_service",
+                    wraps=call_observation_service) as sampled):
+            session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**offline,mode="resume"))
+        self.assertEqual(sampled.call_count,0)
+        with (patch("sociolab.observation_alignment.call_observation_service",
+                wraps=call_observation_service) as sampled,
+                patch.object(receipts,"_replay_paths",wraps=receipts._replay_paths) as replayed):
+            archive_report=session.refresh(cursors=third_pins[:])
+        self.assertEqual(sampled.call_count,1)
+        self.assertEqual([x["governance_source"] for x in archive_report["ancestors"]],
+            ["LOCKED_JOURNAL","LOCKED_JOURNAL"])
+        self.assertEqual([x["replayed_receipt_count"] for x in archive_report["ancestors"]],[0,0])
+        self.assertTrue(all(c.args[0][0].parent==third_path for c in replayed.call_args_list))
+        self.assertEqual(archive_report["handoffs"],chain_report["handoffs"])
+        self.assertEqual(archive_report["checkpoint_bytes"],chain_report["checkpoint_bytes"])
+        # A byte-only modification leaves the JSON content hash intact
+        # but violates the authenticated receipt-file index. Fail before
+        # reaching the live tip, then restore the private synthetic fixture.
+        renew_stack.close()
+        historical=path/"00000001.json"
+        raw=historical.read_bytes()
+        historical.write_bytes(raw+b"\n")
+        try:
+            with (patch("sociolab.observation_alignment.call_observation_service",
+                    side_effect=AssertionError("tampered archive reached tip")),
+                    self.assertRaisesRegex(ValueError,"archived receipt prefix differs")):
+                with renewal.open_network_protocol_renewal(**offline,mode="resume"):
+                    self.fail("tampered archive admitted")
+        finally:
+            historical.write_bytes(raw)
+        session=renew_stack.enter_context(renewal.open_network_protocol_renewal(**offline,mode="resume"))
+        # Submit a real withdrawal using the sole source writer, stop it
+        # again, and let the locked archive path discover the new head.
+        child,call=self._serve(path,address)
         # Both checkpoints have the same withdrawal scope, including the
         # retired window. Revisit each on source withdrawal before expansion.
         prior=next(slot["active_packet_hash"] for slot in closed["slots"]
@@ -2784,6 +2841,9 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
         call("submit",{"request":request("withdraw","revise",at(115),withdrawn,
             predecessor=prior,review="synthetic-review:withdrawal")})
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
         # Interrupt the second coordinated tombstone after the first is
         # committed. Resume must finish the withdrawal without expanding any
         # derived state or republishing the first tombstone.
@@ -2805,6 +2865,9 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         first_tombstone=tombstone_path.read_bytes()
         self.assertTrue(json.loads(first_tombstone)["payload"]["withdrawn"])
         coordinated.close()
+        # Resume the source writer only for the pre-existing standalone
+        # withdrawal acceptance. The linked path above discovered it offline.
+        child,call=self._serve(path,address)
         coordinator=coordinated.enter_context(windows.open_network_window_supervisor(
             **supervised,mode="resume"))
         with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
@@ -2825,16 +2888,13 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         # Its distinct successor is not erased on inferred actor identity.
         with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
                 self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
-            with renewal.open_network_protocol_renewal(**chain,mode="resume"):
+            with renewal.open_network_protocol_renewal(**offline,mode="resume"):
                 self.fail("withdrawn ancestor admitted a descendant")
         self.assertEqual({p:p.read_bytes() for p in successor_files},successor_files)
         self.assertEqual({p:p.read_bytes() for p in third_files},third_files)
         third_call("shutdown",{})
         out,err=third_child.communicate(timeout=20)
         self.assertEqual(third_child.returncode,0,(out,err))
-        successor_call("shutdown",{})
-        out,err=successor_child.communicate(timeout=20)
-        self.assertEqual(successor_child.returncode,0,(out,err))
         for index,filename in enumerate((old_file,new_file)):
             with persistent.open_persistent_network_forecast_consumer(
                     **arguments[index],mode="resume") as revoked:
@@ -2846,11 +2906,18 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             self.assertTrue(payload["withdrawn"])
             self.assertEqual(payload["epochs"],{})
             self.assertIsNone(payload["report"])
+        print("NETWORK_DURABLE_GOVERNANCE_JSON="+json.dumps({
+            "durable_restart_ancestor_replays":0,"locked_archive_ancestor_ipc_calls":0,
+            "locked_archive_ancestor_replays":0,"live_tip_samples":1,
+            "active_archive_writer_rejected":True,"archived_byte_tamper_rejected":True,
+            "offline_new_withdrawal_blocked_tip":True,
+            "chain_checkpoint_bytes":archive_report["checkpoint_bytes"],
+            "descendant_files_preserved":True},sort_keys=True),flush=True)
         print("NETWORK_ARCHIVED_GOVERNANCE_JSON="+json.dumps({
             "unchanged_ancestor_checks":unchanged_ancestor_checks,
             "changed_ancestor_replays":changed_ancestor_replays,
             "replayed_ancestor_receipts":replayed_ancestor_receipts,
-            "zero_replay_on_unchanged_head":True,"exact_replay_after_restart":True,
+            "zero_replay_on_unchanged_head":True,"authenticated_index_after_restart":True,
             "same_sequence_contradiction_rejected":True,
             "actual_ancestor_withdrawal_blocked_tip":True,
             "resident_ancestor_readers":0},sort_keys=True),flush=True)
