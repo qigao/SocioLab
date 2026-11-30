@@ -90,7 +90,7 @@ the current contract; there is no old-signature fallback. An offered
 activity may still have no participants, and a decline must not
 invent an activity.
 
-The current v5 local-run configuration requires `memory_ticks` (1–32) and
+The current v6 local-run configuration requires `memory_ticks` (1–32) and
 `public_agenda` (one public description or null per round). Each
 personal context includes its own interaction, state and message
 history restricted to the declared inclusive recent-tick window;
@@ -339,9 +339,8 @@ rule is explicit unanimous approval, not a learned or inferred consensus.
 A personal decision additionally declares `collective_motion` (null
 or one object with proposal_record_id, activity_type, capacity and
 resource_per_attendee) and `collective_votes` (an object mapping prior
-eligible motion record IDs to {approve, resource_units}). The current
-journal revision is v7, the local LLM configuration/run schema v5, and
-the observer schema v6. Migrate current callers directly.
+eligible motion record IDs to {approve, resource_units}). S2b.4 introduced journal revision v7, local LLM configuration/run schema v5,
+and observer schema v6; S2b.5a supersedes these.
 
 * A motion can be submitted by a current member of a formed group
   with no pending or approved motion. It freezes the sorted current
@@ -392,11 +391,72 @@ A subsequent motion is rejected; another is cancelled by B's
 withdrawal despite all three votes approving. Neither is executed.
 It also checks outsider/repeated vote rejection, reserved organizer
 rejection, tampered offer rejection, unchanged prior committed
-journals, exact replay and HTML export. These are test expectations
-until native CI succeeds. The artifact path is
+journals, exact replay and HTML export. Native CI #107 confirmed this twelve-round fixture and 75 focused tests
+on the accepted S2b.4 revision. Its artifact path was
 `simulated-society/governance/`.
 
 This is an initial member-governed organizational execution mechanism,
 not general governance, majority voting, a persistent resource economy,
 or a separately reasoning organizational LLM. Those capabilities
 remain distinct future extensions.
+
+
+## S2b.5a — Persistent organizational resource accounts
+
+The group charter and member-approved governance rule continue to
+exist between activities. Resource ownership is now also persistent,
+rather than reconstructing a new budget from scratch for every
+activity. Current journal revision v8, LLM configuration/run schema
+v6 and observer schema v7 supersede the previous single-use resource
+contract.
+
+A collective motion additionally specifies `resource_budget`, an
+explicit requested allocation of 0–1,000,000 abstract resource units.
+Member votes still state approval and bounded new pledges. On unanimous
+approval, the organization's available balance plus these pledges
+must cover the allocation. Otherwise the motion becomes `unfunded`
+and no new pledges enter the account. Rejection or membership
+invalidation also credits nothing. Funded approval credits the
+pledges once and reserves only the requested amount, not all
+contributions. Members can approve a future motion with zero new
+pledges and use previously retained resources.
+
+The original journal's ratified votes, execution and actual attendance
+determine the organization's account. Each group has cumulative
+`contributed`, `spent` and currently `reserved` units. The
+observation projection derives `balance = contributed - spent`
+and `available = balance - reserved` for formed groups. Execution
+consumes exactly actual attendance multiplied by the approved unit
+cost; the unused reservation is released. The existing resolver still
+enforces approved seat capacity and allocation, and observation replay
+verifies attendance outcomes against the authorized electorate and
+ratified terms. There is no second resource owner or mutable ledger.
+
+Withdrawal does not refund historical contributions. A dissolved
+group's remaining balance is frozen, still recorded and unavailable
+for new activities. Neither personal resource endowments nor real
+monetary transfers are modeled; contributions are explicit fictional
+inputs. No borrowing, interest, implicit transfers, automatic budgets,
+or hidden reconciliation. Group rules remain unanimous approval;
+charter/rule amendments and organization-to-organization agreements
+are separate next steps.
+
+The extended eighteen-round deterministic governance fixture expects:
+
+- Eight credited units, four reserved, then four spent at T7.
+- Rejected and membership-invalidated motions leave the account unchanged.
+- A second motion reserves three of the remaining four units without
+  any new pledge. One member attends and spends one unit at T14;
+  the two unused units are released and the balance is three.
+- An allocation of five with only four potential units is unfunded;
+  the hypothetical pledge is not credited. The remaining three
+  units freeze on dissolution at T17.
+- Only the two ratified collective activities execute. Exact
+  observation replay preserves balances and rejects altered allocation
+  or over-budget attendance.
+
+The existing governance fixture exports `AGENT_TREASURY_JSON`,
+canonical journals and the standalone observer under
+`simulated-society/governance/`. These extended results are acceptance
+expectations until the corresponding native CI completes. No live
+LLM service is required.
