@@ -120,10 +120,21 @@ class _AdaptiveRun:
         self.active={}
         self.refits=[]
 
-    def advance(self,forecast_plan,cursors,history,forecasts,scores,monitor):
+    def clear(self):
+        """Evict all retained prediction, score and model state."""
+        self.issued.clear()
+        self.scores.clear()
+        self.fixed.clear()
+        self.active.clear()
+        self.refits.clear()
+        if self.recovery is not None:
+            self.recovery.clear()
+
+    def advance(self,forecast_plan,cursors,history,forecasts,scores,monitor,*,current):
+        if not cursors:
+            return
         n=len(cursors)
         index=n-1
-        current=cursors[-1]
         # Score only saved, earlier-origin forecasts against newly matured
         # canonical target counts; do not estimate again during scoring.
         for origin,forecast in self.issued.items():
@@ -145,11 +156,13 @@ class _AdaptiveRun:
                 value["score_hash"]=_digest(value)
                 self.scores[key]=value
         fold=next((f for f in forecast_plan["folds"] if f["history_wave_count"]==n),None)
-        if fold is None:
+        if fold is None or current!=cursors[-1]:
             return
         origin=fold["origin_wave_id"]
+        # Exact canonical issuance is necessary. Repeated refresh is
+        # idempotent; missed origins cannot be reconstructed retrospectively.
         if origin in self.issued or origin not in forecasts:
-            raise ValueError("adaptive study requires one actual chronological issuance per origin")
+            return
         baseline=forecasts[origin]
         minimum=self.plan["minimum_known_pairs_per_state"]
         start=n-self.plan["rolling_history_waves"]
@@ -294,7 +307,7 @@ def _run_policies(study,plans,*,tracker_factory=lambda name,plan:_AdaptiveRun(pl
                 trackers={name:tracker_factory(name,plan) for name,plan in plans.items()}
                 def advance(*args):
                     for tracker in trackers.values():
-                        tracker.advance(*args)
+                        tracker.advance(*args,current=args[1][-1])
                 forecast_plan,monitor,report,final,_=ns._run_replication(study,condition,seed,
                     Path(tmp)/f"{condition}-{seed}",on_deadline=advance)
                 evidence={"condition":condition,"seed":seed,"forecast_plan_hash":forecast_plan["plan_hash"],

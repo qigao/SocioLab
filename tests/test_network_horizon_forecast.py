@@ -20,6 +20,7 @@ from sociolab import network_adaptation_study as adaptation
 from sociolab import network_adaptation_sensitivity as sensitivity
 from sociolab import network_recovery_study as recovery
 from sociolab import network_recovery_calibration as recovery_calibration
+from sociolab import network_model_lifecycle as lifecycle
 from sociolab.observation_changes import CURSOR
 from sociolab.observation_service import call_observation_service
 from sociolab.semantic_llm import _digest
@@ -1575,4 +1576,188 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "policy":chosen,"status":result["status"],
             "calibration_candidates":[compact_candidate(r) for r in rows],
             "holdout_validation":compact_candidate(validation)},sort_keys=True),flush=True)
+
+    def test_live_model_lifecycle_exact_head_missed_origin_update_and_withdrawal(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-65-network-recovery-calibration.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["head_sha"],"e9bde8b97cb119b40deda7e1a3728c01e5dc225f")
+        self.assertEqual(evidence["source_run_id"],46331009176)
+        self.assertEqual(evidence["status"],"HELDOUT_GATES_MET")
+        self.assertEqual(evidence["selected_recovery_policy"]["candidate_id"],"compact")
+        spec=protocol()
+        spec["retention_until"]=at(120)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(8)]
+        frozen=op.freeze_observation_protocol(spec)
+        plan=network.freeze_network_forecast_plan(frozen,initial_history_waves=3,horizons=[1])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **evidence["selected_monitor_policy"]["thresholds"])
+        settings={"monitor_policy":evidence["selected_monitor_policy"],
+            "recovery_policy":evidence["selected_recovery_policy"],
+            "authorization_ref":"synthetic-live-native-6a","rolling_history_waves":3,
+            "minimum_known_pairs_per_state":8,"minimum_refit_gap_waves":2}
+        registered=lifecycle.freeze_network_model_lifecycle_plan(plan,monitor,**settings)
+        with self.assertRaisesRegex(ValueError,"explicit synthetic-live"):
+            lifecycle.freeze_network_model_lifecycle_plan(plan,monitor,
+                **(settings|{"authorization_ref":"production"}))
+        forged=deepcopy(registered)
+        forged["minimum_refit_gap_waves"]=1
+        temp=TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path=Path(temp.name)/"lifecycle"
+        address=Path(temp.name)/"lifecycle.sock"
+        receipts.initialize_observation_store(path,frozen)
+        child,call=self._serve(path,address)
+        with self.assertRaisesRegex(ValueError,"explicit monitor"):
+            network.NetworkForecastConsumer(path,address,plan,lifecycle_plan=registered)
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor,lifecycle_plan=forged)
+        def consumer():
+            return network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor,
+                lifecycle_plan=registered)
+        warm=consumer()
+        skip=consumer()
+        ordinary=network.NetworkForecastConsumer(path,address,plan,monitor_plan=monitor)
+        pins=[]
+        issued={}
+        matured={}
+        a={(0,1),(1,2),(2,3),(3,0)}
+        b={(0,2),(1,3),(2,0),(3,1)}
+        empty=warm.refresh(cursors=[])
+        self.assertEqual(empty["lifecycle"]["status"],"PENDING_INITIALIZATION")
+        for i in range(8):
+            packets=[]
+            for kind,values in (("relation",relation_rows(a if i<6 else b,
+                    unknown=[(0,2)] if i==7 else [])),("behavior",[1,2,4,5])):
+                packet=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
+                packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,
+                    measurements=values)
+                packets.append(packet)
+            for q in (request(f"rel-{i}","submit",at(7*(i+1),.5),packets[0]),
+                    request(f"beh-{i}","submit",at(7*(i+1),1),packets[1]),
+                    request(f"close-{i}","advance",at(7*(i+1),2))):
+                closed=call("submit",{"request":q})["receipt"]
+            pins.append({"schema":CURSOR,**{k:closed[k] for k in
+                ("protocol_hash","sequence","checkpoint_hash")}})
+            live=warm.refresh(cursors=pins[:])
+            normal=ordinary.refresh(cursors=pins[:])
+            self.assertIsNone(normal["lifecycle"])
+            self.assertEqual(live["folds"],normal["folds"])
+            self.assertEqual(live["horizons"],normal["horizons"])
+            self.assertEqual(live["monitoring"],normal["monitoring"])
+            model=live["lifecycle"]
+            self.assertEqual(model["lifecycle_plan_hash"],registered["plan_hash"])
+            self.assertEqual(model["sampled_head"],pins[-1])
+            self.assertEqual(model["result_hash"],_digest({k:v for k,v in model.items()
+                if k!="result_hash"}))
+            self.assertEqual(model["status"],"PENDING_INITIALIZATION" if i<2 else "ACTIVE")
+            group=model["horizons"][0]
+            self.assertEqual(group["scored_origin_count"],max(0,i-2))
+            for fold in model["folds"]:
+                origin=fold["origin_wave_id"]
+                forecast=fold["forecast"]
+                if forecast is not None:
+                    if origin not in issued:
+                        self.assertEqual(forecast["origin_wave_index"],i)
+                        self.assertEqual(forecast["issuance_head"],pins[-1])
+                        issued[origin]=deepcopy(forecast)
+                    self.assertEqual(forecast,issued[origin])
+                target=fold["targets"][0]
+                if target["score"] is not None:
+                    score=target["score"]
+                    if origin not in matured:
+                        self.assertEqual(score["target_cursor"],pins[-1])
+                        self.assertEqual(score["forecast_hash"],issued[origin]["forecast_hash"])
+                        matured[origin]=deepcopy(score)
+                    self.assertEqual(score,matured[origin])
+            if i==2:
+                initial=group["active_epoch_hash"]
+                self.assertEqual(len(group["retained_epochs"]),1)
+                self.assertEqual(group["last_activation_origin_index"],2)
+                self.assertEqual(issued["w2"]["horizons"][0]["recovery"]["decision"]["status"],
+                    "INITIALIZE")
+            if 2<i<6:
+                self.assertEqual(group["active_epoch_hash"],initial)
+            if i==6:
+                decision=issued["w6"]["horizons"][0]["recovery"]["decision"]
+                self.assertEqual(decision["status"],"REFIT")
+                self.assertEqual(decision["previous_epoch_hash"],initial)
+                self.assertEqual(decision["selected_epoch_hash"],group["active_epoch_hash"])
+                self.assertNotEqual(group["active_epoch_hash"],initial)
+                self.assertEqual(group["last_activation_origin_index"],6)
+                self.assertEqual(len(group["retained_epochs"]),2)
+                self.assertEqual(decision["comparison"]["origin_wave_indices"],[4,5])
+                self.assertEqual(decision["comparison"]["evidence"][-1]["target_cursor"],pins[-1])
+                self.assertAlmostEqual(decision["comparison"]["candidates"][initial]["brier_full_universe"],1/3)
+                active=issued["w6"]["horizons"][0]["arms"]["recovery_aware"]
+                self.assertEqual(active["probability_present"],{"absent":.25,"present":.5})
+                self.assertEqual(active["training_cursors"],pins[4:7])
+            if i==3:
+                cold=consumer()
+            if i>=3:
+                missed=cold.refresh(cursors=pins[:])
+                self.assertEqual(missed["lifecycle"]["status"],"MISSED_INITIALIZATION")
+                self.assertTrue(all(f["forecast"] is None for f in missed["lifecycle"]["folds"]))
+                self.assertTrue(all(g["active_epoch_hash"] is None for g in missed["lifecycle"]["horizons"]))
+            if i!=4:
+                skipped=skip.refresh(cursors=pins[:])
+                if i>=5:
+                    self.assertEqual(skipped["lifecycle"]["status"],"ACTIVE")
+                    self.assertEqual(skipped["lifecycle"]["folds"][2]["origin_wave_id"],"w4")
+                    self.assertEqual(skipped["lifecycle"]["folds"][2]["status"],"MISSED_ISSUANCE")
+                    self.assertIsNone(skipped["lifecycle"]["horizons"][0]["matured_summary"])
+                if i==6:
+                    decision=skipped["lifecycle"]["folds"][-1]["forecast"]["horizons"][0]["recovery"]["decision"]
+                    self.assertEqual(decision["status"],"KEEP_UNAVAILABLE_SENTINEL")
+                    self.assertEqual(len(skipped["lifecycle"]["horizons"][0]["retained_epochs"]),1)
+            with (patch.object(adaptation,"_epoch",side_effect=AssertionError("duplicate fit")),
+                    patch.object(recovery._RecoveryState,"score",side_effect=AssertionError("duplicate shadow score")),
+                    patch.object(recovery._RecoveryState,"issue",side_effect=AssertionError("duplicate activation"))):
+                self.assertEqual(warm.refresh(cursors=pins[:]),live)
+        self.assertEqual(len(issued),5)
+        self.assertEqual(len(matured),5)
+        self.assertEqual(matured["w6"]["shadow_evaluation"]["candidates"][
+            group["active_epoch_hash"]]["n_scored"],11)
+        self.assertIsNone(matured["w6"]["shadow_evaluation"]["candidates"][
+            group["active_epoch_hash"]]["brier_full_universe"])
+        self.assertIsNone(group["complete_schedule_summary"]["models"]["recovery_aware"]["brier_full_universe"])
+        snapshot=deepcopy(model)
+        model["horizons"][0]["retained_epochs"].clear()
+        self.assertEqual(warm.refresh(cursors=pins[:])["lifecycle"],snapshot)
+        revised={**packets[0],"source_revision":"relation-7-late","measurements":relation_rows(b)}
+        predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
+            if slot["wave_id"]=="w7" and slot["stream"]=="relation")
+        call("submit",{"request":request("late","revise",at(65),revised,
+            predecessor=predecessor,review="synthetic-review:late-control")})
+        with (patch.object(adaptation,"_epoch",side_effect=AssertionError("late refit")),
+                patch.object(recovery._RecoveryState,"score",side_effect=AssertionError("late shadow rescore"))):
+            corrected=warm.refresh(cursors=pins[:])["lifecycle"]
+        self.assertNotEqual(corrected["sampled_head"],snapshot["sampled_head"])
+        self.assertEqual(corrected["folds"],snapshot["folds"])
+        self.assertEqual(corrected["horizons"],snapshot["horizons"])
+        withdrawn={**packets[1],"source_revision":"behavior-7-withdrawn",
+            "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
+        predecessor=next(slot["active_packet_hash"] for slot in closed["slots"]
+            if slot["wave_id"]=="w7" and slot["stream"]=="behavior")
+        call("submit",{"request":request("withdraw","revise",at(66),withdrawn,
+            predecessor=predecessor,review="synthetic-review:withdrawal")})
+        for reader in (warm,skip,cold):
+            with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+                reader.refresh(cursors=pins[:])
+            tracker=reader._lifecycle.tracker
+            self.assertFalse(any((tracker.issued,tracker.scores,tracker.fixed,tracker.active,tracker.refits)))
+            archive=tracker.recovery
+            self.assertFalse(any((archive.archives,archive.initial,archive.active,
+                archive.last_switch,archive.shadows)))
+        self.assertEqual(snapshot["folds"][0]["forecast"],issued["w2"])
+        print("NETWORK_LIVE_LIFECYCLE_JSON="+json.dumps({
+            "plan_hash":registered["plan_hash"],"report_hash":snapshot["result_hash"],
+            "initial_epoch_hash":initial,"active_epoch_hash":group["active_epoch_hash"],
+            "issued_count":len(issued),"scored_count":len(matured),
+            "refit_origin_index":6,"late_revision_immutable":True,
+            "cold_start_blocked":True,"withdrawal_cleared":True},sort_keys=True),flush=True)
+        call("shutdown",{})
+        out,err=child.communicate(timeout=20)
+        self.assertEqual(child.returncode,0,(out,err))
 
