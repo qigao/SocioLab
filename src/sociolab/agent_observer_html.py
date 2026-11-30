@@ -2,12 +2,14 @@
 import json
 
 
-def render_society_html(report):
+def render_society_html(report,*,live=False):
     # The viewer is a private fictional observation artifact. Escape JSON
     # for a script-data context, and render every supplied label as text.
     payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
-    return _PAGE.replace("__SOCIETY_DATA__",payload)
+    return (_PAGE.replace("__CONNECT_POLICY__","connect-src 'self';" if live else "")
+        .replace("__SOCIETY_LIVE__","true" if live else "false")
+        .replace("__SOCIETY_DATA__",payload))
 
 
 _PAGE=r"""<!doctype html>
@@ -15,7 +17,7 @@ _PAGE=r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; __CONNECT_POLICY__ base-uri 'none'; form-action 'none'">
 <title>SocioLab · Society Observer</title>
 <style>
 :root{color-scheme:dark;--bg:#101720;--panel:#18232f;--ink:#edf2f8;--muted:#a6b5c6;--line:#344555;--blue:#69b3ed;--green:#67d3a4;--amber:#e2b477}
@@ -36,11 +38,12 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="controls" aria-label="Replay controls">
 <button id="prev" type="button" aria-label="Previous tick">◀</button><button id="play" type="button">Play</button><button id="next" type="button" aria-label="Next tick">▶</button>
 <label for="tick">Time</label><input id="tick" type="range" min="0" value="0" step="1"><strong id="tick-label"></strong>
-<label for="actor">Focus</label><select id="actor"></select></section>
+<label for="actor">Focus</label><select id="actor"></select><span id="live-controls" hidden><label><input id="follow" type="checkbox" checked> Follow latest</label> <span id="live-status" role="status"></span></span></section>
 <div class="layout">
 <section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="communication">Communication events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
+<section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
 <section class="panel wide"><h2>Institutions and resources</h2><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </div><p id="source" class="muted"></p>
@@ -51,7 +54,8 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 const data=JSON.parse(document.getElementById("society-data").textContent);
 const frames=data.frames, $=id=>document.getElementById(id);
 const actors=frames[0].personal.map(p=>p.actor), ns="http://www.w3.org/2000/svg";
-let index=0, timer=null;
+const live=__SOCIETY_LIVE__;
+let index=live?frames.length-1:0, timer=null;
 const tick=$("tick"), actor=$("actor"), layer=$("layer"), filter=$("event-filter");
 tick.max=frames.length-1;
 $("dataset").textContent=data.dataset_id;
@@ -94,6 +98,29 @@ function drawTrajectory(frame){
  }
  svg(root,"line",{x1:x(index),x2:x(index),y1:32,y2:236,stroke:"#a6b5c6","stroke-dasharray":"4 4"});text(root,50,260,"T0");text(root,610,260,"T"+frames[count-1].tick,{"text-anchor":"end"});
 }
+function showPhenomena(frame){
+ const body=$("phenomena"), state=frame.phenomena.state, change=frame.phenomena.transitions;
+ body.replaceChildren();
+ const groups=rows=>rows.map(g=>"["+g.join(", ")+"]").join(" · ");
+ tableRow(body,["Connected components ("+state.components.length+")",groups(state.components)]);
+ tableRow(body,["Articulation points",state.articulation_points.join(", ")||"None"]);
+ tableRow(body,["Bridge ties",groups(state.bridges)||"None"]);
+ tableRow(body,["Isolates",state.isolated_actors.join(", ")||"None"]);
+ tableRow(body,["Declared behavior distribution",state.behavior_distribution.map(b=>b.level+": "+b.count).join(" · ")]);
+ const d=state.behavior_pairwise_absolute_distance;
+ tableRow(body,["Mean absolute pairwise behavior difference",d.pair_count?(d.sum/d.pair_count).toFixed(3):"Not comparable"]);
+ if(change){
+  for(const row of change.component_splits)tableRow(body,["Component split",groups([row.before])+" → "+groups(row.after)]);
+  for(const row of change.component_merges)tableRow(body,["Component merge",groups(row.before)+" → "+groups([row.after])]);
+  if(change.articulation_gained.length)tableRow(body,["Articulation gained",change.articulation_gained.join(", ")]);
+  if(change.articulation_lost.length)tableRow(body,["Articulation lost",change.articulation_lost.join(", ")]);
+  if(change.isolated_gained.length)tableRow(body,["Became isolated",change.isolated_gained.join(", ")]);
+  if(change.isolated_lost.length)tableRow(body,["No longer isolated",change.isolated_lost.join(", ")]);
+  tableRow(body,["Behavior dispersion direction",change.behavior_dispersion_direction]);
+  for(const p of change.behavior_changes)tableRow(body,["Behavior changed: "+p.actor,p.before+" → "+p.after]);
+  for(const p of change.simultaneous_behavior_degree_changes)tableRow(body,["Joint observed change: "+p.actor,"behavior "+p.behavior_delta+", degree "+p.degree_delta]);
+ }
+}
 function showInstitutions(frame){
  const body=$("institutions");body.replaceChildren();
  for(const p of frame.institutional)tableRow(body,[p.organizer+" / "+p.activity_type,p.status,p.attended.join(", ")+" ("+p.attended.length+"/"+p.invited.length+")",p.capacity,p.resource_used+" / "+p.resource_budget,p.resource_remaining,p.evidence_record_id]);
@@ -111,14 +138,41 @@ function showEvents(frame){
  for(const e of selected)tableRow(body,[e.receipt+" / "+e.record_id,e.kind,JSON.stringify(e.payload),e.evidence_ref]);
  if(!selected.length)tableRow(body,["—","No matching event","—","—"]);
 }
-function render(){const f=frames[index];tick.value=index;$("tick-label").textContent="T"+f.tick+" / T"+frames[frames.length-1].tick;drawGraph(f);drawTrajectory(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+data.report_hash}
+function render(){const f=frames[index];tick.value=index;$("tick-label").textContent="T"+f.tick+" / T"+frames[frames.length-1].tick;drawGraph(f);drawTrajectory(f);showPhenomena(f);showInstitutions(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+data.report_hash}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
-$("prev").addEventListener("click",()=>{pause();jump(index-1)});
-$("next").addEventListener("click",()=>{pause();jump(index+1)});
-$("play").addEventListener("click",()=>{if(timer!==null){pause();return}if(index===frames.length-1)jump(0);$("play").textContent="Pause";timer=setInterval(()=>{if(index===frames.length-1){pause();return}jump(index+1)},850)});
-tick.addEventListener("input",()=>{pause();jump(Number(tick.value))});
+function historyMode(){if(live)$("follow").checked=false}
+$("prev").addEventListener("click",()=>{historyMode();pause();jump(index-1)});
+$("next").addEventListener("click",()=>{historyMode();pause();jump(index+1)});
+$("play").addEventListener("click",()=>{historyMode();if(timer!==null){pause();return}if(index===frames.length-1)jump(0);$("play").textContent="Pause";timer=setInterval(()=>{if(index===frames.length-1){pause();return}jump(index+1)},850)});
+tick.addEventListener("input",()=>{historyMode();pause();jump(Number(tick.value))});
 actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);render();
+if(live){
+ $("live-controls").hidden=false;
+ $("follow").addEventListener("change",()=>{if($("follow").checked){pause();jump(frames.length-1)}});
+ async function poll(){
+  try{
+   const after=frames.length, anchor=frames[after-1].journal_hash;
+   const response=await fetch("/updates?"+new URLSearchParams({after:String(after),anchor}),{cache:"no-store"});
+   if(!response.ok)throw Error("Source rejected update (HTTP "+response.status+")");
+   const update=await response.json();
+   if(update.schema!=="sociolab.agent-society-update.v1"||update.after!==after||update.anchor!==anchor||
+      !Array.isArray(update.frames)||update.frames.some((f,i)=>f.tick!==after+i)||
+      update.journal_hash!==(update.frames.length?update.frames[update.frames.length-1].journal_hash:anchor))
+       throw Error("Observation prefix mismatch");
+   if(update.frames.length){
+    frames.push(...update.frames);
+    data.journal_hash=update.journal_hash;data.report_hash=update.report_hash;tick.max=frames.length-1;
+    if($("follow").checked){pause();jump(frames.length-1)}else render();
+   }
+   $("live-status").textContent="Live · T"+frames[frames.length-1].tick;
+   setTimeout(poll,1000);
+  }catch(error){
+   $("live-status").textContent="Updates stopped: "+error.message+". Reload after source repair.";
+  }
+ }
+ $("live-status").textContent="Connecting…";poll();
+}
 </script>
 </body></html>
 """
