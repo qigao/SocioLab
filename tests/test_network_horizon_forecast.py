@@ -2278,19 +2278,19 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         evidence=json.loads((Path(__file__).resolve().parents[1]/
             "docs/experiments/2026-11-28-llm/native-run-65-network-recovery-calibration.json").read_text(encoding="utf-8"))
         spec=protocol()
-        spec["retention_until"]=at(150)
+        spec["retention_until"]=at(120)
         spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
-            "receipt_deadline":at(7*(i+1),2)} for i in range(20)]
+            "receipt_deadline":at(7*(i+1),2)} for i in range(16)]
         frozen=op.freeze_observation_protocol(spec)
         options={"initial_history_waves":4,"horizons":[1,2,3]}
         complete=network.freeze_network_forecast_plan(frozen,**options)
-        plans=network.freeze_network_forecast_windows(frozen,**options,origin_counts=[7,7])
+        plans=network.freeze_network_forecast_windows(frozen,**options,origin_counts=[5,5])
         self.assertEqual([f for plan in plans for f in plan["folds"]],complete["folds"])
         self.assertNotEqual(plans[0]["plan_hash"],plans[1]["plan_hash"])
         with self.assertRaisesRegex(ValueError,"partition"):
-            network.freeze_network_forecast_windows(frozen,**options,origin_counts=[7,6])
+            network.freeze_network_forecast_windows(frozen,**options,origin_counts=[5,4])
         with self.assertRaisesRegex(ValueError,"issuance window"):
-            network.freeze_network_forecast_plan(frozen,**options,origin_count=15)
+            network.freeze_network_forecast_plan(frozen,**options,origin_count=11)
         temp=TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root=Path(temp.name)
@@ -2325,8 +2325,8 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         new_file=arguments[1]["checkpoint_directory"]/persistent.FILENAME
         a={(0,1),(1,2),(2,3),(3,0)}
         b={(0,2),(1,3),(2,0),(3,1)}
-        for i in range(20):
-            edges=a if i<6 or 10<=i<14 else b
+        for i in range(16):
+            edges=a if i<5 or 8<=i<12 else b
             for kind,values in (("relation",relation_rows(edges)),("behavior",[1,2,4,5])):
                 packet=op.observation_packet_template(frozen,stream=kind,wave_id=f"w{i}")
                 packet.update(source_revision=f"{kind}-{i}",actor_status=["PRESENT"]*4,measurements=values)
@@ -2335,54 +2335,54 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
             closed=call("submit",{"request":request(f"close-{i}","advance",at(7*(i+1),2))})["receipt"]
             pins.append({"schema":CURSOR,**{k:closed[k] for k in
                 ("protocol_hash","sequence","checkpoint_hash")}})
-            if i==11:
+            if i==9:
                 old=first.enter_context(persistent.open_persistent_network_forecast_consumer(
                     **arguments[0],mode="resume"))
                 with (patch.object(network,"_artifact",side_effect=AssertionError("draining cannot issue")),
                         patch.object(network,"_score_horizon",wraps=network._score_horizon) as scoring):
                     old_report=old.refresh(cursors=pins[:])
                 self.assertEqual(scoring.call_count,2)
-            elif i<=12:
+            elif i<=10:
                 old_report=old.refresh(cursors=pins[:])
             if i==3:
                 self.assertEqual(old.window_phase,"ISSUING")
-            if i==9:
+            if i==7:
                 self.assertEqual(old.window_phase,"DRAINING")
                 before_handoff=deepcopy(old_report)
-                self.assertEqual([h["scored_origin_count"] for h in old_report["lifecycle"]["horizons"]],[6,5,4])
-            if i==10:
+                self.assertEqual([h["scored_origin_count"] for h in old_report["lifecycle"]["horizons"]],[4,3,2])
+            if i==8:
                 new=second.enter_context(persistent.open_persistent_network_forecast_consumer(
                     **arguments[1],mode="initialize"))
                 self.assertEqual(new.window_phase,"WARMUP")
-            if i>=10:
+            if i>=8:
                 new_report=new.refresh(cursors=pins[:])
                 self.assertEqual(new_report["sampled_head"],pins[-1])
-                if i<=12:
+                if i<=10:
                     self.assertEqual(old_report["sampled_head"],new_report["sampled_head"])
                     for former,now in zip(before_handoff["lifecycle"]["folds"],old_report["lifecycle"]["folds"]):
                         self.assertEqual(former["forecast"],now["forecast"])
                         for target,later in zip(former["targets"],now["targets"]):
                             if target["score"] is not None:
                                 self.assertEqual(target["score"],later["score"])
-                if i==10:
+                if i==8:
                     self.assertEqual(new.window_phase,"ISSUING")
                     initial=new_report["lifecycle"]["folds"][0]["forecast"]
-                    self.assertEqual(initial["origin_wave_id"],"w10")
+                    self.assertEqual(initial["origin_wave_id"],"w8")
                     self.assertEqual(initial["study_plan_hash"],arguments[1]["lifecycle_plan"]["plan_hash"])
                     self.assertTrue(all(e["decision"]["status"]=="INITIALIZE" for e in initial["horizons"]))
                     self.assertTrue(all(e["recovery"]["decision"]["status"]=="INITIALIZE"
                         for e in initial["horizons"]))
                     self.assertTrue(all(h["scored_origin_count"]==0 for h in new_report["lifecycle"]["horizons"]))
-                    self.assertEqual([h["scored_origin_count"] for h in old_report["lifecycle"]["horizons"]],[7,6,5])
+                    self.assertEqual([h["scored_origin_count"] for h in old_report["lifecycle"]["horizons"]],[5,4,3])
                     first.close()
                     self.assertEqual(old.window_phase,"CLOSED")
                     self.assertFalse(old._forecasts)
                     self.assertFalse(old._selected)
                     self.assertIsNone(old._state)
-                if i==12:
+                if i==10:
                     self.assertEqual(old.window_phase,"COMPLETE")
                     retired=deepcopy(old_report)
-                    self.assertEqual([h["scored_origin_count"] for h in retired["lifecycle"]["horizons"]],[7,7,7])
+                    self.assertEqual([h["scored_origin_count"] for h in retired["lifecycle"]["horizons"]],[5,5,5])
                     first.close()
                     self.assertEqual(old.window_phase,"CLOSED")
                     self.assertFalse(old._scores)
@@ -2390,10 +2390,10 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                     self.assertFalse(old._commits)
                     self.assertFalse(old._replay_cache.entries)
                     retired_bytes=old_file.read_bytes()
-                if i>12:
+                if i>10:
                     self.assertEqual(old_file.read_bytes(),retired_bytes)
         self.assertEqual(new.window_phase,"COMPLETE")
-        self.assertEqual([h["scored_origin_count"] for h in new_report["lifecycle"]["horizons"]],[7,7,7])
+        self.assertEqual([h["scored_origin_count"] for h in new_report["lifecycle"]["horizons"]],[5,5,5])
         owners={}
         cross_window=[]
         for plan,report in zip(plans,(retired,new_report)):
@@ -2409,28 +2409,28 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
                     index=forecast["origin_wave_index"]+target["horizon"]
                     self.assertEqual(score["forecast_hash"],forecast["forecast_hash"])
                     self.assertEqual(score["target_cursor"],pins[index])
-                    if forecast["origin_wave_index"]<10<=index:
+                    if forecast["origin_wave_index"]<8<=index:
                         cross_window.append((origin,target["horizon"]))
-        self.assertEqual(len(owners),14)
+        self.assertEqual(len(owners),10)
         self.assertEqual(len(cross_window),6)
-        self.assertEqual(set(cross_window),{("w7",3),("w8",2),("w8",3),
-            ("w9",1),("w9",2),("w9",3)})
+        self.assertEqual(set(cross_window),{("w5",3),("w6",2),("w6",3),
+            ("w7",1),("w7",2),("w7",3)})
         second.close()
         self.assertEqual(new.window_phase,"CLOSED")
         # Both checkpoints have the same withdrawal scope, including the
         # retired window. Revisit each on source withdrawal before expansion.
         prior=next(slot["active_packet_hash"] for slot in closed["slots"]
-            if slot["wave_id"]=="w19" and slot["stream"]=="behavior")
-        withdrawn={**packet,"source_revision":"behavior-19-withdrawn",
+            if slot["wave_id"]=="w15" and slot["stream"]=="behavior")
+        withdrawn={**packet,"source_revision":"behavior-15-withdrawn",
             "actor_status":["WITHDRAWN","PRESENT","PRESENT","PRESENT"],"measurements":[None,2,4,5]}
-        call("submit",{"request":request("withdraw","revise",at(141),withdrawn,
+        call("submit",{"request":request("withdraw","revise",at(115),withdrawn,
             predecessor=prior,review="synthetic-review:withdrawal")})
         for index,filename in enumerate((old_file,new_file)):
             with persistent.open_persistent_network_forecast_consumer(
                     **arguments[index],mode="resume") as revoked:
                 with (patch.object(persistent,"_expand_report",side_effect=AssertionError("withdrawn expansion")),
                         self.assertRaisesRegex(ValueError,"withdrawal requires governance review")):
-                    revoked.refresh(cursors=pins[:13] if index==0 else pins[:])
+                    revoked.refresh(cursors=pins[:11] if index==0 else pins[:])
                 self.assertEqual(revoked.window_phase,"WITHDRAWN")
             payload=json.loads(filename.read_text(encoding="utf-8"))["payload"]
             self.assertTrue(payload["withdrawn"])
@@ -2439,7 +2439,7 @@ with cp.open_persistent_network_forecast_consumer(**config["arguments"],mode="re
         print("NETWORK_WINDOW_ROLLOVER_JSON="+json.dumps({
             "protocol_hash":frozen["protocol_hash"],"window_plan_hashes":[p["plan_hash"] for p in plans],
             "report_hashes":[retired["result_hash"],new_report["result_hash"]],
-            "wave_count":20,"forecast_count":len(owners),"score_count":42,
+            "wave_count":16,"forecast_count":len(owners),"score_count":30,
             "cross_window_targets":[list(item) for item in cross_window],
             "old_window_restart_during_drain":True,"old_window_resources_released":True,
             "withdrawal_tombstones":2},sort_keys=True),flush=True)

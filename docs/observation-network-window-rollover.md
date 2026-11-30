@@ -45,17 +45,18 @@ During simultaneous refresh callers must check equal sampled source heads
 before interpreting the two reports together. A source withdrawal applies
 to both active and retired checkpoint files; the owner must revisit each
 file to publish its tombstone. This is not proactive offline erasure.
-The protocol still limits waves to 20, and each consumer still replays
+The protocol permits 20 waves, but the actual journal bridge is bounded
+by the tracking view limit of 16 waves. Each consumer still replays
 admitted source history. Closing a window bounds its live state, not the
 total retained checkpoint storage for indefinitely many protocols.
 
 ## Native acceptance
 
 Run the existing native network suite against one real private IPC
-source with 20 waves, four actors, and horizons 1, 2, 3. Partition the
-14 eligible common origins into w3–w9 and w10–w16. Expect 14 actual
-forecasts and 42 scores, including exactly six original-window targets
-that mature at w10, w11 and w12. Assert disjoint forecast ownership,
+source with 16 waves, four actors, and horizons 1, 2, 3. Partition the
+10 eligible common origins into w3–w7 and w8–w12. Expect 10 actual
+forecasts and 30 scores, including exactly six original-window targets
+that mature at w8, w9 and w10. Assert disjoint forecast ownership,
 unchanged historical forecast/score identity, successor initialization,
 two newly scored targets after a restart during the predecessor drain,
 no extra fit, exact equal sampled heads during overlap, closed-window
@@ -65,4 +66,8 @@ and require tombstones without derived-state expansion.
 
 The test extends the existing native suite; no new dependency, CI
 workflow, installer/consumer project, fallback, or qualification claim.
-Exact new HEAD native CI pending; no full local native run performed.
+Native CI #71 on the initial 20-wave fixture failed at real journal
+bridge admission (16-wave capacity); all 13 other network tests passed.
+The revised fixture uses the supported maximum without changing the
+capacity contract or reducing cross-window target coverage.
+Exact corrected HEAD native CI pending; no full local native run performed.
