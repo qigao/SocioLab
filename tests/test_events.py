@@ -703,6 +703,64 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([b["attended"] for b in branches],[["B"],["B","C"]])
         self.assertEqual([len(b["components"]) for b in branches],[3,2])
         self.assertEqual(journal.content_hash,source_hash)
+        # Longer scenarios: a realized new collaboration changes subsequent
+        # personal choices and memory. The blocked message never becomes memory.
+        def adaptive_policy(view):
+            actor=view["actor"]
+            partner={"B":"C","C":"B"}.get(actor)
+            choice=view["opportunities"][0]["activity"] if view["opportunities"] else None
+            together=partner is not None and any(
+                r["kind"]=="interaction.observed" and r["payload"]["action"]=="cooperation" and
+                {r["payload"]["actor"],r["payload"]["target"]}=={"B","C"} for r in view["history"])
+            self.assertNotIn("Can we work together?",[m["text"] for m in view["messages"]])
+            messages=[]
+            if actor=="B" and view["tick"]==2:
+                messages=[{"target":"C","text":"实验合作","language":"zh","topic":"experiment"}]
+            goal="continue realized cooperation" if together else view["goal"]
+            return {"activity":choice,"behavior":min(4,view["behavior"]+int(together)),
+                "goal":goal,"collaborate_with":[partner] if choice is not None else [],
+                "withdraw_from":[],"messages":messages}
+        def scenario_spec(name,budget):
+            def institution(dataset,tick):
+                self.assertEqual(dataset.dataset_id,name)
+                return offer("scenario-workshop",["B","C"],2,budget)
+            return {"run_id":name,"description":f"Resource budget {budget}",
+                "social_policies":{"alternative":institution},
+                "personal_policies":{a:adaptive_policy for a in actors}}
+        specs=[scenario_spec("multi-limited",2),scenario_spec("multi-expanded",4)]
+        artifacts,comparison=experiments.run_phenomenon_scenarios(journal,case,
+            bodies=bodies,scenarios=specs,rounds=3,received_at=LATER)
+        self.assertEqual(comparison["elapsed_ticks"],[0,1,2,3])
+        self.assertEqual(comparison["start_tick"],1)
+        self.assertEqual([[f["tick"] for f in b["frames"]] for b in comparison["scenarios"]],
+            [[1,2,3,4],[1,2,3,4]])
+        self.assertEqual([[len(f["graphs"]["relation"]["edges"]) for f in b["frames"]]
+            for b in comparison["scenarios"]],[[1,1,1,1],[1,2,2,2]])
+        self.assertEqual([[next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
+            for f in b["frames"]] for b in comparison["scenarios"]],[[0,0,0,0],[0,0,1,2]])
+        self.assertEqual([len(a["audits"]) for a in artifacts],[3,3])
+        self.assertEqual(set(artifacts[0]["bodies"].values()),{"一起合作吧。"})
+        self.assertEqual(set(artifacts[1]["bodies"].values()),{"一起合作吧。","实验合作"})
+        self.assertEqual(artifacts[0]["audits"][0]["blocked_messages"][0]["target"],"C")
+        self.assertEqual(artifacts[1]["audits"][0]["delivered_messages"][0]["target"],"C")
+        self.assertEqual(journal.content_hash,source_hash)
+        saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in artifacts]
+        with patch.object(society,"advance_society",side_effect=AssertionError("replay executed a policy")):
+            self.assertEqual(experiments.compare_phenomenon_scenarios(journal,case,
+                scenarios=saved,rounds=3),comparison)
+        with self.assertRaisesRegex(ValueError,"distinct"):
+            experiments.run_phenomenon_scenarios(journal,case,bodies=bodies,
+                scenarios=[specs[0],specs[0]],rounds=3,received_at=LATER)
+        with self.assertRaisesRegex(ValueError,"aligned completed rounds"):
+            experiments.compare_phenomenon_scenarios(journal,case,scenarios=saved,rounds=2)
+        changed=deepcopy(saved[0]["lineage"])
+        changed["source_prefix_hash"]="sha256:"+"0"*64
+        changed["fork_hash"]=content_hash({k:v for k,v in changed.items() if k!="fork_hash"})
+        with self.assertRaisesRegex(ValueError,"lineage or committed fork"):
+            experiments.compare_phenomenon_scenarios(journal,case,
+                scenarios=[{**saved[0],"lineage":changed},saved[1]],rounds=3)
+        self.assertFalse(comparison["message_bodies_exported"])
+        self.assertNotIn("实验合作",json.dumps(comparison,ensure_ascii=False))
         self.assertFalse(report_view["message_bodies_exported"])
         self.assertNotIn("一起合作吧。",json.dumps(report_view,ensure_ascii=False))
         html=render_society_html(report_view)
@@ -729,6 +787,29 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(main(["society","case",str(path),"--tick","2",
                     "--kind","component_splits","--index","0","--anchor",selector["anchor"]]),0)
             self.assertEqual(json.loads(output.getvalue()),case)
+            case_path=Path(directory)/"case.json"
+            case_path.write_text(json.dumps(case,ensure_ascii=False),encoding="utf-8")
+            entries=[]
+            for a in saved:
+                name=a["run_id"]+".json"
+                (Path(directory)/name).write_text(json.dumps(a["journal"].to_dict()),encoding="utf-8")
+                entries.append({**a,"journal":name})
+            manifest_path=Path(directory)/"scenarios.json"
+            manifest_path.write_text(json.dumps({"schema":"sociolab.society-scenario-manifest.v1",
+                "rounds":3,"scenarios":entries}),encoding="utf-8")
+            args=["society","compare",str(path),str(case_path),str(manifest_path)]
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(args),0)
+            self.assertEqual(json.loads(output.getvalue()),comparison)
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main([*args,"--format","html"]),0)
+            comparison_html=output.getvalue()
+            self.assertEqual(comparison_html,render_society_html(comparison))
+            self.assertEqual(json.loads(comparison_html.split(marker,1)[1].split("</script>",1)[0]),comparison)
+            self.assertIn("Aligned scenario observations",comparison_html)
+            self.assertIn('id="scenario-focus"',comparison_html)
             # Use the real loopback HTTP endpoint and atomic file publications.
             live_path=Path(directory)/"live.json"
             def publish(value):
@@ -827,6 +908,12 @@ class AgentSocietyTest(unittest.TestCase):
             "behavior_dispersion_sums":[f["phenomena"]["state"]["behavior_pairwise_absolute_distance"]["sum"] for f in frames],
             "phenomenon_case_hash":case["case_hash"],"independent_experiments":branches,
             "case_cli_live_parity":True,"future_memory_excluded":True,
+            "scenario_comparison_hash":comparison["comparison_hash"],
+            "scenario_edge_counts":[[len(f["graphs"]["relation"]["edges"]) for f in b["frames"]]
+                for b in comparison["scenarios"]],
+            "scenario_C_behavior":[[next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
+                for f in b["frames"]] for b in comparison["scenarios"]],
+            "scenario_replay_and_cli_equal":True,
             "forecast_or_evaluation_required":False},sort_keys=True),flush=True)
 
 
