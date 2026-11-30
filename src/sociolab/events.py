@@ -175,7 +175,7 @@ def _validate_payload(kind: str, payload: object) -> None:
             if len(set(invited))!=len(invited):
                 raise ValueError("opportunity invitations must be distinct")
             capacity,budget,cost=(payload[k] for k in ("capacity","resource_budget","resource_per_attendee"))
-            if (type(capacity) is not int or not 1<=capacity<=len(invited) or
+            if (type(capacity) is not int or capacity<1 or
                     type(budget) is not int or budget<0 or type(cost) is not int or cost<1):
                 raise ValueError("opportunity capacity and resource constraints must be explicit integers")
         case "participation.observed":
