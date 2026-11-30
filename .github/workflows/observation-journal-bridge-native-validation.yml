@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - 'feat/observation-*'
+      - 'feat/network-interference-*'
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
