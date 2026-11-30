@@ -109,8 +109,10 @@ function selectCase(){
  $("case-command").textContent="python -m sociolab society case society.json --tick "+frame.tick+
   " --kind "+kind+" --index "+item+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
+let caseSelectionTick=null;
 function caseOptions(frame){
- const select=$("case-select"), prior=select.value;
+ const select=$("case-select"), prior=caseSelectionTick===frame.tick?select.value:"";
+ caseSelectionTick=frame.tick;
  select.replaceChildren();
  const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Select observed phenomenon";select.append(placeholder);
  const changes=frame.phenomena.transitions;
