@@ -1,6 +1,6 @@
 {
-  "schema": "sociolab.agent-llm-society.v1",
-  "run_id": "community-workshop-demo",
+  "schema": "sociolab.agent-llm-society.v2",
+  "run_id": "community-workshop-agenda",
   "rounds": 4,
   "personal_agents": {
     "A": {
@@ -35,5 +35,12 @@
       "resource_limit": 6,
       "capacity_limit": 3
     }
-  }
+  },
+  "memory_ticks": 3,
+  "public_agenda": [
+    "The fictional community now has an open public workshop space. Learning, discussion and independent projects are possible; no activities or relationships are preassigned.",
+    "The shared space remains available. Institutions have their declared resources and may offer activities or decline.",
+    "A community open day is approaching. Residents may be interested in learning, making things or informal discussion.",
+    "The open day has arrived. Participation in any activity remains voluntary."
+  ]
 }

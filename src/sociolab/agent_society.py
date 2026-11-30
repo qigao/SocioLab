@@ -11,7 +11,7 @@ from itertools import combinations
 from .events import EventDataset, ingest_records
 from .snapshots import content_hash, materialize_snapshot
 
-REVISION="agent-society.v3"
+REVISION="agent-society.v4"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -99,6 +99,8 @@ def observe_society(dataset,tick):
     interactions=None
     communication=None
     institutional=[]
+    institution_decisions=[]
+    public_context=None
     if tick:
         common={"schema":"sociolab.view.v1","population":POPULATION,"start":tick,"end":tick+1}
         participation=materialize_snapshot(dataset,{**common,"layer":"participation",
@@ -116,6 +118,10 @@ def observe_society(dataset,tick):
                 p=r["payload"]
                 participants.setdefault(p["activity"],[]).append(p["actor"])
         for r in points:
+            if r["kind"]=="institution.decision.observed":
+                institution_decisions.append({**r["payload"],"evidence_record_id":r["record_id"]})
+            elif r["kind"]=="society.context.observed":
+                public_context={"description":r["payload"]["description"],"evidence_record_id":r["record_id"]}
             if r["kind"]!="activity.opportunity.observed":
                 continue
             p=r["payload"]
@@ -128,7 +134,8 @@ def observe_society(dataset,tick):
                 "evidence_record_id":r["record_id"]})
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
-        "institutional":institutional}
+        "institutional":institutional,"institution_decisions":institution_decisions,
+        "public_context":public_context}
 
 
 def _opportunity(value,actors,organizer,tick,index):
@@ -141,9 +148,16 @@ def _opportunity(value,actors,organizer,tick,index):
     budget,cost=(value[k] for k in ("resource_budget","resource_per_attendee"))
     if type(name) is not str or not name or name.strip()!=name:
         raise ValueError("activity type must be nonempty text")
-    if (type(invited) is not list or any(type(a) is not str or a not in actors for a in invited)
-            or len(set(invited))!=len(invited) or type(capacity) is not int or not 1<=capacity<=len(invited)):
-        raise ValueError("opportunity requires distinct eligible invitations and bounded capacity")
+    if type(invited) is not list or not invited:
+        raise ValueError("opportunity requires a nonempty invitation list")
+    if any(type(a) is not str or a not in actors for a in invited):
+        raise ValueError("opportunity invitation names an ineligible actor")
+    if len(set(invited))!=len(invited):
+        raise ValueError("opportunity invitations must be distinct")
+    # Capacity counts available seats, not invitations. Attendance remains
+    # limited by actual invitees, their voluntary choices and resources.
+    if type(capacity) is not int or not 1<=capacity<=len(actors):
+        raise ValueError("opportunity seat capacity exceeds the society bounds")
     if (type(budget) is not int or not 0<=budget<=MAX_RESOURCE_UNITS or
             type(cost) is not int or not 1<=cost<=MAX_RESOURCE_UNITS):
         raise ValueError("activity resource budget and cost must be bounded integer units")
@@ -223,11 +237,13 @@ def _message_memory(dataset,bodies,actors):
     return memory
 
 
-def advance_society(dataset,social_policies,personal_policies,*,bodies,received_at=None):
+def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None):
     """Run one synchronous decision/resolution round and return its journal and audit.
 
-    Named social policies propose concurrent opportunities against the same
-    immutable committed journal. Personal policies receive their own prior
+    Named social policies receive (journal, tick, public_context) and
+    propose concurrent opportunities against the same immutable committed
+    journal. Public context is an explicit fictional environmental input,
+    not an instruction to produce any social outcome. Personal policies receive their own prior
     declared state, local history and language, and visible invitations.
     They may select at most one activity per tick or none. Return journal,
     private audit and caller-owned message bodies. Policies must not share
@@ -246,6 +262,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,received_
         _text(organizer,"organizer",128)
         if organizer.strip()!=organizer:
             raise ValueError("organizer ID must be trimmed")
+    if public_context is not None:
+        _text(public_context,"public society context",2048)
+        if public_context.strip()!=public_context:
+            raise ValueError("public society context must be trimmed")
     memory=_message_memory(dataset,bodies,actors)
     before_tick=max(r["occurred_at"] for r in records)
     tick=before_tick+1
@@ -253,10 +273,14 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,received_
     before["relation"].require_complete()
     graph=before["relation"].to_graph()
     opportunities={}
+    institution_decisions=[]
     for index,(organizer,policy) in enumerate(sorted(social_policies.items())):
-        proposal=_opportunity(policy(dataset,tick),actors,organizer,tick,index)
+        proposal=_opportunity(policy(dataset,tick,public_context),actors,organizer,tick,index)
         if proposal is not None:
             opportunities[proposal["activity"]]=proposal
+        institution_decisions.append({"organizer":organizer,
+            "action":"decline" if proposal is None else "offer",
+            "activity":None if proposal is None else proposal["activity"]})
     decisions={}
     for actor in actors:
         history=[r for r in records if
@@ -266,6 +290,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,received_
         visible={key:p for key,p in opportunities.items() if actor in p["invited"]}
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
             "goal":before["goals"][actor],"neighbors":neighbors,"history":history,
+            "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
+                and r["payload"]["actor"]==actor],
+            "public_context":public_context,
             "messages":memory[actor],"opportunities":list(visible.values())}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
             actor,visible,neighbors)
@@ -311,8 +338,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,received_
                 blocked.append({**event,"reason":"NO_REALIZED_CONTACT"})
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v3","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v4","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
+        "public_context":public_context,"institution_decisions":institution_decisions,
         "decisions":decision_audit,
         "delivered_messages":delivered,"blocked_messages":blocked,
         "realized_collaborations":[list(e) for e in sorted(realized)],
@@ -323,6 +351,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,received_
     raw=[]
     def add(kind,payload):
         raw.append(_record(tick,len(raw),kind,payload,audit["decision_hash"]))
+    if public_context is not None:
+        add("society.context.observed",{"description":public_context})
     for p in outcomes:
         activity=p["activity"]
         attended=p["attended"]
@@ -338,6 +368,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,received_
             for source,target in ((a,b),(b,a)):
                 add("interaction.observed",{"actor":source,"target":target,
                     "action":"cooperation","topic":p["activity_type"]})
+    for decision in institution_decisions:
+        add("institution.decision.observed",decision)
     for message in delivered:
         interaction_id=f"agent:{tick}:{len(raw)}"
         add("interaction.observed",{"actor":message["sender"],"target":message["target"],
