@@ -81,17 +81,25 @@ def freeze_rolling_topology_plan(path,parent,*,sources,adoption_sources,topology
     return plan
 
 
-def _capture(path,plan,sources,adoption_sources,topology_source,cursors,*,require_current):
+def _capture(path,plan,sources,adoption_sources,topology_source,cursors,assignment_prefix,*,require_current):
     parent=plan["propagation_plan"]
     roots,_,topology=_roots(path,parent,sources,adoption_sources,topology_source)
     record=propagation._record_plan(parent["diffusion_plan"])
-    baseline,logging,_=ni._verify_record_design(path,record,require_current=False)
+    baseline,logging,draws=ni._verify_record_design(path,record,require_current=False)
     rebuilt,base_dataset=_prepare(parent,baseline,logging,plan["topology_protocol"])
     if rebuilt!=plan:
         raise ValueError("rolling topology plan does not replay exactly")
     if type(cursors) is not list or not 1<=len(cursors)<=len(record["schedule"]):
         raise ValueError("nonempty exact registered topology prefix required")
-    with _locked_store(topology) as root:
+    if type(assignment_prefix) is not list or len(assignment_prefix)!=len(cursors)-1:
+        raise ValueError("exact assignment prefix preceding the current topology required")
+    with ExitStack() as locks:
+        assignment=locks.enter_context(_locked_store(roots["assignment"]))
+        prior=ni._record_stream(assignment,record["source_protocols"]["assignment"],assignment_prefix,
+            require_current=require_current)
+        for i,row in enumerate(prior):
+            ni._recorded_allocation(row[0],draws[i])
+        root=locks.enter_context(_locked_store(topology))
         rows=ni._record_stream(root,plan["topology_protocol"],cursors,
             require_current=require_current,stream="relation")
     snapshots=[]
@@ -111,6 +119,7 @@ def _capture(path,plan,sources,adoption_sources,topology_source,cursors,*,requir
                 removed=len(set(previous.edges)-set(dataset.edges))
         snapshot={"schema":SNAPSHOT,"plan_hash":plan["plan_hash"],
             "trial_id":record["schedule"][i]["trial_id"],"topology_cursor":deepcopy(cursors[i]),
+            "preceding_assignment_cursor":deepcopy(assignment_prefix[i-1]) if i else None,
             "status":"COMPLETE" if complete else "INCOMPLETE_TOPOLOGY",
             "known_dyads":known,"planned_dyads":n*(n-1),
             "dataset":None if dataset is None else dataset.to_dict(),
@@ -123,11 +132,11 @@ def _capture(path,plan,sources,adoption_sources,topology_source,cursors,*,requir
     return snapshots
 
 
-def capture_rolling_topology(path,plan,*,sources,adoption_sources,topology_source,cursors):
-    """Capture the actual current topology head; no claim of forecast issuance."""
-    return _capture(path,plan,sources,adoption_sources,topology_source,cursors,require_current=True)
+def capture_rolling_topology(path,plan,*,sources,adoption_sources,topology_source,cursors,assignment_prefix):
+    """Capture the current topology before the assignment source advances."""
+    return _capture(path,plan,sources,adoption_sources,topology_source,cursors,assignment_prefix,require_current=True)
 
 
-def replay_rolling_topology(path,plan,*,sources,adoption_sources,topology_source,cursors):
+def replay_rolling_topology(path,plan,*,sources,adoption_sources,topology_source,cursors,assignment_prefix):
     """Rebuild historical topology inputs while enforcing sticky withdrawal."""
-    return _capture(path,plan,sources,adoption_sources,topology_source,cursors,require_current=False)
+    return _capture(path,plan,sources,adoption_sources,topology_source,cursors,assignment_prefix,require_current=False)
