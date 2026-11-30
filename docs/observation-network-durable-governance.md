@@ -39,7 +39,10 @@ journal, not a disconnected-service fallback. The current tip must have
 a live address. Acquire the existing exclusive source writer lock for
 each local check, verify directory identity and private receipt files,
 enumerate the bounded committed prefix and compute its byte hashes.
-Reconstruct the same inspected receipt from the exact last checkpoint;
+Reconstruct the same inspected receipt from the frozen protocol at
+sequence zero and the exact last checkpoint. Later checkpoints contain
+requests rather than a duplicated frozen protocol; the initial protocol
+must match the registered plan.
 unchanged indexed bytes permit reuse of verified metadata, while an
 advanced head requires the sole existing exact reader under the lock.
 Hold the lock through verification and local manifest/tombstone
@@ -68,4 +71,8 @@ authorized writer, commit actual sticky withdrawal and stop it again.
 The local authority must discover the changed head, block the tip and
 follow existing interrupted-tombstone/resume acceptance. Preserve both
 descendant file sets. No added dependency, workflow or redundant source
-fixture; exact new HEAD native CI pending, no full local native run.
+fixture. Native CI #77 passed 13 of 14 network methods; the locked-journal
+path incorrectly expected a frozen protocol in a nonzero checkpoint.
+Use the initial protocol and the actual final checkpoint under the same
+lock instead; preserve all original acceptance checks. Exact corrected
+HEAD native CI pending, no full local native run.

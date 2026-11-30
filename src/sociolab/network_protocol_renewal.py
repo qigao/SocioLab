@@ -94,10 +94,16 @@ class _ArchivedGate:
             if any(path.name!=f"{i:08d}.json" for i,path in enumerate(paths)):
                 raise ValueError("observation checkpoint sequence has a gap")
             files=[_file_hash(path) for path in paths]
-            saved=receipts._read_checkpoint(paths[-1],len(paths)-1)
-            # Reconstruct precisely the existing INSPECTED receipt shape.
-            # New heads still require the canonical semantic replay below.
-            receipt=receipts._receipt({"head":saved,"frozen":saved["frozen"]},saved,"INSPECTED")
+            initial=receipts._read_checkpoint(paths[0],0)
+            frozen=initial["frozen"]
+            if frozen!=self.owner.plans[0]["frozen"]:
+                raise ValueError("store protocol differs from frozen network forecast plan")
+            saved=initial if len(paths)==1 else receipts._read_checkpoint(paths[-1],len(paths)-1)
+            # Only sequence zero carries the frozen protocol. Subsequent
+            # checkpoints carry requests, not another protocol copy.
+            # Reconstruct the same INSPECTED receipt using the initial
+            # protocol and exact final checkpoint, under the source lock.
+            receipt=receipts._receipt({"head":saved,"frozen":frozen},saved,"INSPECTED")
             yield reader._checked_head(receipt),files,"LOCKED_JOURNAL"
 
     def _summary(self,head):
