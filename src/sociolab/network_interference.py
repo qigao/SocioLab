@@ -321,7 +321,7 @@ def _record_plan(frozen,baseline_wave_id,baseline_cursor,baseline,source_protoco
     return plan,allocations,draws
 
 
-def _record_stream(root,frozen,cursors,*,require_empty=False):
+def _record_stream(root,frozen,cursors,*,require_empty=False,require_current=False):
     protocol,_=op._replay(frozen)
     wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
     selected={}
@@ -344,6 +344,12 @@ def _record_stream(root,frozen,cursors,*,require_empty=False):
         raise ValueError("intervention design must freeze before any source collection")
     if len(selected)!=len(cursors):
         raise ValueError("intervention source cursor not found")
+    if require_current:
+        if cursors:
+            if _cursor(state["head"],frozen["protocol_hash"])!=cursors[-1]:
+                raise ValueError("issuance requires the actual source head, not a historical cursor")
+        elif state["head"]["sequence"]!=0:
+            raise ValueError("issuance requires an empty source before its first target")
     return [selected[i] for i in range(len(cursors))]
 
 
@@ -391,6 +397,15 @@ def _verify_record_design(path,plan,*,require_current):
     return baseline,allocations,draws
 
 
+def _recorded_allocation(assigned,expected):
+    if any(z is None for z in assigned):
+        raise ValueError("complete recorded assignment required; do not impute from seed")
+    allocation=sum(z<<j for j,z in enumerate(assigned))
+    if allocation!=expected:
+        raise ValueError("recorded assignment differs from registered random draw")
+    return allocation
+
+
 def _load_recorded_trials(path,plan,*,sources,cursors):
     roots=_record_roots(path,sources)
     baseline,allocations,draws=_verify_record_design(path,plan,require_current=False)
@@ -409,11 +424,7 @@ def _load_recorded_trials(path,plan,*,sources,cursors):
         assigned=records["assignment"][i][0]
         received=records["receipt"][i][0]
         outcome=records["outcome"][i][0]
-        if any(z is None for z in assigned):
-            raise ValueError("complete recorded assignment required; do not impute from seed")
-        allocation=sum(z<<j for j,z in enumerate(assigned))
-        if allocation!=draws[i]:
-            raise ValueError("recorded assignment differs from registered random draw")
+        allocation=_recorded_allocation(assigned,draws[i])
         trials.append((allocation,assigned,received,outcome))
         bindings.append({"trial_id":plan["schedule"][i]["trial_id"],
             "receipt_cursors":{role:deepcopy(cursors[role][i]) for role in RECORD_ROLES},

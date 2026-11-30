@@ -66,19 +66,37 @@ def freeze_network_policy_diffusion(path,sensitivity_plan,*,sources,thresholds,s
     return plan
 
 
+def _run_cases(dataset,plan,cases):
+    reports=_threshold_reports(dataset,cases=cases,steps=plan["steps"],random_seed=plan["random_seed"])
+    for (seeds,threshold),report in zip(cases,reports):
+        trace=report["adopted_by_step"]
+        if (report["dataset_hash"]!=dataset.content_hash or report["engine"]!="ndlib" or
+                report["engine_version"]!=plan["engine_version"] or report["model"]!=plan["model"] or
+                report["threshold"]!=threshold or report["steps"]!=plan["steps"] or
+                report["random_seed"]!=plan["random_seed"] or trace[0]!=list(seeds) or
+                len(trace)!=plan["steps"]+1):
+            raise ValueError("upstream diffusion response identity differs")
+    return reports
+
+
+def _verify_diffusion_plan(plan,baseline,logging):
+    rebuilt,dataset,allocations,support=_prepare(plan["sensitivity_plan"],baseline,logging,
+        thresholds=plan["thresholds"],steps=plan["steps"],random_seed=plan["random_seed"])
+    if rebuilt!=plan:
+        raise ValueError("network diffusion plan does not replay exactly")
+    return dataset,allocations,support
+
+
 def evaluate_network_policy_diffusion(path,plan):
     """Run exact finite candidate support with a single isolated NDlib batch."""
     parent=plan["sensitivity_plan"]
     record=parent["policy_plan"]["record_plan"]
     baseline,logging,_=ni._verify_record_design(path,record,require_current=False)
-    rebuilt,dataset,allocations,support=_prepare(parent,baseline,logging,
-        thresholds=plan["thresholds"],steps=plan["steps"],random_seed=plan["random_seed"])
-    if rebuilt!=plan:
-        raise ValueError("network diffusion plan does not replay exactly")
+    dataset,allocations,support=_verify_diffusion_plan(plan,baseline,logging)
     n=len(dataset.actors)
     cases=[(tuple(dataset.actors[i] for i in policy._members(z,n)),threshold)
         for threshold in plan["thresholds"] for z in allocations]
-    reports=_threshold_reports(dataset,cases=cases,steps=plan["steps"],random_seed=plan["random_seed"])
+    reports=_run_cases(dataset,plan,cases)
     scenarios=[]
     offset=0
     for threshold in plan["thresholds"]:
@@ -86,15 +104,8 @@ def evaluate_network_policy_diffusion(path,plan):
         groups={}
         for z in allocations:
             report=reports[offset]
-            seeds=cases[offset][0]
             offset+=1
             trace=report["adopted_by_step"]
-            if (report["dataset_hash"]!=dataset.content_hash or report["engine"]!="ndlib" or
-                    report["engine_version"]!=plan["engine_version"] or report["model"]!=plan["model"] or
-                    report["threshold"]!=threshold or report["steps"]!=plan["steps"] or
-                    report["random_seed"]!=plan["random_seed"] or trace[0]!=list(seeds) or
-                    len(trace)!=plan["steps"]+1):
-                raise ValueError("upstream diffusion response identity differs")
             traces[z]=[len(row) for row in trace]
             groups[z]=[[sum(dataset.actors[i] in row for i in g)
                 for g in parent["policy_plan"]["groups"]] for row in trace]

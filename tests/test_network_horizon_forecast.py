@@ -28,6 +28,7 @@ from sociolab import network_protocol_renewal as renewal
 from sociolab import network_interference as interference
 from sociolab import network_policy as policy
 from sociolab import network_policy_diffusion as policy_diffusion
+from sociolab import network_propagation_observation as propagation
 from sociolab import observation_journal_bridge as bridge
 from sociolab import network_tracking as tracking
 from sociolab.observation_changes import CURSOR
@@ -421,6 +422,36 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         sensitivity_plan=policy.freeze_network_policy_sensitivity(path,plan,**sensitivity_options)
         diffusion_plan=policy_diffusion.freeze_network_policy_diffusion(path,sensitivity_plan,
             sources=sources,thresholds=[.25,.5,1.0],steps=3,random_seed=81277)
+        adoption_protocols=[]
+        adoption_sources=[]
+        for step in range(4):
+            src=deepcopy(spec)
+            src["study_id"]=f"propagation-{step}"
+            src["registered_at"]=at(7,3)
+            src["authorization"]["decision_at"]=at(7,3)
+            src["relation"]["source_system"]=f"adoption-{step}-unused-relation"
+            src["behavior"]["source_system"]=f"adoption-{step}-observer"
+            src["behavior"]["definition"]="Independent synthetic binary adoption measurement."
+            src["behavior"]["specification"]["behavior"].update(variable="adoption_state",
+                minimum=0,maximum=1,measurement_reference="synthetic:adoption-state")
+            src["waves"]=[{"wave_id":f"t{i}","time_index":i,
+                "observed_at":at(9+4*i,3+6*step),"receipt_deadline":at(9+4*i,4+6*step)}
+                for i in range(8)]
+            f=op.freeze_observation_protocol(src)
+            source=root/f"adoption-{step}"
+            receipts.initialize_observation_store(source,f)
+            adoption_protocols.append(f)
+            adoption_sources.append(source)
+        propagation_options={"sources":sources,"adoption_sources":adoption_sources}
+        propagation_plan=propagation.freeze_propagation_observation_plan(path,diffusion_plan,
+            **propagation_options,adoption_protocols=adoption_protocols)
+        with self.assertRaisesRegex(ValueError,"disjoint"):
+            propagation.freeze_propagation_observation_plan(path,diffusion_plan,
+                sources=sources,adoption_sources=[sources["outcome"]]+adoption_sources[1:],
+                adoption_protocols=adoption_protocols)
+        with self.assertRaisesRegex(ValueError,"distinct study and source"):
+            propagation.freeze_propagation_observation_plan(path,diffusion_plan,
+                **propagation_options,adoption_protocols=[adoption_protocols[0]]*4)
         with self.assertRaisesRegex(ValueError,"thresholds"):
             policy_diffusion.freeze_network_policy_diffusion(path,sensitivity_plan,
                 sources=sources,thresholds=[.5,.5],steps=3,random_seed=81277)
@@ -449,6 +480,38 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         self.assertIn(draws[4],balanced)
         self.assertNotEqual(draws[4],(2,3))
         pins={role:[] for role in protocols}
+        adoption_pins=[[] for _ in range(4)]
+        saved_forecasts=[]
+        adoption_truth=[]
+        reference_predictions=[]
+        forecast_dir=root/"private-propagation-forecasts"
+        forecast_dir.mkdir(mode=0o700)
+        def reference_trace(initial,threshold):
+            # Independent test-only simultaneous endpoint arithmetic on
+            # the declared six-node fixture; not a production simulator.
+            active={j for j,value in enumerate(initial) if value}
+            rows=[]
+            for _ in range(3):
+                added=set()
+                for j in range(6):
+                    neighbors={k for a,k in edges if a==j}
+                    if neighbors and Fraction(len(neighbors&active),len(neighbors))>=threshold:
+                        added.add(j)
+                active|=added
+                rows.append([int(j in active) for j in range(6)])
+            return rows
+        def adoption_cursors():
+            return {"assignment":pins["assignment"][:],"receipt":pins["receipt"][:],
+                "adoption":deepcopy(adoption_pins)}
+        def observe_step(i,step,values):
+            f=adoption_protocols[step]
+            raw=packet(f,"behavior",f"t{i}",values)
+            day=9+4*i
+            _,saved=stream(adoption_sources[step],
+                request(f"adopt-{i}","submit",at(day,3.5+6*step),raw),
+                request(f"close-{i}","advance",at(day,4+6*step)))
+            adoption_pins[step].append(cursor(saved[-1]))
+            return raw,saved[-1]
         actual=[]
         for i,z in enumerate(draws):
             assigned=[int(j in z) for j in range(6)]
@@ -466,6 +529,47 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 _,saved=stream(sources[role],request(f"measure-{i}","submit",at(day,1),raw),
                     request(f"close-{i}","advance",at(day,2)))
                 pins[role].append(cursor(saved[-1]))
+                if role=="receipt":
+                    initial=uptake[:]
+                    if i==6:
+                        initial[initial.index(1)]=0
+                        initial[next(j for j,v in enumerate(uptake) if v==0)]=1
+                    measured=initial[:]
+                    if i==2:
+                        measured[0]=None
+                    observe_step(i,0,measured)
+                    reference={"seed_persistence":[initial[:] for _ in range(3)],
+                        **{f"ndlib_{j}":reference_trace(initial,Fraction(th))
+                            for j,th in enumerate((.25,.5,1.0))}}
+                    reference_predictions.append(reference)
+                    issue_pins=adoption_cursors()
+                    if i in (2,6):
+                        with self.assertRaisesRegex(ValueError,"initial state not eligible"):
+                            propagation.issue_propagation_forecast(path,propagation_plan,
+                                **propagation_options,cursors=issue_pins)
+                        saved_forecasts.append(None)
+                    elif i==5:
+                        # An eligible trial deliberately has no issuance.
+                        saved_forecasts.append(None)
+                    else:
+                        forecast=propagation.issue_propagation_forecast(path,propagation_plan,
+                            **propagation_options,cursors=issue_pins)
+                        self.assertEqual(forecast["models"],reference)
+                        target=forecast_dir/f"{i}.json"
+                        target.write_text(json.dumps(forecast,sort_keys=True),encoding="utf-8")
+                        saved_forecasts.append(json.loads(target.read_text(encoding="utf-8")))
+                    targets=deepcopy(reference["ndlib_1"])
+                    if i==4:
+                        targets[1][0]=None
+                    if i==7:
+                        targets[2][0]=1-targets[2][0]
+                    adoption_truth.append(targets)
+                    for step,values in enumerate(targets,1):
+                        last_adoption_packet,last_adoption_receipt=observe_step(i,step,values)
+                        if i==0 and step==1:
+                            with self.assertRaisesRegex(ValueError,"actual source head|empty source"):
+                                propagation.issue_propagation_forecast(path,propagation_plan,
+                                    **propagation_options,cursors=issue_pins)
                 if role=="outcome":
                     last_packet,last_receipt=raw,saved[-1]
             actual.append((z,y))
@@ -474,6 +578,12 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 first=policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
                 early_sensitivity=policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,
                     sources=sources,cursors=pins)
+                first_adoption_pins=adoption_cursors()
+                early_propagation=propagation.evaluate_propagation_forecasts(path,propagation_plan,
+                    **propagation_options,cursors=first_adoption_pins,forecasts=saved_forecasts[:])
+        propagation_pins=adoption_cursors()
+        propagation_report=propagation.evaluate_propagation_forecasts(path,propagation_plan,
+            **propagation_options,cursors=propagation_pins,forecasts=saved_forecasts)
         report=policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
         robust=policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
         blocked=policy.evaluate_network_policies(path,unsupported,sources=sources,cursors=pins)
@@ -709,6 +819,88 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
+        # Independent binary-score oracle across all registered slots and
+        # horizons, including missing forecast and target cells.
+        for count,observed in ((4,early_propagation),(8,propagation_report)):
+            issued=sum(f is not None for f in saved_forecasts[:count])
+            self.assertEqual(observed["issued_forecast_count"],issued)
+            self.assertEqual(observed["missing_forecast_count"],count-issued)
+            for key in ("seed_persistence","ndlib_0","ndlib_1","ndlib_2"):
+                hs=observed["scores"][key]["horizons"]
+                totals=[0,0,0]
+                for step,row in enumerate(hs):
+                    known=scored=errors=0
+                    for i in range(count):
+                        for j,y in enumerate(adoption_truth[i][step]):
+                            known+=int(y is not None)
+                            if saved_forecasts[i] is not None and y is not None:
+                                scored+=1
+                                errors+=int(y!=reference_predictions[i][key][step][j])
+                    planned=6*count
+                    totals=[a+b for a,b in zip(totals,(known,scored,errors))]
+                    self.assertEqual(row,{"step":step+1,"planned_cells":planned,"known_outcome_cells":known,
+                        "missing_outcome_cells":planned-known,"missing_forecast_cells":6*(count-issued),
+                        "scored_cells":scored,"error_count":errors,
+                        "known_cell_brier":ratio(Fraction(errors,scored)),
+                        "complete_planned_brier":None,
+                        "planned_brier_completion_range":{"lower":ratio(Fraction(errors,planned)),
+                            "upper":ratio(Fraction(errors+planned-scored,planned))}})
+                known,scored,errors=totals
+                planned=count*18
+                self.assertEqual(observed["scores"][key]["pooled"],{
+                    "planned_cells":planned,"known_outcome_cells":known,"missing_outcome_cells":planned-known,
+                    "missing_forecast_cells":18*(count-issued),"scored_cells":scored,"error_count":errors,
+                    "known_cell_brier":ratio(Fraction(errors,scored)),"complete_planned_brier":None,
+                    "planned_brier_completion_range":{"lower":ratio(Fraction(errors,planned)),
+                        "upper":ratio(Fraction(errors+planned-scored,planned))}})
+        self.assertEqual(propagation_report["issued_forecast_count"],5)
+        self.assertEqual(propagation_report["scores"]["ndlib_1"]["pooled"]["error_count"],1)
+        self.assertEqual(propagation_report["scores"]["ndlib_1"]["pooled"]["scored_cells"],89)
+        self.assertEqual([r["initial_status"] for r in propagation_report["trial_bindings"]],
+            ["ELIGIBLE","ELIGIBLE","INCOMPLETE_INITIAL_OR_UPTAKE","ELIGIBLE","ELIGIBLE","ELIGIBLE",
+                "INITIAL_DIFFERS_FROM_RECORDED_UPTAKE","ELIGIBLE"])
+        self.assertFalse(propagation_report["model_selected"])
+        self.assertFalse(propagation_report["task_score_records_used"])
+        self.assertEqual(early_propagation,propagation.evaluate_propagation_forecasts(path,propagation_plan,
+            **propagation_options,cursors=first_adoption_pins,forecasts=saved_forecasts[:4]))
+        bad=deepcopy(saved_forecasts)
+        bad[0]["models"]["ndlib_0"][0][0]^=1
+        bad[0]["forecast_hash"]=_digest({k:v for k,v in bad[0].items() if k!="forecast_hash"})
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            propagation.evaluate_propagation_forecasts(path,propagation_plan,
+                **propagation_options,cursors=propagation_pins,forecasts=bad)
+        wrong=deepcopy(propagation_pins)
+        wrong["adoption"][2][0]=wrong["adoption"][1][0]
+        with self.assertRaisesRegex(ValueError,"exact replayed commit"):
+            propagation.evaluate_propagation_forecasts(path,propagation_plan,
+                **propagation_options,cursors=wrong,forecasts=saved_forecasts)
+        with self.assertRaisesRegex(ValueError,"before any source collection|withdrawal requires governance review"):
+            propagation.freeze_propagation_observation_plan(path,diffusion_plan,
+                **propagation_options,adoption_protocols=adoption_protocols)
+        # The prior task-score withdrawal is irrelevant to this separate
+        # adoption study. A late adoption revision preserves earlier pins;
+        # adoption withdrawal blocks even a historical look.
+        previous=next(x["active_packet_hash"] for x in last_adoption_receipt["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="behavior")
+        corrected={**last_adoption_packet,"source_revision":"adoption-late",
+            "measurements":[1]*6}
+        _,[revision]=stream(adoption_sources[-1],request("late-adoption","revise",at(39),corrected,
+            predecessor=previous,review="synthetic-review:correction"))
+        self.assertEqual(propagation_report,propagation.evaluate_propagation_forecasts(path,propagation_plan,
+            **propagation_options,cursors=propagation_pins,forecasts=saved_forecasts))
+        previous=next(x["active_packet_hash"] for x in revision["slots"]
+            if x["wave_id"]=="t7" and x["stream"]=="behavior")
+        withdrawn_adoption={**corrected,"source_revision":"adoption-withdrawn",
+            "measurements":[None,1,1,1,1,1],"actor_status":["WITHDRAWN"]+["PRESENT"]*5}
+        stream(adoption_sources[-1],request("withdraw-adoption","revise",at(40),withdrawn_adoption,
+            predecessor=previous,review="synthetic-review:withdrawal"))
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            propagation.evaluate_propagation_forecasts(path,propagation_plan,
+                **propagation_options,cursors=first_adoption_pins,forecasts=saved_forecasts[:4])
+        print("NETWORK_PROPAGATION_OBSERVATION_JSON="+json.dumps({
+            "plan_hash":propagation_plan["plan_hash"],"interim":early_propagation,"final":propagation_report,
+            "independent_predictions_and_score_arithmetic":True,"late_issuance_and_tampered_forecast_rejected":True,
+            "late_revision_preserved_pins":True,"adoption_withdrawal_blocked":True},sort_keys=True),flush=True)
         # Diffusion consumes only the frozen baseline, not the independent
         # score journal. Test actual baseline withdrawal separately.
         baseline_receipt=receipts.inspect_observation_store(path)
