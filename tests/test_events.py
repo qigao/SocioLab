@@ -444,15 +444,26 @@ class AgentSocietyTest(unittest.TestCase):
             {a:{"behavior":0,"goal":"find collaborators"} for a in actors},received_at=RECEIPT)
         bodies={}
         origin=journal
-        def social(dataset,tick):
-            # The institution changes the opportunity, not personal choices.
+        def offer(kind,invited,capacity,budget):
+            return {"activity_type":kind,"invited":invited,"capacity":capacity,
+                "resource_budget":budget,"resource_per_attendee":2}
+        seen_prefixes={}
+        def workshop(dataset,tick):
+            seen_prefixes[tick]=dataset.content_hash
             prior=society.observe_society(dataset,tick-1)
             self.assertEqual(prior["tick"],tick-1)
             if tick==1:
-                return {"activity_type":"workshop","invited":list(actors),"capacity":3}
+                return offer("workshop",list(actors),3,8)
             if tick==2:
-                return {"activity_type":"joint-task","invited":list(actors),"capacity":4}
-            return {"activity_type":"community-meeting","invited":["A","C","D"],"capacity":3}
+                return offer("joint-task",list(actors),4,4)
+            return offer("community-meeting",["A","C","D"],3,6)
+        def community(dataset,tick):
+            if tick==1:
+                return offer("community-room",["A","D"],2,4)
+            if tick==2:
+                return offer("community-room",["A"],1,2)
+            return None
+        social_policies={"workshop":workshop,"community":community}
         def personal(actor):
             def decide(view):
                 self.assertEqual(view["actor"],actor)
@@ -463,7 +474,15 @@ class AgentSocietyTest(unittest.TestCase):
                     2:{"B":["C"],"C":["B"]},
                     3:{"A":["C"],"C":["A","D"],"D":["C"]}
                 }[tick].get(actor,[])
-                attend=bool(partners)
+                choices={o["organizer"]:o for o in view["opportunities"]}
+                if tick==1 and actor=="B":
+                    self.assertEqual(set(choices),{"workshop"})
+                selected="workshop" if partners else None
+                if tick==2 and actor=="A":
+                    selected="community"
+                if tick==2 and actor=="D":
+                    selected="workshop"
+                activity=None if selected is None else choices[selected]["activity"]
                 # B's own realized interaction history drives a later
                 # declared behavior update; the institution cannot set it.
                 level=min(4,view["behavior"]+int(bool(view["history"])))
@@ -483,9 +502,13 @@ class AgentSocietyTest(unittest.TestCase):
                     messages=[{"target":"C","text":"Can we work together?","language":"en","topic":"joint task"}]
                 if tick==2 and actor in ("C","D"):
                     self.assertEqual(view["messages"],[])
+                if tick==2 and actor=="C":
+                    messages=[{"target":"A","text":"Meet here?","language":"en","topic":"joint task"}]
                 if tick==3 and actor=="C":
                     self.assertEqual([m["text"] for m in view["messages"]],["Can we work together?"])
-                return {"attend":attend,"behavior":level,"goal":goal,"collaborate_with":partners,
+                if tick==3 and actor=="A":
+                    self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
+                return {"activity":activity,"behavior":level,"goal":goal,"collaborate_with":partners,
                     "withdraw_from":withdraw,"messages":messages}
             return decide
         policies={a:personal(a) for a in actors}
@@ -493,7 +516,7 @@ class AgentSocietyTest(unittest.TestCase):
         audits=[]
         for tick in range(1,4):
             previous=journal
-            journal,audit,bodies=society.advance_society(journal,social,policies,bodies=bodies,received_at=LATER)
+            journal,audit,bodies=society.advance_society(journal,social_policies,policies,bodies=bodies,received_at=LATER)
             audits.append(audit)
             snapshots.append(society.observe_society(journal,tick))
             self.assertEqual(journal.records[:len(previous.records)],previous.records)
@@ -505,12 +528,31 @@ class AgentSocietyTest(unittest.TestCase):
         for snapshot,edges in zip(snapshots,expected):
             self.assertTrue(snapshot["relation"].coverage_complete)
             self.assertEqual({tuple(sorted(e)) for e in snapshot["relation"].to_graph().edges},edges)
-        self.assertEqual(audits[0]["attended"],["A","B","C"])
-        self.assertEqual(audits[0]["capacity_denied"],["D"])
+        institutions=[{p["organizer"]:p for p in a["activities"]} for a in audits]
+        first=institutions[0]["workshop"]
+        self.assertEqual(first["attended"],["A","B","C"])
+        self.assertEqual(first["denied"],[{"actor":"D","reason":"CAPACITY"}])
+        self.assertEqual(first["resource_remaining"],2)
+        self.assertEqual(institutions[0]["community"]["attended"],[])
+        self.assertEqual(institutions[1]["workshop"]["attended"],["B","C"])
+        self.assertEqual(institutions[1]["workshop"]["denied"],[{"actor":"D","reason":"RESOURCE_BUDGET"}])
+        self.assertEqual(institutions[1]["community"]["attended"],["A"])
+        self.assertEqual(institutions[1]["workshop"]["resource_remaining"],0)
+        observed=[{p["organizer"]:p for p in snap["institutional"]} for snap in snapshots]
+        self.assertEqual(observed[1]["community"]["status"],"cancelled")
+        self.assertEqual(observed[2]["community"]["status"],"held")
+        self.assertEqual(observed[2]["workshop"]["resource_used"],4)
+        self.assertEqual(observed[2]["workshop"]["resource_remaining"],0)
+        self.assertEqual(len(snapshots[2]["participation"].activities),2)
+        self.assertEqual(set(snapshots[2]["participation"].to_graph().neighbors(
+            institutions[1]["community"]["activity"])),{"A"})
+        self.assertEqual(set(snapshots[2]["participation"].to_graph().neighbors(
+            institutions[1]["workshop"]["activity"])),{"B","C"})
         self.assertEqual(audits[0]["realized_collaborations"],[["A","B"]])
         self.assertEqual(len(audits[0]["delivered_messages"]),1)
         self.assertEqual(audits[0]["blocked_messages"][0]["reason"],"NO_REALIZED_CONTACT")
         self.assertEqual(audits[0]["blocked_messages"][0]["target"],"D")
+        self.assertEqual(audits[1]["blocked_messages"][0]["target"],"A")
         self.assertEqual(set(bodies.values()),{"一起合作吧。","Can we work together?"})
         self.assertEqual(snapshots[1]["goals"]["B"],"find collaborators")
         self.assertEqual(snapshots[2]["goals"]["B"],"find a new collaborator after the invitation")
@@ -523,32 +565,36 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(snapshots[2]["behavior"]["B"],1)
         self.assertEqual(snapshots[3]["behavior"]["B"],2)
         participation=snapshots[1]["participation"].to_graph()
-        self.assertEqual(set(participation.neighbors("@activity:1")),{"A","B","C"})
+        self.assertEqual(set(participation.neighbors(institutions[0]["workshop"]["activity"])),{"A","B","C"})
         self.assertEqual(set(snapshots[1]["interactions"].to_graph().edges),{("A","B"),("B","A")})
         report=compare_snapshots(snapshots[1]["relation"],snapshots[2]["relation"],algorithm="greedy")
         self.assertFalse(report["causal_effect_identified"])
         historical=society.observe_society(EventDataset.from_mapping(journal.to_dict()),1)
         self.assertEqual(historical["behavior"],snapshots[1]["behavior"])
         self.assertEqual(historical["goals"],snapshots[1]["goals"])
+        self.assertEqual(historical["institutional"],snapshots[1]["institutional"])
         self.assertEqual(set(historical["relation"].to_graph().edges),set(snapshots[1]["relation"].to_graph().edges))
         self.assertEqual(origin.origin,"simulation_export")
         before=journal.content_hash
-        forged={**policies,"A":lambda view:{"attend":True,"behavior":0,"goal":view["goal"],
+        forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
             "collaborate_with":[],"withdraw_from":[],"messages":[]}}
         with self.assertRaisesRegex(ValueError,"invitation"):
-            society.advance_society(journal,lambda dataset,tick:None,forged,bodies=bodies,received_at=LATER)
+            society.advance_society(journal,{"none":lambda dataset,tick:None},forged,bodies=bodies,received_at=LATER)
         self.assertEqual(journal.content_hash,before)
         corrupt=dict(bodies)
         corrupt[next(iter(corrupt))]="different message"
         with self.assertRaisesRegex(ValueError,"exact content binding"):
-            society.advance_society(journal,social,policies,bodies=corrupt,received_at=LATER)
+            society.advance_society(journal,social_policies,policies,bodies=corrupt,received_at=LATER)
         with self.assertRaisesRegex(ValueError,"missing committed message"):
-            society.advance_society(journal,social,policies,bodies={},received_at=LATER)
+            society.advance_society(journal,social_policies,policies,bodies={},received_at=LATER)
         self.assertEqual(journal.content_hash,before)
         print("AGENT_SOCIETY_EVOLUTION_JSON="+json.dumps({
             "ticks":[s["tick"] for s in snapshots],"edge_counts":[len(e) for e in expected],
             "behavior_B":[s["behavior"]["B"] for s in snapshots],
-            "capacity_denied":audits[0]["capacity_denied"],"explicit_withdrawal":audits[1]["removed_relations"],
+            "capacity_denied":first["denied"],"resource_denied":institutions[1]["workshop"]["denied"],
+            "simultaneously_held_activities":len(snapshots[2]["participation"].activities),
+            "resource_used":[sum(p["resource_used"] for p in snap["institutional"]) for snap in snapshots],
+            "explicit_withdrawal":audits[1]["removed_relations"],
             "journal_hash":journal.content_hash,"delivered_messages":sum(len(a["delivered_messages"]) for a in audits),
             "blocked_messages":sum(len(a["blocked_messages"]) for a in audits),
             "communication_edges":[0]+[len(s["communication"].to_graph().edges) for s in snapshots[1:]],
