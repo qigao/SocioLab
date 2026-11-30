@@ -6,6 +6,7 @@ are intentions, never graph writes, observations or empirical predictions.
 from copy import deepcopy
 from hashlib import file_digest,sha256
 import json
+import os
 from pathlib import Path
 
 from . import agent_society as society
@@ -221,3 +222,30 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
         if publish is not None:
             publish(journal,evidence())
     return journal,evidence()
+
+
+def run_local_society_directory(config,provider,output_directory):
+    """Publish a private journal and its decision evidence for live observation.
+
+    Each file is atomically replaced; there is no cross-file transaction or
+    crash-resume protocol. The society journal is the published observation
+    head and is replaced only after writing its corresponding private evidence.
+    """
+    config=_configuration(config)
+    directory=Path(output_directory)
+    directory.mkdir(mode=0o700)
+    def write(name,value):
+        path=directory/name
+        staging=directory/(name+".tmp")
+        with os.fdopen(os.open(staging,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),
+                "w",encoding="utf-8") as stream:
+            json.dump(value,stream,ensure_ascii=False,sort_keys=True,allow_nan=False)
+            stream.write("\n")
+        staging.replace(path)
+    def publish(journal,evidence):
+        write("private-run.json",evidence)
+        write("society.json",journal.to_dict())
+    journal,evidence=run_local_society(config,provider,publish=publish)
+    return {"dataset_id":journal.dataset_id,"completed_rounds":len(evidence["rounds"]),
+        "journal_hash":journal.content_hash,"evidence_hash":evidence["evidence_hash"],
+        "journal":str(directory/"society.json"),"private_evidence":str(directory/"private-run.json")}
