@@ -1376,7 +1376,7 @@ class AgentSocietyTest(unittest.TestCase):
 
 
 
-    def test_collective_governance_executes_only_ratified_activity(self):
+    def test_collective_governance_and_persistent_resources(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html
         actors=("A","B","C","D")
@@ -1413,20 +1413,29 @@ class AgentSocietyTest(unittest.TestCase):
             if tick==2 and actor in ("B","C"):
                 group=groups[0]
                 decision["collective_responses"]={group["proposal_record_id"]:"accept"}
-            if tick in (3,4,8,10):
-                proposers={3:("A","B"),4:("A",),8:("B",),10:("C",)}[tick]
+            if tick in (3,4,8,10,12,15):
+                proposers={3:("A","B"),4:("A",),8:("B",),10:("C",),
+                    12:("A",),15:("A",)}[tick]
                 if actor in proposers:
                     group=groups[0]
                     self.assertTrue(group["can_propose_motion"])
                     decision["collective_motion"]={
                         "proposal_record_id":group["proposal_record_id"],
                         "activity_type":{3:"competing idea",4:"shared studio",
-                            8:"rejected activity",10:"membership changed"}[tick],
-                        "capacity":3,"resource_per_attendee":2}
-            if tick in (5,6,9,11):
-                ballot={5:{"A":(True,2),"B":(True,1)},
+                            8:"rejected activity",10:"membership changed",
+                            12:"second studio",15:"unfunded activity"}[tick],
+                        "capacity":2 if tick>=12 else 3,
+                        "resource_budget":{3:4,4:4,8:4,10:4,12:3,15:5}[tick],
+                        "resource_per_attendee":1 if tick>=12 else 2}
+                    if tick in (12,15):
+                        self.assertEqual(group["members"],["A","C"])
+                        self.assertEqual(group["treasury"]["available"],4 if tick==12 else 3)
+            if tick in (5,6,9,11,13,16):
+                ballot={5:{"A":(True,4),"B":(True,3)},
                     6:{"C":(True,1)},9:{"A":(False,0),"B":(True,2)},
-                    11:{"A":(True,2),"B":(True,2),"C":(True,2)}}[tick]
+                    11:{"A":(True,2),"B":(True,2),"C":(True,2)},
+                    13:{"A":(True,0),"C":(True,0)},
+                    16:{"A":(True,1),"C":(True,0)}}[tick]
                 if actor in ballot:
                     group=groups[0]
                     ids=group["allowed_motion_votes"]
@@ -1443,12 +1452,24 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(options[0]["invited"],["A","B","C"])
                 if actor in ("A","B"):
                     decision["collaborate_with"]=["B" if actor=="A" else "A"]
+            elif tick==14 and actor in ("A","C"):
+                self.assertEqual(len(options),1)
+                self.assertTrue(options[0]["organizer"].startswith("@collective:"))
+                self.assertEqual(options[0]["invited"],["A","C"])
+                self.assertEqual(options[0]["resource_budget"],3)
+                self.assertEqual(groups[0]["treasury"]["reserved"],3)
+                if actor=="C":
+                    decision["activity"]=None
             elif tick>1:
                 self.assertEqual(options,[])
+            if tick==17 and actor=="A":
+                decision["collective_responses"]={groups[0]["proposal_record_id"]:"withdraw"}
+            if tick==18:
+                self.assertEqual(groups,[])
             return decision
 
         policies={a:policy for a in actors}
-        for tick in range(1,13):
+        for tick in range(1,19):
             institutions={"discussion":institution} if tick==1 else {}
             journal,audit,bodies=society.advance_society(journal,institutions,policies,
                 bodies=bodies,received_at=LATER)
@@ -1492,22 +1513,49 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(groups[5]["motions"][0]["status"],"pending")
         self.assertEqual(groups[6]["motions"][0]["status"],"approved")
         self.assertEqual(groups[6]["motions"][0]["resource_budget"],4)
+        self.assertEqual(groups[6]["motions"][0]["credited_units"],8)
+        self.assertEqual(groups[6]["treasury"],{"contributed":8,"spent":0,"reserved":4,
+            "balance":8,"available":4,"frozen":False})
         self.assertEqual(groups[7]["motions"][0]["status"],"executed")
         self.assertEqual(groups[7]["motions"][0]["executed_tick"],7)
         self.assertEqual(groups[7]["motions"][0]["activity"],frames[7]["institutional"][0]["activity"])
         self.assertEqual(frames[7]["institutional"][0]["attended"],["A","B"])
         self.assertEqual(frames[7]["institutional"][0]["resource_used"],4)
         self.assertEqual(frames[7]["institutional"][0]["resource_remaining"],0)
+        self.assertEqual(groups[7]["treasury"],{"contributed":8,"spent":4,"reserved":0,
+            "balance":4,"available":4,"frozen":False})
         self.assertEqual(audits[6]["activities"][0]["denied"],[
             {"actor":"C","reason":"RESOURCE_BUDGET"}])
         self.assertEqual(groups[9]["motions"][1]["status"],"rejected")
         self.assertEqual(groups[11]["motions"][2]["status"],"cancelled_membership")
         self.assertEqual(groups[11]["members"],["A","C"])
         self.assertEqual(len(groups[11]["motions"][2]["votes"]),3)
+        self.assertEqual(groups[9]["treasury"],groups[7]["treasury"])
+        self.assertEqual(groups[11]["treasury"],groups[7]["treasury"])
+        self.assertEqual(groups[13]["motions"][3]["status"],"approved")
+        self.assertEqual(groups[13]["motions"][3]["credited_units"],0)
+        self.assertEqual(groups[13]["treasury"],{"contributed":8,"spent":4,"reserved":3,
+            "balance":4,"available":1,"frozen":False})
+        self.assertEqual(groups[14]["motions"][3]["status"],"executed")
+        self.assertEqual(groups[14]["motions"][3]["resource_used"],1)
+        self.assertEqual(frames[14]["institutional"][0]["attended"],["A"])
+        self.assertEqual(frames[14]["institutional"][0]["resource_remaining"],2)
+        self.assertEqual(groups[14]["treasury"],{"contributed":8,"spent":5,"reserved":0,
+            "balance":3,"available":3,"frozen":False})
+        self.assertEqual(groups[16]["motions"][4]["status"],"unfunded")
+        self.assertEqual(groups[16]["motions"][4]["credited_units"],0)
+        self.assertEqual(groups[16]["treasury"],groups[14]["treasury"])
+        self.assertEqual(groups[17]["status"],"dissolved")
+        self.assertEqual(groups[18]["treasury"],{"contributed":8,"spent":5,"reserved":0,
+            "balance":3,"available":0,"frozen":True})
+        for group in groups[1:]:
+            account=group["treasury"]
+            self.assertEqual(account["contributed"]-account["spent"],account["balance"])
+            self.assertLessEqual(account["reserved"],account["balance"])
         self.assertEqual([len(f["institutional"]) for f in frames],
-            [int(i in (1,7)) for i in range(13)])
+            [int(i in (1,7,14)) for i in range(19)])
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],
-            [0]*7+[1]*6)
+            [0]*7+[1]*12)
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         self.assertEqual(society.observe_society(journal,6)["collectives"],frames[6]["collectives"])
         corrupted=journal.to_dict()
@@ -1515,6 +1563,12 @@ class AgentSocietyTest(unittest.TestCase):
             and r["payload"]["organizer"].startswith("@collective:"))
         offer["payload"]["resource_budget"]+=1
         with self.assertRaisesRegex(ValueError,"collective offer differs"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        corrupted=journal.to_dict()
+        attendance=next(r for r in corrupted["records"] if r["kind"]=="participation.observed"
+            and r["occurred_at"]==7 and r["payload"]["actor"]=="C")
+        attendance["payload"]["status"]="attended"
+        with self.assertRaisesRegex(ValueError,"collective attendance exceeds"):
             observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
 
         html=render_society_html(report)
@@ -1528,9 +1582,13 @@ class AgentSocietyTest(unittest.TestCase):
             "motions":[[m["status"] for m in g["motions"]] if g else [] for g in groups],
             "approved_units":groups[7]["motions"][0]["resource_budget"],
             "resource_used":frames[7]["institutional"][0]["resource_used"],
+            "treasury":[g["treasury"] if g else None for g in groups],
+            "total_contributed":groups[-1]["treasury"]["contributed"],
+            "total_spent":groups[-1]["treasury"]["spent"],
+            "frozen_balance":groups[-1]["treasury"]["balance"],
             "blocked_concurrent_motions":len(audits[2]["blocked_collective_motions"]),
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
-        print("AGENT_GOVERNANCE_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        print("AGENT_TREASURY_JSON="+json.dumps(summary,sort_keys=True),flush=True)
         output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
         if output_dir:
             root=Path(output_dir)/"governance"

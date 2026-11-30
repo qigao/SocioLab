@@ -57,7 +57,7 @@ _PAYLOAD_FIELDS = {
     "collective.proposal.observed": {"proposer", "name", "charter", "invitees"},
     "collective.response.observed": {"proposal_record_id", "actor", "response"},
     "collective.motion.observed": {"proposal_record_id", "proposer", "electorate",
-        "activity_type", "capacity", "resource_per_attendee"},
+        "activity_type", "capacity", "resource_budget", "resource_per_attendee"},
     "collective.vote.observed": {"motion_record_id", "actor", "approve", "resource_units"},
     "collective.motion.executed": {"motion_record_id", "activity"},
     "annotation.recorded": ANNOTATION_FIELDS,
@@ -248,7 +248,8 @@ def _validate_payload(kind: str, payload: object) -> None:
             if electorate!=sorted(set(electorate)) or payload["proposer"] not in electorate:
                 raise ValueError("collective motion electorate must be distinct and include proposer")
             if (type(payload["capacity"]) is not int or not 1<=payload["capacity"]<=len(electorate)
-                    or type(payload["resource_per_attendee"]) is not int or payload["resource_per_attendee"]<1):
+                    or type(payload["resource_per_attendee"]) is not int or payload["resource_per_attendee"]<1
+                    or type(payload["resource_budget"]) is not int or payload["resource_budget"]<0):
                 raise ValueError("invalid collective activity terms")
         case "collective.vote.observed":
             _text(payload["motion_record_id"],"collective motion")
