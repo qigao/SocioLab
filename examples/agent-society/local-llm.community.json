@@ -1,0 +1,39 @@
+{
+  "schema": "sociolab.agent-llm-society.v1",
+  "run_id": "community-workshop-demo",
+  "rounds": 4,
+  "personal_agents": {
+    "A": {
+      "behavior": 1,
+      "goal": "Find a partner to learn a useful skill",
+      "persona": "Curious fictional apprentice. Prefer mutual cooperation, but decline offers unrelated to learning."
+    },
+    "B": {
+      "behavior": 2,
+      "goal": "Finish a practical group project",
+      "persona": "Pragmatic fictional maker. Value reliable partners and explain what you can contribute."
+    },
+    "C": {
+      "behavior": 0,
+      "goal": "Find a welcoming community without overcommitting",
+      "persona": "Reserved fictional newcomer. Pay attention to actual messages and past participation."
+    },
+    "D": {
+      "behavior": 1,
+      "goal": "Explore independent projects and decide when to cooperate",
+      "persona": "Independent fictional participant. Cooperation is optional; adjust goals based on actual experience."
+    }
+  },
+  "social_agents": {
+    "workshop": {
+      "charter": "Offer small joint learning or building activities; choose invitations and a feasible budget. Do not decide who participates.",
+      "resource_limit": 8,
+      "capacity_limit": 3
+    },
+    "community": {
+      "charter": "Offer welcoming discussions and shared activities, using public prior activity and cooperation observations.",
+      "resource_limit": 6,
+      "capacity_limit": 3
+    }
+  }
+}
