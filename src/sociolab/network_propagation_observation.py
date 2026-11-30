@@ -13,7 +13,9 @@ from . import network_policy_diffusion as diffusion
 from .tracking_store import _locked_store
 from .semantic_llm import _digest
 
-PLAN="sociolab.network-propagation-observation-plan.v1"
+PLAN="sociolab.network-propagation-observation-plan.v2"
+CALIBRATION="sociolab.network-propagation-calibration.v1"
+VALIDATION="sociolab.network-propagation-validation.v1"
 FORECAST="sociolab.network-propagation-observation-forecast.v1"
 REPORT="sociolab.network-propagation-observation-report.v1"
 
@@ -74,10 +76,16 @@ def _prepare(parent,baseline,logging,adoption_protocols):
             raise ValueError("adoption steps must finish before the next trial or retention")
     models=[{"model_id":"seed_persistence","threshold":None}]+[
         {"model_id":f"ndlib_{i}","threshold":x} for i,x in enumerate(parent["thresholds"])]
+    looks=record["analysis_trial_counts"]
+    if len(looks)<2:
+        raise ValueError("calibration and independent validation require distinct registered trial looks")
     plan={"schema":PLAN,"profile":"SYNTHETIC_ADOPTION_FORECAST_ONLY",
         "diffusion_plan":deepcopy(parent),"diffusion_plan_hash":parent["plan_hash"],
         "record_plan_hash":record["plan_hash"],"baseline_hash":record["baseline_hash"],
         "adoption_protocols":deepcopy(adoption_protocols),"steps":steps,"models":models,
+        "calibration_trial_count":looks[0],"validation_trial_counts":looks[1:],
+        "selection_policy":"UNIQUE_MINIMUM_COMPLETE_POOLED_BRIER_IN_FIRST_REGISTERED_LOOK",
+        "validation_policy":"FIXED_SELECTED_CANDIDATE_VERSUS_SEED_PERSISTENCE_ON_LATER_TRIALS_ONLY",
         "issuance_policy":"ACTUAL_COMPLETE_INITIAL_HEAD_BEFORE_ANY_CURRENT_TARGET",
         "initial_policy":"COMPLETE_BINARY_UPTAKE_EQUALS_SEPARATELY_MEASURED_INITIAL_STATE",
         "score_policy":"MATCHED_KNOWN_BINARY_CELLS_WITH_FULL_PLANNED_DENOMINATOR",
@@ -104,7 +112,7 @@ def freeze_propagation_observation_plan(path,diffusion_plan,*,sources,adoption_s
 
 
 @contextmanager
-def _load(path,plan,sources,adoption_sources,cursors,*,issuing):
+def _load(path,plan,sources,adoption_sources,cursors,*,issuing,require_current=False):
     parent=plan["diffusion_plan"]
     record=_record_plan(parent)
     roots,adoption=_roots(path,sources,adoption_sources,plan["steps"])
@@ -124,11 +132,11 @@ def _load(path,plan,sources,adoption_sources,cursors,*,issuing):
         for role in ("assignment","receipt"):
             root=locks.enter_context(_locked_store(roots[role]))
             records[role]=ni._record_stream(root,record["source_protocols"][role],cursors[role],
-                require_current=issuing)
+                require_current=issuing or require_current)
         records["adoption"]=[]
         for path,frozen,pins in zip(adoption,plan["adoption_protocols"],cursors["adoption"]):
             root=locks.enter_context(_locked_store(path))
-            records["adoption"].append(ni._record_stream(root,frozen,pins,require_current=issuing))
+            records["adoption"].append(ni._record_stream(root,frozen,pins,require_current=issuing or require_current))
         for i,row in enumerate(records["assignment"]):
             ni._recorded_allocation(row[0],draws[i])
         yield dataset,allocations,records
@@ -202,54 +210,170 @@ def _score(errors,scored,known,planned,missing_forecast):
             "upper":ni._ratio(Fraction(errors+planned-scored,planned))}}
 
 
+def _verified_forecasts(dataset,allocations,plan,records,cursors,forecasts):
+    count=len(cursors["assignment"])
+    if type(forecasts) is not list or len(forecasts)!=count:
+        raise ValueError("one explicit saved forecast or missing slot per registered trial required")
+    statuses=[_initial_status(allocations,records["receipt"][i][0],records["adoption"][0][i][0])
+        for i in range(count)]
+    issued=[i for i,f in enumerate(forecasts) if f is not None]
+    if any(statuses[i]!="ELIGIBLE" for i in issued):
+        raise ValueError("saved propagation forecast has ineligible initial state")
+    expected=_make_forecasts(dataset,plan,records,issued,cursors)
+    if any(forecasts[i]!=f for i,f in zip(issued,expected)):
+        raise ValueError("saved propagation forecast does not replay exactly")
+    return statuses
+
+
+def _score_window(dataset,plan,records,forecasts,start,stop,keys):
+    n=len(dataset.actors)
+    count=stop-start
+    missing=sum(forecasts[i] is None for i in range(start,stop))
+    totals={}
+    for key in keys:
+        horizons=[]
+        for step in range(1,plan["steps"]+1):
+            known=scored=errors=0
+            for i in range(start,stop):
+                target=records["adoption"][step][i][0]
+                known+=sum(y is not None for y in target)
+                if forecasts[i] is not None:
+                    prediction=forecasts[i]["models"][key][step-1]
+                    for y,p in zip(target,prediction):
+                        if y is not None:
+                            scored+=1
+                            errors+=int(p!=y)
+            horizons.append({"step":step,**_score(errors,scored,known,count*n,missing*n)})
+        totals[key]={"horizons":horizons,"pooled":_score(
+            sum(h["error_count"] for h in horizons),
+            sum(h["scored_cells"] for h in horizons),
+            sum(h["known_outcome_cells"] for h in horizons),
+            count*n*plan["steps"],missing*n*plan["steps"])}
+    return totals
+
+
+def _bindings(plan,cursors,forecasts,statuses,start,stop):
+    return [{"trial_id":_record_plan(plan["diffusion_plan"])["schedule"][i]["trial_id"],
+        "initial_status":statuses[i],
+        "forecast_hash":None if forecasts[i] is None else forecasts[i]["forecast_hash"],
+        "measurement_cursors":{"assignment":deepcopy(cursors["assignment"][i]),
+            "receipt":deepcopy(cursors["receipt"][i]),
+            "adoption":[deepcopy(p[i]) for p in cursors["adoption"]]}}
+        for i in range(start,stop)]
+
+
 def evaluate_propagation_forecasts(path,plan,*,sources,adoption_sources,cursors,forecasts):
     """Verify saved predictions, then score only their separately pinned targets."""
     with _load(path,plan,sources,adoption_sources,cursors,issuing=False) as (dataset,allocations,records):
-        count=len(cursors["assignment"])
-        if type(forecasts) is not list or len(forecasts)!=count:
-            raise ValueError("one explicit saved forecast or missing slot per registered trial required")
-        statuses=[_initial_status(allocations,records["receipt"][i][0],records["adoption"][0][i][0])
-            for i in range(count)]
-        issued=[i for i,f in enumerate(forecasts) if f is not None]
-        if any(statuses[i]!="ELIGIBLE" for i in issued):
-            raise ValueError("saved propagation forecast has ineligible initial state")
-        expected=_make_forecasts(dataset,plan,records,issued,cursors)
-        if any(forecasts[i]!=f for i,f in zip(issued,expected)):
-            raise ValueError("saved propagation forecast does not replay exactly")
-        n=len(dataset.actors)
-        totals={}
-        for model in plan["models"]:
-            key=model["model_id"]
-            horizons=[]
-            for step in range(1,plan["steps"]+1):
-                known=scored=errors=0
-                for i in range(count):
-                    target=records["adoption"][step][i][0]
-                    known+=sum(y is not None for y in target)
-                    if forecasts[i] is not None:
-                        prediction=forecasts[i]["models"][key][step-1]
-                        for y,p in zip(target,prediction):
-                            if y is not None:
-                                scored+=1
-                                errors+=int(p!=y)
-                horizons.append({"step":step,**_score(errors,scored,known,count*n,(count-len(issued))*n)})
-            totals[key]={"horizons":horizons,"pooled":_score(
-                sum(h["error_count"] for h in horizons),sum(h["scored_cells"] for h in horizons),
-                sum(h["known_outcome_cells"] for h in horizons),count*n*plan["steps"],
-                (count-len(issued))*n*plan["steps"])}
+        statuses=_verified_forecasts(dataset,allocations,plan,records,cursors,forecasts)
+        count=len(forecasts)
+        issued=sum(f is not None for f in forecasts)
+        totals=_score_window(dataset,plan,records,forecasts,0,count,[m["model_id"] for m in plan["models"]])
         result={"schema":REPORT,"profile":plan["profile"],"plan_hash":plan["plan_hash"],
             "baseline_hash":plan["baseline_hash"],"analysis_trial_count":count,
             "registered_trial_count":len(_record_plan(plan["diffusion_plan"])["schedule"]),
-            "issued_forecast_count":len(issued),"missing_forecast_count":count-len(issued),
-            "trial_bindings":[{"trial_id":_record_plan(plan["diffusion_plan"])["schedule"][i]["trial_id"],
-                "initial_status":statuses[i],"forecast_hash":None if forecasts[i] is None else forecasts[i]["forecast_hash"],
-                "measurement_cursors":{"assignment":deepcopy(cursors["assignment"][i]),
-                    "receipt":deepcopy(cursors["receipt"][i]),
-                    "adoption":[deepcopy(p[i]) for p in cursors["adoption"]]}} for i in range(count)],
+            "issued_forecast_count":issued,"missing_forecast_count":count-issued,
+            "trial_bindings":_bindings(plan,cursors,forecasts,statuses,0,count),
             "scores":totals,"score_range_meaning":"FULL_PLANNED_BINARY_STATISTIC_COMPLETIONS_NOT_CAUSAL_BOUNDS",
             "model_selected":False,"task_score_records_used":False,"observed_transmissions_established":False,
             "independent_source_authority_verified":False,"issuance_time_externally_authenticated":False,
             "empirical_forecast_qualified":False,"empirical_causal_effect_identified":False,
             "individual_outcomes_exported":False,"qualification_status":"NOT_ESTABLISHED"}
+        result["result_hash"]=_digest(result)
+        return result
+
+
+def _calibration(dataset,plan,records,cursors,forecasts,statuses):
+    stop=plan["calibration_trial_count"]
+    scores=_score_window(dataset,plan,records,forecasts,0,stop,[m["model_id"] for m in plan["models"]])
+    pooled={k:r["pooled"] for k,r in scores.items()}
+    winner=None
+    if any(r["scored_cells"]!=r["planned_cells"] for r in pooled.values()):
+        status="INCOMPLETE_CALIBRATION"
+    else:
+        minimum=min(r["error_count"] for r in pooled.values())
+        ties=[k for k,r in pooled.items() if r["error_count"]==minimum]
+        if len(ties)==1:
+            winner=ties[0]
+            status="SELECTED"
+        else:
+            status="TIED_CALIBRATION"
+    artifact={"schema":CALIBRATION,"profile":plan["profile"],"plan_hash":plan["plan_hash"],
+        "calibration_trial_count":stop,"trial_bindings":_bindings(plan,cursors,forecasts,statuses,0,stop),
+        "scores":scores,"selection_status":status,"selected_model_id":winner,
+        "selected_threshold":next((m["threshold"] for m in plan["models"] if m["model_id"]==winner),None),
+        "validation_outcomes_used":False,"issuance_time_externally_authenticated":False,
+        "individual_outcomes_exported":False,"empirical_forecast_qualified":False}
+    artifact["calibration_hash"]=_digest(artifact)
+    return artifact
+
+
+def calibrate_propagation_forecasts(path,plan,*,sources,adoption_sources,cursors,forecasts):
+    """Select once on the registered calibration prefix, before validation collection."""
+    with _load(path,plan,sources,adoption_sources,cursors,issuing=False,require_current=True) as (
+            dataset,allocations,records):
+        if len(cursors["assignment"])!=plan["calibration_trial_count"]:
+            raise ValueError("calibration requires exactly the first registered trial look")
+        statuses=_verified_forecasts(dataset,allocations,plan,records,cursors,forecasts)
+        return _calibration(dataset,plan,records,cursors,forecasts,statuses)
+
+
+def _paired_gain(baseline,selected):
+    # Both candidates scored the same cells; unknown paired loss difference
+    # is conservatively bounded by [-1, 1] per unscored planned cell.
+    n=baseline["planned_cells"]
+    k=baseline["scored_cells"]
+    gain=baseline["error_count"]-selected["error_count"]
+    missing=n-k
+    return {"planned_cells":n,"scored_cells":k,
+        "known_cell_brier_gain":ni._ratio(Fraction(gain,k)) if k else None,
+        "complete_planned_brier_gain":ni._ratio(Fraction(gain,n)) if k==n else None,
+        "planned_gain_completion_range":{"lower":ni._ratio(Fraction(gain-missing,n)),
+            "upper":ni._ratio(Fraction(gain+missing,n))}}
+
+
+def validate_propagation_calibration(path,plan,calibration,*,sources,adoption_sources,cursors,forecasts):
+    """Replay a frozen calibration artifact; never select on later trial targets."""
+    with _load(path,plan,sources,adoption_sources,cursors,issuing=False) as (dataset,allocations,records):
+        stop=len(cursors["assignment"])
+        start=plan["calibration_trial_count"]
+        if stop not in plan["validation_trial_counts"]:
+            raise ValueError("independent validation requires a later registered trial look")
+        statuses=_verified_forecasts(dataset,allocations,plan,records,cursors,forecasts)
+        if calibration!=_calibration(dataset,plan,records,cursors,forecasts,statuses):
+            raise ValueError("propagation calibration artifact does not replay exactly")
+        selected=calibration["selected_model_id"]
+        keys=["seed_persistence"]
+        if selected is not None and selected!="seed_persistence":
+            keys.append(selected)
+        scores=_score_window(dataset,plan,records,forecasts,start,stop,keys)
+        baseline=scores["seed_persistence"]
+        comparison=None
+        if selected is None:
+            status="NO_CALIBRATION_SELECTION"
+        elif selected=="seed_persistence":
+            status="BASELINE_SELECTED"
+        else:
+            chosen=scores[selected]
+            comparison={"horizons":[{"step":step+1,**_paired_gain(a,b)}
+                for step,(a,b) in enumerate(zip(baseline["horizons"],chosen["horizons"]))],
+                "pooled":_paired_gain(baseline["pooled"],chosen["pooled"])}
+            pooled=comparison["pooled"]
+            if pooled["scored_cells"]!=pooled["planned_cells"]:
+                status="INCOMPLETE_VALIDATION"
+            elif baseline["pooled"]["error_count"]>chosen["pooled"]["error_count"]:
+                status="SYNTHETIC_HELD_OUT_IMPROVEMENT"
+            else:
+                status="NO_HELD_OUT_IMPROVEMENT"
+        result={"schema":VALIDATION,"profile":plan["profile"],"plan_hash":plan["plan_hash"],
+            "calibration_hash":calibration["calibration_hash"],"selected_model_id":selected,
+            "calibration_trial_count":start,"analysis_trial_count":stop,"validation_trial_count":stop-start,
+            "trial_bindings":_bindings(plan,cursors,forecasts,statuses,start,stop),"scores":scores,
+            "paired_brier_gain":comparison,"validation_status":status,"model_reselected":False,
+            "gain_range_meaning":"CONSERVATIVE_PLANNED_PAIRED_LOSS_COMPLETIONS_NOT_CONFIDENCE_OR_CAUSAL_BOUNDS",
+            "independent_trial_split":True,"independent_source_authority_verified":False,
+            "calibration_time_externally_authenticated":False,"task_score_records_used":False,
+            "individual_outcomes_exported":False,"empirical_forecast_qualified":False,
+            "empirical_causal_effect_identified":False,"qualification_status":"NOT_ESTABLISHED"}
         result["result_hash"]=_digest(result)
         return result
