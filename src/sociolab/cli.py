@@ -279,6 +279,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_serve = society_actions.add_parser("serve", help="observe an atomically published journal on loopback")
     society_serve.add_argument("dataset", help="current private fictional society journal JSON")
     society_serve.add_argument("--port", type=int, default=8765)
+    society_case = society_actions.add_parser("case", help="select an anchored observed phenomenon and adjacent evidence")
+    society_case.add_argument("dataset")
+    society_case.add_argument("--tick", type=int, required=True)
+    society_case.add_argument("--kind", required=True)
+    society_case.add_argument("--index", type=int, default=0)
+    society_case.add_argument("--anchor", required=True)
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -529,8 +535,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .agent_observer_live import serve_society
                 serve_society(args.dataset,port=args.port)
                 return 0
-            report = SocietyObserver().refresh(load_event_dataset(args.dataset))
-            if args.format == "html":
+            dataset = load_event_dataset(args.dataset)
+            if args.action == "case":
+                from .agent_experiments import select_phenomenon
+                report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
+                    index=args.index,anchor=args.anchor)
+            else:
+                report = SocietyObserver().refresh(dataset)
+            if args.action == "observe" and args.format == "html":
                 from .agent_observer_html import render_society_html
                 sys.stdout.write(render_society_html(report))
                 return 0
