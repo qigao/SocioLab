@@ -128,8 +128,7 @@ checkpoint/12,000 derived-record budgets, and 64 MiB serialized byte
 budget. The fixture is synthetic, four actors, one horizon; no claim of
 joint maximum-capacity, latency SLA or real-world accuracy.
 
-Exact new HEAD native CI pending. No full local native run was performed
-in this slice.
+[Native CI #68](https://github.com/qigao/SocioLab/actions/runs/46336211032) at exact HEAD `cbb103f782e50e2af41b67ec89057bd6e7c93ede` executed all twelve network tests successfully, including NETWORK_PERSISTENT_LIFECYCLE_JSON (13 forecasts, 13 scores, actual child-process reuse, owner/consumer restart, failed-publication missed issuance, wrong-key/tamper rejection and two withdrawal tombstones). The overall workflow failed later in the existing bounded synthetic benchmark: its checkpoint_write instrumentation referenced the removed _write_cache function. Migrate that instrumentation to the single _write_checkpoint implementation; retain the existing metric name and all benchmark cases. No production change or compatibility alias. Full acceptance requires the corrected exact-head CI, including both benchmark stages. No full local native run was performed.
 
 ## Next
 
