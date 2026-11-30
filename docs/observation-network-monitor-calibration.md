@@ -25,7 +25,9 @@ result = run_network_monitor_calibration(experiment)
 
 The two inputs are actual frozen R6f.4b study plans; require the same
 measurement, forecast, monitoring-window and generator settings except
-seeds and the declared changed-regime flip probability. Enforce disjoint
+seeds and the declared changed-regime flip probability. The migrated
+R6f.5c study input is an explicit phase schedule; this calibration design
+requires a single constant elevated phase in each split. Enforce disjoint
 seed sets across every condition and split. Both study plans, 2–12 sorted
 distinct candidate thresholds per family, positive detection floor, false
 alarm ceiling and the complete selection rule are hashed before execution.

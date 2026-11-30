@@ -35,11 +35,12 @@ report = run_network_adaptation_sensitivity(plan)
 ```
 
 Each scenario is a frozen R6f.4b monitor study. Require distinct IDs,
-shift severities and seeds, the same other frozen study settings, and
+rate schedules and seeds, the same other frozen study settings, and
 disjoint declared prior seeds. The existing synthetic generator retains
 stationary, increased paired-direction flip regime and observation-loss
-conditions. This slice varies sustained shift severity only; it does
-not implement gradual, transient, recovery or other change mechanisms.
+conditions. The original R6f.5b acceptance varies sustained shift severity only;
+[R6f.5c](observation-network-adaptation-phases.md) extends the same API
+to explicitly registered phased rate schedules.
 Different severity scenarios use distinct trajectories; their
 differences are descriptive, not a controlled within-trajectory
 comparison across severity. Within a scenario all policy variants
@@ -125,12 +126,10 @@ native test has been run for this slice. Existing raw local storage
 path allows 20 waves; live IPC bridge's eight-wave budget is unchanged.
 No new workflow, dependency, installer or consumer project.
 
+[Native CI #61](https://github.com/qigao/SocioLab/actions/runs/46325658051) SUCCESS at exact head `d89ae5714531d2dbc2ffe94dd4176b5455fa705b`.
+[Retained native evidence](experiments/2026-11-28-llm/native-run-61-network-adaptation-sensitivity.json) records all matched variants' late-origin differences, work differences and refit timing.
+In the weak-shift reference control, 0/2, 2/2 and 2/2 trajectories had a post-onset refit at horizons 1, 2 and 3; the third horizon also produced two stationary refits. The moderate-shift reference control updated both trajectories at all horizons. More frequent updates and a longer window do not uniformly improve error. These are finite synthetic results, not production false-alarm estimates.
+
 ## Next R6f.5c
 
-Extend the existing generator to explicitly registered gradual,
-transient and recovery profiles, retaining independent seeds and a
-separate evaluation schedule. Examine whether the current sentinel
-and training strategy miss slow changes, keep adapting after recovery,
-or update unnecessarily. Then define prospective selection and held-out
-qualification of a bounded update policy before integrating a
-production live epoch contract.
+[R6f.5c](observation-network-adaptation-phases.md) registers gradual, transient and recurrent rate schedules and separates pure-phase forecast intervals, boundary crossings and origin-time update decisions. It retains the previous detector and adaptation policies for evaluation; no recovery-aware switching is implemented yet.

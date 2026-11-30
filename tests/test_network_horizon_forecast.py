@@ -7,6 +7,7 @@ import sys
 from time import monotonic,sleep
 from unittest.mock import patch
 from pathlib import Path
+from random import Random
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -517,10 +518,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             brier_increase=.2,coverage_drop=.1,transition_rate_change=.2)
         settings={"seeds":{"stationary":[101,102,103,104],"regime_change":[201,202,203,204],
             "observation_loss":[301,302,303,304]},"change_wave_index":9,
-            "baseline_flip_rate":.04,"changed_flip_rate":.8,"missing_rows":3}
+            "baseline_flip_rate":.04,"regime_phases":[{"phase_id":"changed","flip_rates":[.8]*5}],"missing_rows":3}
         design=study.freeze_network_monitor_study(plan,monitor,**settings)
         for invalid in ({"change_wave_index":8},{"change_wave_index":11},
-                {"changed_flip_rate":.01},{"missing_rows":12},
+                {"regime_phases":[{"phase_id":"changed","flip_rates":[.01]*5}]},{"missing_rows":12},
                 {"seeds":{**settings["seeds"],"stationary":[101,101,103,104]}}):
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):
                 study.freeze_network_monitor_study(plan,monitor,**{**settings,**invalid})
@@ -592,9 +593,9 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             "observation_loss":[521,522,523]}
         settings={"change_wave_index":9,"baseline_flip_rate":.06,"missing_rows":3}
         train=study.freeze_network_monitor_study(plan,monitor,seeds=cal_seeds,
-            changed_flip_rate=.45,**settings)
+            regime_phases=[{"phase_id":"changed","flip_rates":[.45]*5}],**settings)
         held=study.freeze_network_monitor_study(plan,monitor,seeds=test_seeds,
-            changed_flip_rate=.24,**settings)
+            regime_phases=[{"phase_id":"changed","flip_rates":[.24]*5}],**settings)
         candidates={"brier_increase":[.05,.12,.2,.35,.9],
             "coverage_drop":[.05,.1,.2,.3],
             "transition_rate_change":[.05,.1,.2,.35,.9]}
@@ -617,7 +618,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         self.assertIsNotNone(policy)
         actual_holdout=runs.call_args_list[1].args[0]
         self.assertEqual(actual_holdout["seeds"],test_seeds)
-        self.assertEqual(actual_holdout["changed_flip_rate"],.24)
+        self.assertEqual(actual_holdout["regime_phases"],[{"phase_id":"changed","flip_rates":[.24]*5}])
         self.assertEqual(actual_holdout["monitor_plan"]["thresholds"],policy["thresholds"])
         self.assertEqual(policy["holdout_study_plan_hash"],actual_holdout["plan_hash"])
         self.assertEqual(policy["holdout_monitor_plan_hash"],actual_holdout["monitor_plan"]["plan_hash"])
@@ -706,7 +707,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         design=study.freeze_network_monitor_study(plan,monitor,
             seeds={"stationary":[601,602,603],"regime_change":[611,612,613],
                 "observation_loss":[621,622,623]},change_wave_index=9,
-            baseline_flip_rate=.06,changed_flip_rate=.40,missing_rows=3)
+            baseline_flip_rate=.06,regime_phases=[{"phase_id":"changed","flip_rates":[.40]*7}],missing_rows=3)
         settings={"selected_policy":policy,"excluded_seeds":evidence["declared_prior_seeds"],
             "rolling_history_waves":4,"minimum_known_pairs_per_state":8,"minimum_refit_gap_waves":2}
         frozen=adaptation.freeze_network_adaptation_study(design,**settings)
@@ -831,7 +832,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             frozen=study.freeze_network_monitor_study(plan,monitor,
                 seeds={"stationary":[offset+1,offset+2],"regime_change":[offset+11,offset+12],
                     "observation_loss":[offset+21,offset+22]},change_wave_index=12,
-                baseline_flip_rate=.06,changed_flip_rate=rate,missing_rows=3)
+                baseline_flip_rate=.06,regime_phases=[{"phase_id":"changed","flip_rates":[rate]*8}],missing_rows=3)
             scenarios.append({"scenario_id":name,"study":frozen})
         variants=[{"variant_id":name,"rolling_history_waves":window,
             "minimum_refit_gap_waves":gap,"minimum_known_pairs_per_state":support}
@@ -927,6 +928,170 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
         print("NETWORK_ADAPTATION_SENSITIVITY_JSON="+json.dumps({
             "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
-            "scenarios":[{"scenario_id":x["scenario_id"],"changed_flip_rate":x["changed_flip_rate"],
+            "scenarios":[{"scenario_id":x["scenario_id"],"regime_phases":x["regime_phases"],
+                "variants":[{"variant_id":v["variant_id"],"conditions":v["conditions"]}
+                    for v in x["variants"]]} for x in report["scenario_results"]]},sort_keys=True),flush=True)
+
+
+    def test_gradual_transient_recurrent_regimes_and_phase_matched_adaptation(self):
+        evidence_path=Path(__file__).resolve().parents[1]/(
+            "docs/experiments/2026-11-28-llm/native-run-61-network-adaptation-sensitivity.json")
+        evidence=json.loads(evidence_path.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["head_sha"],"d89ae5714531d2dbc2ffe94dd4176b5455fa705b")
+        self.assertEqual(evidence["source_run_id"],46325658051)
+        policy=evidence["selected_policy"]
+        spec=protocol()
+        spec["actors"]=[f"p-{i:016x}" for i in range(1,13)]
+        spec["retention_until"]=at(160)
+        spec["waves"]=[{"wave_id":f"w{i}","time_index":i,"observed_at":at(7*(i+1)),
+            "receipt_deadline":at(7*(i+1),2)} for i in range(20)]
+        plan=network.freeze_network_forecast_plan(op.freeze_observation_protocol(spec),
+            initial_history_waves=5,horizons=[1,2,3])
+        monitor=network.freeze_network_monitor_plan(plan,reference_origins=2,rolling_origins=2,
+            **policy["thresholds"])
+        profiles=[
+            ("gradual",900,[{"phase_id":"ramp","flip_rates":[.09,.14,.22,.35]},
+                {"phase_id":"plateau","flip_rates":[.35]*5}]),
+            ("transient",1000,[{"phase_id":"pulse","flip_rates":[.5]*2},
+                {"phase_id":"recovery","flip_rates":[.06]*7}]),
+            ("recurring",1100,[{"phase_id":"pulse","flip_rates":[.45]*2},
+                {"phase_id":"quiet","flip_rates":[.06]*2},
+                {"phase_id":"recur","flip_rates":[.45]*2},
+                {"phase_id":"recovery","flip_rates":[.06]*3}])]
+        scenarios=[]
+        for name,offset,phases in profiles:
+            frozen=study.freeze_network_monitor_study(plan,monitor,
+                seeds={"stationary":[offset+1,offset+2],"regime_change":[offset+11,offset+12],
+                    "observation_loss":[offset+21,offset+22]},change_wave_index=11,
+                baseline_flip_rate=.06,regime_phases=phases,missing_rows=3)
+            scenarios.append({"scenario_id":name,"study":frozen})
+        original=scenarios[0]["study"]
+        for invalid in (
+                [{"phase_id":"ramp","flip_rates":[.09]*8}],
+                [{"phase_id":"prechange","flip_rates":[.2]*9}],
+                [{"phase_id":"ramp","flip_rates":[.06,.2]+[.2]*7}],
+                [{"phase_id":"ramp","flip_rates":[.06]*9}]):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                study.freeze_network_monitor_study(plan,monitor,seeds=original["seeds"],
+                    change_wave_index=11,baseline_flip_rate=.06,regime_phases=invalid,missing_rows=3)
+        variants=[{"variant_id":name,"rolling_history_waves":4,
+            "minimum_refit_gap_waves":gap,"minimum_known_pairs_per_state":8}
+            for name,gap in (("reference",2),("frequent",1))]
+        design=sensitivity.freeze_network_adaptation_sensitivity(scenarios,selected_policy=policy,
+            excluded_seeds=evidence["declared_prior_seeds"],variants=variants,reference_variant="reference")
+        self.assertEqual(design["trajectory_count"],18)
+        # Independent oracle for paired direction flips, checking the actual
+        # committed deadline endpoints, not merely the declared schedule.
+        # Null/loss conditions intentionally retain the baseline latent rate.
+        original_run=study._run_replication
+        checked=[]
+        def verify_run(frozen,condition,seed,path,*,on_deadline):
+            rng=Random(seed)
+            for _ in range(12*11):
+                rng.random()
+            change=frozen["change_wave_index"]
+            baseline=frozen["baseline_flip_rate"]
+            schedule=[p for phase in frozen["regime_phases"] for p in phase["flip_rates"]]
+            def verify_deadline(forecast_plan,cursors,history,forecasts,scores,monitor_report):
+                i=len(cursors)-1
+                if i:
+                    probability=schedule[i-change] if condition=="regime_change" and i>=change else baseline
+                    shock=probability+(rng.random()-.5)*min(probability,1-probability)
+                    expected=2*sum(rng.random()<shock for _ in range(66))
+                    before=history[i-1][0]
+                    after=history[i][0]
+                    if condition!="observation_loss" or i<change:
+                        actual=sum((a[1]^b[1]).bit_count() for a,b in zip(before.masks,after.masks))
+                        self.assertEqual(actual,expected)
+                        checked.append((seed,i))
+                on_deadline(forecast_plan,cursors,history,forecasts,scores,monitor_report)
+            return original_run(frozen,condition,seed,path,on_deadline=verify_deadline)
+        with patch.object(study,"_run_replication",side_effect=verify_run) as runs:
+            report=sensitivity.run_network_adaptation_sensitivity(design)
+        self.assertEqual(runs.call_count,18)
+        self.assertEqual(len(checked),18*19-6*9)
+        for scenario,registered in zip(report["scenario_results"],scenarios):
+            self.assertEqual(scenario["regime_phases"],registered["study"]["regime_phases"])
+            ranges=scenario["phase_ranges"]
+            self.assertEqual([(r["start_wave_index"],r["stop_wave_index"]) for r in ranges],
+                [(0,11)]+[(11+sum(len(p["flip_rates"]) for p in registered["study"]["regime_phases"][:j]),
+                    11+sum(len(p["flip_rates"]) for p in registered["study"]["regime_phases"][:j+1]))
+                    for j in range(len(registered["study"]["regime_phases"]))])
+            reference=scenario["variants"][0]["replicates"]
+            for variant in scenario["variants"]:
+                for row,base in zip(variant["replicates"],reference):
+                    self.assertEqual(row["final_checkpoint_hash"],base["final_checkpoint_hash"])
+                    self.assertEqual(row["canonical_score_hashes"],base["canonical_score_hashes"])
+                    self.assertEqual(row["committed_request_count"],40)
+                    self.assertEqual(row["forecast_count"],13)
+                    self.assertEqual(row["score_count"],39)
+                    for group in row["horizons"]:
+                        h=group["horizon"]
+                        all_origins=[f"w{i}" for i in range(4,17)]
+                        expected={r["phase_id"]:[] for r in ranges}
+                        expected["boundary_crossing"]=[]
+                        for i in range(4,17):
+                            membership=[r["phase_id"] for r in ranges
+                                if r["start_wave_index"]<=i+1 and i+h<r["stop_wave_index"]]
+                            self.assertLessEqual(len(membership),1)
+                            expected[membership[0] if membership else "boundary_crossing"].append(f"w{i}")
+                        actual={r["phase_id"]:r["origins"] for r in group["phase_evaluation"]}
+                        self.assertEqual(actual,expected)
+                        self.assertEqual(sorted(o for members in actual.values() for o in members),sorted(all_origins))
+                        self.assertEqual(sum(r["metrics"]["origin_count"] for r in group["phase_evaluation"]),13)
+                        for entry in group["phase_evaluation"]:
+                            count=len(entry["origins"])
+                            metrics=entry["metrics"]
+                            self.assertEqual(metrics["origin_count"],count)
+                            for arm in adaptation.ARMS:
+                                model=metrics["models"][arm]
+                                self.assertEqual(model["n_universe_dyads"],count*132)
+                                if not count:
+                                    self.assertIsNone(model["brier_full_universe"])
+                        timing=group["phase_refit_timing"]
+                        self.assertEqual(sum(r["issued_origin_count"] for r in timing),13)
+                        self.assertEqual(sum(r["refit_count"] for r in timing),group["refit_count"])
+                        self.assertEqual([i for r in timing for i in r["refit_origin_indices"]],
+                            group["refit_origin_indices"])
+                        for entry in timing:
+                            start,stop=entry["start_wave_index"],entry["stop_wave_index"]
+                            self.assertTrue(all(start<=i<stop for i in entry["refit_origin_indices"]))
+                            self.assertLessEqual(entry["active_epoch_predates_phase_count"],entry["issued_origin_count"])
+                        if row["condition"]=="observation_loss":
+                            self.assertTrue(all(i<11 for i in group["refit_origin_indices"]))
+                        else:
+                            for arm in adaptation.ARMS:
+                                phase_rows=[p["metrics"]["models"][arm] for p in group["phase_evaluation"]
+                                    if p["origins"]]
+                                self.assertTrue(all(p["brier_full_universe"] is not None for p in phase_rows))
+                                expected_brier=sum(p["brier_full_universe"]*p["n_universe_dyads"]
+                                    for p in phase_rows)/(13*132)
+                                self.assertAlmostEqual(expected_brier,
+                                    group["all_origins"]["models"][arm]["brier_full_universe"])
+                        if scenario["scenario_id"]=="transient" and h==3:
+                            self.assertEqual(expected["pulse"],[])
+                            self.assertEqual(len(expected["recovery"]),5)
+                for condition,summary in variant["conditions"].items():
+                    rows=[r for r in variant["replicates"] if r["condition"]==condition]
+                    base_rows=[r for r in reference if r["condition"]==condition]
+                    for index,group in enumerate(summary["matched_variant_comparisons"]):
+                        for phase_index,phase in enumerate(group["phase_evaluation"]):
+                            pairs=[]
+                            for row,base in zip(rows,base_rows):
+                                a=row["horizons"][index]["phase_evaluation"][phase_index]["metrics"]["models"]["drift_triggered"]["brier_full_universe"]
+                                b=base["horizons"][index]["phase_evaluation"][phase_index]["metrics"]["models"]["drift_triggered"]["brier_full_universe"]
+                                pairs.append(None if a is None or b is None else a-b)
+                            delta=phase["versus_reference"]
+                            self.assertEqual(delta["n_available"],sum(p is not None for p in pairs))
+                            if any(p is None for p in pairs):
+                                self.assertIsNone(delta["mean_difference"])
+                            else:
+                                self.assertAlmostEqual(delta["mean_difference"],sum(pairs)/len(pairs))
+        self.assertFalse(report["policy_selected"])
+        self.assertFalse(report["production_model_update"])
+        self.assertEqual(report["result_hash"],_digest({k:v for k,v in report.items() if k!="result_hash"}))
+        print("NETWORK_ADAPTATION_PHASES_JSON="+json.dumps({
+            "plan_hash":design["plan_hash"],"report_hash":report["result_hash"],
+            "scenarios":[{"scenario_id":x["scenario_id"],"phase_ranges":x["phase_ranges"],
                 "variants":[{"variant_id":v["variant_id"],"conditions":v["conditions"]}
                     for v in x["variants"]]} for x in report["scenario_results"]]},sort_keys=True),flush=True)

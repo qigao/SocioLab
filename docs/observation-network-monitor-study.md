@@ -19,7 +19,8 @@ study = freeze_network_monitor_study(
            "regime_change": [201, 202, 203, 204],
            "observation_loss": [301, 302, 303, 304]},
     change_wave_index=9, baseline_flip_rate=.04,
-    changed_flip_rate=.8, missing_rows=3)
+    regime_phases=[{"phase_id": "changed", "flip_rates": [.8] * 5}],
+    missing_rows=3)
 report = run_network_monitor_study(study)
 ```
 
@@ -41,8 +42,12 @@ not a realistic calibrated social process.
 Conditions:
 
 - stationary: the same baseline flip mechanism across all waves;
-- regime_change: raise the latent flip probability at the registered
-  destination wave, without removing measurements;
+- regime_change: follow the registered destination-wave probability phases,
+  without removing measurements. The original sustained control uses one
+  constant elevated phase; [R6f.5c](observation-network-adaptation-phases.md)
+  migrates the input to explicit phases and permits gradual increases and
+  returns to the baseline transition rate. Postchange means post-onset,
+  not necessarily an elevated rate throughout;
 - observation_loss: retain the baseline latent mechanism but suppress
   a fixed seed-selected subset of outgoing measurement rows from that
   wave onward. Keep actor status PRESENT; unknown measurements are not

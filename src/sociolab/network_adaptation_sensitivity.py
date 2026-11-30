@@ -12,8 +12,8 @@ from . import network_monitor_study as ns
 from . import observation_protocol as op
 from .semantic_llm import _digest
 
-PLAN="sociolab.network-adaptation-sensitivity-plan.v1"
-REPORT="sociolab.network-adaptation-sensitivity-report.v1"
+PLAN="sociolab.network-adaptation-sensitivity-plan.v2"
+REPORT="sociolab.network-adaptation-sensitivity-report.v2"
 MAX_SCENARIOS=4
 MAX_VARIANTS=6
 MAX_TRAJECTORIES=36
@@ -43,7 +43,7 @@ def freeze_network_adaptation_sensitivity(scenarios,*,selected_policy,excluded_s
         raise ValueError("registered reference variant required")
     scenario_ids=set()
     all_seeds=set()
-    severities=set()
+    schedules=set()
     baseline=None
     for scenario in scenarios:
         op._fields(scenario,"scenario_id study","adaptation scenario")
@@ -51,15 +51,16 @@ def freeze_network_adaptation_sensitivity(scenarios,*,selected_policy,excluded_s
         op._id(name,"adaptation scenario ID")
         study=scenario["study"]
         ns._verify(study)
-        if name in scenario_ids or study["changed_flip_rate"] in severities:
-            raise ValueError("distinct scenario IDs and shift severities required")
+        schedule=tuple(rate for phase in study["regime_phases"] for rate in phase["flip_rates"])
+        if name in scenario_ids or schedule in schedules:
+            raise ValueError("distinct scenario IDs and regime rate schedules required")
         scenario_ids.add(name)
-        severities.add(study["changed_flip_rate"])
-        current={k:v for k,v in study.items() if k not in ("seeds","changed_flip_rate","plan_hash")}
+        schedules.add(schedule)
+        current={k:v for k,v in study.items() if k not in ("seeds","regime_phases","plan_hash")}
         if baseline is None:
             baseline=current
         elif baseline!=current:
-            raise ValueError("scenarios must share the same frozen design except seeds and shift severity")
+            raise ValueError("scenarios must share the same frozen design except seeds and regime schedule")
         seeds={seed for group in study["seeds"].values() for seed in group}
         if all_seeds&seeds:
             raise ValueError("distinct trajectory seeds across scenarios required")
@@ -126,6 +127,39 @@ def _compact(row,change):
         "adaptation_result_hash":_digest(row),"horizons":horizons}
 
 
+def _phase_comparisons(groups,refs):
+    evaluation=[]
+    for i,phase in enumerate(groups[0]["phase_evaluation"]):
+        rows=[group["phase_evaluation"][i] for group in groups]
+        other=[group["phase_evaluation"][i] for group in refs]
+        deltas=[]
+        for a,b in zip(rows,other):
+            x=a["metrics"]["models"]["drift_triggered"]["brier_full_universe"]
+            y=b["metrics"]["models"]["drift_triggered"]["brier_full_universe"]
+            deltas.append(None if x is None or y is None else x-y)
+        original={key:_difference([row["metrics"]["paired_brier_differences"][key]
+            for row in rows]) for key in phase["metrics"]["paired_brier_differences"]}
+        evaluation.append({"phase_id":phase["phase_id"],
+            "origin_count_per_trajectory":len(phase["origins"]),
+            "versus_reference":_difference(deltas),"original_arm_comparisons":original})
+    timing=[]
+    for i,phase in enumerate(groups[0]["phase_refit_timing"]):
+        rows=[group["phase_refit_timing"][i] for group in groups]
+        other=[group["phase_refit_timing"][i] for group in refs]
+        offsets=[row["first_refit_offset"] for row in rows if row["first_refit_offset"] is not None]
+        timing.append({key:phase[key] for key in ("phase_id","start_wave_index",
+            "stop_wave_index","rate_kind")} | {
+            "n_trajectories":len(rows),"issued_origin_count_per_trajectory":phase["issued_origin_count"],
+            "n_trajectories_with_refit":len(offsets),"total_refits":sum(row["refit_count"] for row in rows),
+            "refit_count_difference":_difference([row["refit_count"]-ref["refit_count"]
+                for row,ref in zip(rows,other)]),
+            "active_epoch_predates_phase_count":sum(row["active_epoch_predates_phase_count"] for row in rows),
+            "first_refit_offset_among_updated":None if not offsets else {
+                "n_updated":len(offsets),"minimum_waves":min(offsets),"maximum_waves":max(offsets),
+                "mean_waves":fsum(offsets)/len(offsets)}})
+    return evaluation,timing
+
+
 def _condition_summary(rows,reference,condition):
     # These two lists share the same ordered receipt trajectories by construction.
     base=adaptation._aggregate(rows)
@@ -154,8 +188,10 @@ def _condition_summary(rows,reference,condition):
             "postchange_refit_delay_among_updated":None if not delays or condition!="regime_change" else
                 {"n_updated":len(delays),"minimum_waves":min(delays),"maximum_waves":max(delays),
                     "mean_waves":fsum(delays)/len(delays)}}
+        phase_evaluation,phase_timing=_phase_comparisons(groups,refs)
         horizons.append({"horizon":group["horizon"],"versus_reference":phase_summary,
-            "logical_work_difference":work,"refit_timing":timing})
+            "logical_work_difference":work,"refit_timing":timing,
+            "phase_evaluation":phase_evaluation,"phase_refit_timing":phase_timing})
     return {"replicate_count":len(rows),"original_arm_comparisons":base["horizons"],
         "matched_variant_comparisons":horizons}
 
@@ -182,7 +218,8 @@ def run_network_adaptation_sensitivity(plan):
             variants.append({"variant_id":name,"adaptation_plan_hash":registered[name]["plan_hash"],
                 "replicates":rows,"conditions":conditions})
         results.append({"scenario_id":scenario["scenario_id"],"study_plan_hash":study["plan_hash"],
-            "changed_flip_rate":study["changed_flip_rate"],"variants":variants})
+            "regime_phases":deepcopy(study["regime_phases"]),
+            "phase_ranges":ns._phase_ranges(study),"variants":variants})
     result={"schema":REPORT,"profile":"SYNTHETIC_RESEARCH_ONLY","plan_hash":plan["plan_hash"],
         "reference_variant":plan["reference_variant"],"trajectory_count":plan["trajectory_count"],
         "scenario_results":results,"policy_selected":False,"empirical_accuracy_established":False,
