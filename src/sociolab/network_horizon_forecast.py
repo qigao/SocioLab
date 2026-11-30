@@ -623,14 +623,14 @@ def _advance_network_forecasts(plan,cursors,selected,forecasts,scores,current):
     return forecasts,scores
 
 
-def _read_network_points(reader,plan,cursors):
+def _read_network_points(reader,plan,cursors,*,sample=None):
     protocol=plan["frozen"]["protocol"]
     wanted=_selected_sequences(cursors,len(protocol["waves"]),0)
     def bind(current):
         if current["frozen"]!=plan["frozen"]:
             raise ValueError("store protocol differs from frozen network forecast plan")
         return protocol
-    _,current=reader._read_points(wanted,cursors,bind,_network_point)
+    _,current=reader._read_points(wanted,cursors,bind,_network_point,sample=sample)
     return current
 
 
