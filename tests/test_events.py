@@ -2427,5 +2427,237 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_strategy_bound_delegated_activities_and_authority_lifecycle(self):
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+        actors=("A","B","C","D")
+        observer=observation.SocietyObserver()
+        frames=[]
+
+        def action(allowed,*,budget,invited=("A","C"),activity_type=None):
+            return {"mandate_record_id":allowed["mandate_record_id"],
+                "opportunity":{"activity_type":activity_type or allowed["activity_type"],
+                    "invited":list(invited),"capacity":len(invited),"resource_budget":budget,
+                    "resource_per_attendee":2}}
+
+        def organization(view):
+            tick=view["tick"]
+            allowed=view["delegation"]
+            chosen=None
+            if tick in (10,11,12,15,16):
+                self.assertIsNotNone(allowed)
+                chosen=action(allowed,budget=4 if tick==10 else 2,
+                    invited=("A","B") if tick==10 else ("A","C"))
+                if tick==11:
+                    self.assertEqual(allowed["remaining_budget"],2)
+                    self.assertEqual(allowed["remaining_actions"],2)
+                if tick==12:
+                    self.assertEqual(allowed["remaining_budget"],2)
+                    self.assertEqual(allowed["remaining_actions"],1)
+            if tick in (9,13,14,17,18,20,21,23,24,27,28,31):
+                # Ratification and authority changes are not visible until
+                # the next committed round.
+                self.assertIsNone(allowed)
+            return {"recommendation":None,"delegated_activity":chosen}
+
+        def personal(view):
+            tick,actor=view["tick"],view["actor"]
+            groups=view["collectives"]
+            options=view["opportunities"]
+            choice={"activity":options[0]["activity"] if tick==1 else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor=="A":
+                choice["collective_proposal"]={"name":"studio","charter":"Voluntary learning",
+                    "invitees":["B","C"]}
+            if tick==2 and actor in "BC":
+                choice["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            if groups:
+                g=groups[0]
+                gid=g["proposal_record_id"]
+                kind=None
+                terms=None
+                if actor=="A":
+                    if tick==3:
+                        kind="activity"
+                        terms={"activity_type":"funding","capacity":3,"resource_budget":0,"resource_per_attendee":1}
+                    elif tick in (6,25):
+                        kind="strategy"
+                        terms={"goal":"learn together" if tick==6 else "preserve resources",
+                            "strategy":"hold workshops" if tick==6 else "conserve resources",
+                            "rationale":"member decision",
+                            "prior_strategy_record_id":g["strategy_history"][-1]["record_id"] if g["strategy_history"] else None,
+                            "advice_record_id":None}
+                    elif tick in (8,13,17,20,23,27):
+                        kind="mandate_grant"
+                        strategy=g["delegation_options"]["grant_strategy_record_id"]
+                        self.assertIsNotNone(strategy)
+                        terms={"strategy_record_id":strategy,"activity_type":"workshop","max_capacity":2,
+                            "max_activity_budget":4 if tick==8 else 2,"total_budget":6 if tick==8 else 2,
+                            "max_actions":3 if tick==8 else 4,
+                            "duration_ticks":{8:8,13:4,17:1,20:4,23:4,27:4}[tick]}
+                    elif tick==15:
+                        kind="mandate_revoke"
+                        terms={"mandate_record_id":g["delegation_options"]["revoke_mandate_record_id"]}
+                    elif tick==29:
+                        kind="constitution"
+                        terms={"charter":"Voluntary learning and conservation","activity_rule":"unanimous"}
+                if kind:
+                    choice["collective_motion"]={"proposal_record_id":gid,"kind":kind,"terms":terms}
+                    self.assertIn(kind,json.dumps(llm._personal_schema(view)))
+                ballots={4:"ABC",7:"ABC",9:"ABC",14:"ABC",16:"ABC",18:"ABC",
+                    21:"ABC",24:"AC",26:"AC",28:"AC",30:"AC"}
+                if actor in ballots.get(tick,""):
+                    ids=g["allowed_motion_votes"]
+                    self.assertEqual(len(ids),1)
+                    choice["collective_votes"]={ids[0]:{"approve":True,"resource_units":4 if tick==4 else 0}}
+                if (tick,actor)==(22,"B"):
+                    choice["collective_responses"]={gid:"withdraw"}
+            if tick in (10,11,12,15,16) and options:
+                self.assertEqual(len(options),1)
+                self.assertTrue(options[0]["organizer"].startswith("@collective:delegated:"))
+                if tick==10 and actor in "AB":
+                    choice["activity"]=options[0]["activity"]
+                    choice["collaborate_with"]=["B" if actor=="A" else "A"]
+                elif tick in (12,16) and actor=="C":
+                    choice["activity"]=options[0]["activity"]
+            if actor=="D" and tick>1:
+                self.assertEqual(options,[])
+            if actor=="B" and tick==11:
+                self.assertIn("A",view["neighbors"])
+                choice["behavior"]=2
+            return choice
+
+        class ScriptedProvider:
+            identity={"scope":"DETERMINISTIC_FIXTURE_NOT_MODEL_INFERENCE"}
+            def decide(self,role,subject,tick,context,schema):
+                if role=="organization":
+                    value=organization(context)
+                    if value["delegated_activity"] is not None:
+                        self_id=value["delegated_activity"]["mandate_record_id"]
+                        if self_id not in json.dumps(schema):
+                            raise AssertionError("mandate omitted from action schema")
+                elif role=="personal":
+                    value=personal(context["perception"])
+                elif role=="social":
+                    value={"opportunity":{"activity_type":"founding discussion",
+                        "invitation":{"first":"A","additional":{a:True for a in actors[1:]}},
+                        "capacity":4,"resource_budget":4,"resource_per_attendee":1} if tick==1 else None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        config={"schema":llm.CONFIG,"run_id":"fictional-organizational-delegation","rounds":31,
+            "organization_advisor":True,"memory_ticks":2,"public_agenda":[None]*31,
+            "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
+                for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
+                    "resource_limit":4,"capacity_limit":4}}}
+        policies={a:personal for a in actors}
+
+        def publish(journal,private):
+            frame=observer.refresh(journal)["frames"][-1]
+            frames.append(frame)
+            tick=frame["tick"]
+            if tick in (9,10):
+                def denied(view):
+                    allowed=view["delegation"]
+                    return {"recommendation":None,"delegated_activity":action(allowed,
+                        budget=5 if tick==9 else 3)}
+                with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
+                    society.advance_society(journal,{},policies,bodies=private["bodies"],
+                        received_at=LATER,organization_policy=denied)
+            if tick==9:
+                for kwargs in ({"budget":2,"invited":("A","D")},{"budget":2,"activity_type":"different activity"}):
+                    def denied(view):
+                        return {"recommendation":None,"delegated_activity":action(view["delegation"],**kwargs)}
+                    with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
+                        society.advance_society(journal,{},policies,bodies=private["bodies"],
+                            received_at=LATER,organization_policy=denied)
+            if tick in (12,16,19,22,26,30):
+                previous=[m for m in frame["collectives"][0]["motions"] if m["kind"]=="mandate_grant"][-1]
+                def stale(view):
+                    self.assertIsNone(view["delegation"])
+                    return {"recommendation":None,"delegated_activity":action({
+                        "mandate_record_id":previous["motion_record_id"],
+                        "activity_type":previous["terms"]["activity_type"]},budget=0,invited=("A",))}
+                with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
+                    society.advance_society(journal,{},policies,bodies=private["bodies"],
+                        received_at=LATER,organization_policy=stale)
+            if tick==8:
+                def pledge(view):
+                    result=personal(view)
+                    next(iter(result["collective_votes"].values()))["resource_units"]=1
+                    return result
+                with self.assertRaisesRegex(ValueError,"mandate votes cannot pledge"):
+                    society.advance_society(journal,{}, {**policies,"A":pledge},
+                        bodies=private["bodies"],received_at=LATER)
+
+        journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(frames),32)
+        def group(tick):
+            return frames[tick]["collectives"][0]
+        def mandates(tick):
+            return [m for m in group(tick)["motions"] if m["kind"]=="mandate_grant"]
+        self.assertEqual(group(5)["treasury"]["balance"],12)
+        self.assertEqual(mandates(9)[0]["status"],"active")
+        self.assertEqual(group(9)["treasury"]["reserved"],0)
+        self.assertEqual(group(10)["treasury"]["balance"],8)
+        self.assertEqual(group(11)["treasury"],group(10)["treasury"])
+        self.assertEqual(group(12)["treasury"]["balance"],6)
+        self.assertEqual(mandates(12)[0]["status"],"exhausted")
+        self.assertEqual(mandates(12)[0]["spent_units"],6)
+        self.assertEqual([v["resource_used"] for v in mandates(12)[0]["delegated_executions"]],[4,0,2])
+        self.assertEqual(group(16)["treasury"]["balance"],4)
+        self.assertEqual(mandates(16)[1]["status"],"revoked")
+        self.assertEqual(mandates(16)[1]["spent_units"],2)
+        self.assertEqual(len(mandates(16)[1]["delegated_executions"]),2)
+        self.assertIsNotNone(mandates(16)[1]["revocation_record_id"])
+        self.assertEqual(mandates(19)[2]["status"],"expired")
+        self.assertEqual(mandates(22)[3]["status"],"cancelled_authority")
+        self.assertEqual(group(22)["members"],["A","C"])
+        self.assertEqual(mandates(26)[4]["status"],"cancelled_authority")
+        self.assertEqual(mandates(30)[5]["status"],"cancelled_authority")
+        self.assertEqual(group(31)["treasury"],group(16)["treasury"])
+        self.assertEqual([f["tick"] for f in frames if any(i["organizer"].startswith("@collective:delegated:")
+            for i in f["institutional"])],[10,11,12,15,16])
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*10+[1]*22)
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
+            for f in frames],[0]*11+[2]*21)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        corrupted=journal.to_dict()
+        advice=next(r for r in corrupted["records"] if r["kind"]=="collective.strategy.advised"
+            and r["occurred_at"]==10)
+        advice["payload"]["delegated_activity"]["opportunity"]["resource_budget"]=5
+        with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        corrupted=journal.to_dict()
+        offer=next(r for r in corrupted["records"] if r["kind"]=="activity.opportunity.observed"
+            and r["payload"]["organizer"].startswith("@collective:delegated:"))
+        offer["payload"]["resource_budget"]=5
+        with self.assertRaisesRegex(ValueError,"collective offer differs"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
+        html=render_society_html(report)
+        self.assertIn("Delegated organizational activities",html)
+        summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
+            "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
+            "mandates":[{"id":m["motion_record_id"],"status":m["status"],"spent":m["spent_units"],
+                "executions":m["delegated_executions"]} for m in mandates(31)],
+            "balance":group(31)["treasury"]["balance"],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_ORGANIZATION_DELEGATION_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"organization-delegation"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("fixture-private-evidence.json",private)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
