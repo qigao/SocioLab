@@ -285,6 +285,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_case.add_argument("--kind", required=True)
     society_case.add_argument("--index", type=int, default=0)
     society_case.add_argument("--anchor", required=True)
+    society_compare = society_actions.add_parser("compare", help="replay aligned observations from retained fictional scenario journals")
+    society_compare.add_argument("dataset", help="original parent journal")
+    society_compare.add_argument("case", help="selected phenomenon JSON")
+    society_compare.add_argument("manifest", help="scenario manifest with journal paths and exact fork lineages")
+    society_compare.add_argument("--format", choices=("json","html"), default="json")
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -540,9 +545,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .agent_experiments import select_phenomenon
                 report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
                     index=args.index,anchor=args.anchor)
+            elif args.action == "compare":
+                from .agent_experiments import compare_phenomenon_scenarios
+                def read_json(path):
+                    with Path(path).open(encoding="utf-8") as stream:
+                        return json.load(stream,object_pairs_hook=unique_object)
+                manifest=read_json(args.manifest)
+                if (type(manifest) is not dict or set(manifest)!={"schema","rounds","scenarios"} or
+                        manifest["schema"]!="sociolab.society-scenario-manifest.v1" or
+                        type(manifest["scenarios"]) is not list):
+                    raise ValueError("scenario comparison requires a declared manifest")
+                scenarios=[]
+                for entry in manifest["scenarios"]:
+                    if type(entry) is not dict or set(entry)!={"run_id","description","journal","lineage"}:
+                        raise ValueError("scenario manifest entry requires identity, description, journal and lineage")
+                    if type(entry["journal"]) is not str or not entry["journal"]:
+                        raise ValueError("scenario journal path must be nonempty text")
+                    scenarios.append({**entry,"journal":load_event_dataset(Path(args.manifest).parent/entry["journal"])})
+                report=compare_phenomenon_scenarios(dataset,read_json(args.case),
+                    scenarios=scenarios,rounds=manifest["rounds"])
             else:
                 report = SocietyObserver().refresh(dataset)
-            if args.action == "observe" and args.format == "html":
+            if args.action in {"observe","compare"} and args.format == "html":
                 from .agent_observer_html import render_society_html
                 sys.stdout.write(render_society_html(report))
                 return 0
