@@ -601,7 +601,7 @@ class NetworkHorizonForecastTests(unittest.TestCase):
                 self.assertEqual(validation["validation_status"],"SYNTHETIC_HELD_OUT_IMPROVEMENT")
                 self.assertEqual(validation["validation_trial_count"],2)
                 self.assertEqual(validation["paired_brier_gain"]["pooled"]["complete_planned_brier_gain"],
-                    ratio(Fraction(15,36)))
+                    {"numerator":5,"denominator":12})
                 incomplete=validation_forecasts[:]
                 incomplete[2]=None
                 no_selection=propagation.validate_propagation_calibration(path,propagation_plan,missing_cal,
