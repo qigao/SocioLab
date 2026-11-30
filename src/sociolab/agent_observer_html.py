@@ -5,7 +5,7 @@ import json
 def render_society_html(report,*,live=False):
     # The viewer is a private fictional observation artifact. Escape JSON
     # for a script-data context, and render every supplied label as text.
-    if live and report["schema"]=="sociolab.society-scenario-observation.v8":
+    if live and report["schema"]=="sociolab.society-scenario-observation.v9":
         raise ValueError("scenario comparison is an offline observation artifact")
     payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
@@ -62,7 +62,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <script>
 "use strict";
 const data=JSON.parse(document.getElementById("society-data").textContent);
-const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v8";
+const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v9";
 let frames=comparison?data.scenarios[0].frames:data.frames;
 const actors=frames[0].personal.map(p=>p.actor), ns="http://www.w3.org/2000/svg";
 const live=__SOCIETY_LIVE__;
@@ -324,7 +324,7 @@ if(live){
    const response=await fetch("/updates?"+new URLSearchParams({after:String(after),anchor}),{cache:"no-store"});
    if(!response.ok)throw Error("Source rejected update (HTTP "+response.status+")");
    const update=await response.json();
-   if(update.schema!=="sociolab.agent-society-update.v8"||update.after!==after||update.anchor!==anchor||
+   if(update.schema!=="sociolab.agent-society-update.v9"||update.after!==after||update.anchor!==anchor||
       !Array.isArray(update.frames)||update.frames.some((f,i)=>f.tick!==after+i)||
       update.journal_hash!==(update.frames.length?update.frames[update.frames.length-1].journal_hash:anchor))
        throw Error("Observation prefix mismatch");

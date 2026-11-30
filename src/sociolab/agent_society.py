@@ -11,8 +11,9 @@ from itertools import combinations
 from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
+from . import agent_environment as environment
 
-REVISION="agent-society.v16"
+REVISION="agent-society.v17"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -110,6 +111,7 @@ def observe_society(dataset,tick):
     institutional=[]
     institution_decisions=[]
     public_context=None
+    conditions=None
     if tick:
         common={"schema":"sociolab.view.v1","population":POPULATION,"start":tick,"end":tick+1}
         participation=materialize_snapshot(dataset,{**common,"layer":"participation",
@@ -134,6 +136,10 @@ def observe_society(dataset,tick):
                 institution_decisions.append({**r["payload"],"evidence_record_id":r["record_id"]})
             elif r["kind"]=="society.context.observed":
                 public_context={"description":r["payload"]["description"],"evidence_record_id":r["record_id"]}
+            elif r["kind"]==environment.KIND:
+                if conditions is not None:
+                    raise ValueError("one environmental decision per tick")
+                conditions={**r["payload"],"evidence_record_id":r["record_id"]}
             if r["kind"]!="activity.opportunity.observed":
                 continue
             p=r["payload"]
@@ -144,13 +150,20 @@ def observe_society(dataset,tick):
                 "status":description["status"],"attended":attended,
                 "resource_used":used,"resource_remaining":p["resource_budget"]-used,
                 "evidence_record_id":r["record_id"]})
+    if conditions is not None:
+        limits=conditions["institution_limits"]
+        environment.validate_roster(limits,[d["organizer"] for d in institution_decisions
+            if not d["organizer"].startswith(collectives.ORGANIZER_PREFIX)],len(levels))
+        for offer in institutional:
+            if not offer["organizer"].startswith(collectives.ORGANIZER_PREFIX):
+                environment.validate_offer(offer,limits[offer["organizer"]])
     groups=collectives.collective_state(dataset.as_known(),tick)
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
         "collectives":groups,"organization_network":collectives.organization_network(groups),
         "institutional":institutional,"institution_decisions":institution_decisions,
-        "public_context":public_context}
+        "public_context":public_context,"environment":conditions}
 
 
 def _opportunity(value,actors,organizer,tick,index):
@@ -295,7 +308,7 @@ def _message_memory(dataset,bodies,actors):
     return memory
 
 
-def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None):
+def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None):
     """Run one synchronous decision/resolution round and return its journal and audit.
 
     Named social policies receive (journal, tick, public_context) and
@@ -309,6 +322,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     formed group, recommends strategy and/or selects an activity within a
     prior committed mandate. Advice is not adopted until a later member motion;
     a valid delegated activity enters the existing resolver in this tick.
+    Optional institution_limits constrain exactly the external social policies
+    for this round and are committed as exogenous environment evidence.
     """
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export"
             or dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
@@ -323,6 +338,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         _text(organizer,"organizer",128)
         if organizer.strip()!=organizer or organizer.startswith(collectives.ORGANIZER_PREFIX):
             raise ValueError("external organizer ID must be trimmed and not reserved for collectives")
+    if institution_limits is not None:
+        environment.validate_roster(institution_limits,social_policies,len(actors))
     if public_context is not None:
         _text(public_context,"public society context",2048)
         if public_context.strip()!=public_context:
@@ -349,6 +366,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     for index,(organizer,policy) in enumerate(sorted(social_policies.items())):
         proposal=_opportunity(policy(dataset,tick,public_context),actors,organizer,tick,index)
         if proposal is not None:
+            if institution_limits is not None:
+                environment.validate_offer(proposal,institution_limits[organizer])
             opportunities[proposal["activity"]]=proposal
         institution_decisions.append({"organizer":organizer,
             "action":"decline" if proposal is None else "offer",
@@ -444,9 +463,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v16","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v17","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
-        "public_context":public_context,"institution_decisions":institution_decisions,
+        "public_context":public_context,"institution_limits":deepcopy(institution_limits),
+        "institution_decisions":institution_decisions,
         "decisions":decision_audit,
         "delivered_messages":delivered,"blocked_messages":blocked,
         "realized_trust_updates":realized_trust,"blocked_trust_updates":blocked_trust,
@@ -465,6 +485,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         raw.append(_record(tick,len(raw),kind,payload,audit["decision_hash"]))
     if public_context is not None:
         add("society.context.observed",{"description":public_context})
+    if institution_limits is not None:
+        add(environment.KIND,{"institution_limits":deepcopy(institution_limits)})
     for p in outcomes:
         activity=p["activity"]
         attended=p["attended"]

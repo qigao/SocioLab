@@ -1015,7 +1015,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(data)
         configuration={"schema":llm.CONFIG,"run_id":"llm-fictional-fixture","rounds":3,
-            "organization_advisor":True,"memory_ticks":1,"public_agenda":["A shared room is available.",None,"The room is available again."],
+            "organization_advisor":True,"memory_ticks":1,"environment":{"mode":"scheduled","agenda":["A shared room is available.",None,"The room is available again."]},
             "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
                 "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
             "social_agents":{"workshop":{"charter":"provide cooperation opportunities",
@@ -2340,7 +2340,7 @@ class AgentSocietyTest(unittest.TestCase):
                     "decision_hash":content_hash(value)}
 
         config={"schema":llm.CONFIG,"run_id":"fictional-organizational-strategy",
-            "rounds":23,"organization_advisor":True,"memory_ticks":3,"public_agenda":[None]*23,
+            "rounds":23,"organization_advisor":True,"memory_ticks":3,"environment":{"mode":"scheduled","agenda":[None]*23},
             "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"}
                 for a in actors},
             "social_agents":{"discussion":{"charter":"voluntary founding discussion","resource_limit":5,"capacity_limit":5}}}
@@ -2550,7 +2550,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
         config={"schema":llm.CONFIG,"run_id":"fictional-organizational-delegation","rounds":31,
-            "organization_advisor":True,"memory_ticks":2,"public_agenda":[None]*31,
+            "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*31},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
                     "resource_limit":4,"capacity_limit":4}}}
@@ -2775,7 +2775,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
         config={"schema":llm.CONFIG,"run_id":"fictional-delegated-bilateral-cooperation","rounds":22,
-            "organization_advisor":True,"memory_ticks":2,"public_agenda":[None]*22,
+            "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*22},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
                     "resource_limit":4,"capacity_limit":4}}}
@@ -3021,7 +3021,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
         config={"schema":llm.CONFIG,"run_id":"fictional-multilateral-organization-negotiation","rounds":22,
-            "organization_advisor":True,"memory_ticks":2,"public_agenda":[None]*22,
+            "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*22},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
                     "resource_limit":8,"capacity_limit":8}}}

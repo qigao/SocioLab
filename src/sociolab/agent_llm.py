@@ -10,12 +10,13 @@ import os
 from pathlib import Path
 
 from . import agent_society as society
+from . import agent_environment as environment
 from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v14"
-RUN="sociolab.agent-llm-run.v14"
+CONFIG="sociolab.agent-llm-society.v15"
+RUN="sociolab.agent-llm-run.v15"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -376,6 +377,8 @@ def _organization_schema(view):
 
 
 def _social_schema(actors,profile):
+    if profile["capacity_limit"]==0:
+        return _object({"opportunity":{"type":"null"}})
     # A first invitee and distinct per-actor flags represent a nonempty
     # ordered selection without a duplicate-prone list grammar.
     invitation={"anyOf":[_object({"first":{"enum":[actor]},
@@ -439,7 +442,8 @@ class LocalSocietyChat:
             "server_binding":"OPERATOR_DECLARED_LOCAL_PROCESS"}
 
     def decide(self,role,subject,tick,context,schema):
-        prompt={"personal":PERSONAL_SYSTEM,"social":SOCIAL_SYSTEM,"organization":ORGANIZATION_SYSTEM}[role]
+        prompt={"personal":PERSONAL_SYSTEM,"social":SOCIAL_SYSTEM,"organization":ORGANIZATION_SYSTEM,
+            "environment":ENVIRONMENT_SYSTEM}[role]
         encoded=json.dumps(context,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
         if len(encoded.encode("utf-8"))>MAX_INPUT_BYTES:
             raise ValueError("agent context exceeds explicit byte budget; no silent truncation")
@@ -466,8 +470,25 @@ class LocalSocietyChat:
         return value,trace
 
 
+ENVIRONMENT_SYSTEM="""You are the environment agent of a fictional society.
+Observe only the previous committed aggregate social state and institution
+activity outcomes. Choose the next public context and per-institution
+resource and capacity ceilings within the configured maxima. Zero capacity
+closes that external institution for this round. These are external
+opportunities, not predictions, individual decisions, organizational
+treasuries or instructions to create particular relationships. Do not target
+a required social outcome. Return exactly public_context (text or null)
+and institution_limits with one entry per configured external institution."""
+
+
+def _environment_schema(ceilings):
+    return _object({"public_context":{"anyOf":[{"type":"null"},{"type":"string","minLength":1,"maxLength":2048}]},
+        "institution_limits":_object({name:_object({k:_integer(0,v) for k,v in bounds.items()})
+            for name,bounds in ceilings.items()})})
+
+
 def _configuration(config):
-    if type(config) is not dict or set(config)!={"schema","run_id","rounds","personal_agents","social_agents","memory_ticks","public_agenda","organization_advisor"} or config["schema"]!=CONFIG:
+    if type(config) is not dict or set(config)!={"schema","run_id","rounds","personal_agents","social_agents","memory_ticks","environment","organization_advisor"} or config["schema"]!=CONFIG:
         raise ValueError("explicit fictional LLM society configuration required")
     society._text(config["run_id"],"run identity",128)
     if type(config["rounds"]) is not int or not 1<=config["rounds"]<=MAX_ROUNDS:
@@ -476,14 +497,22 @@ def _configuration(config):
         raise ValueError("explicit memory window must be between one and thirty-two ticks")
     if type(config["organization_advisor"]) is not bool:
         raise ValueError("explicit organization advisor boolean required")
-    agenda=config["public_agenda"]
-    if type(agenda) is not list or len(agenda)!=config["rounds"]:
-        raise ValueError("public agenda must declare one context or null per round")
-    for context in agenda:
-        if context is not None:
-            society._text(context,"public society context",2048)
-            if context.strip()!=context:
-                raise ValueError("public society context must be trimmed")
+    env=config["environment"]
+    if type(env) is not dict:
+        raise ValueError("explicit environment policy required")
+    if set(env)=={"mode","agenda"} and env["mode"]=="scheduled":
+        agenda=env["agenda"]
+        if type(agenda) is not list or len(agenda)!=config["rounds"]:
+            raise ValueError("scheduled environment requires one context or null per round")
+        for context in agenda:
+            if context is not None:
+                society._text(context,"public society context",2048)
+                if context.strip()!=context:
+                    raise ValueError("public society context must be trimmed")
+    elif set(env)=={"mode","charter"} and env["mode"]=="adaptive":
+        society._text(env["charter"],"environment charter",2048)
+    else:
+        raise ValueError("environment must be scheduled or adaptive")
     people,orgs=config["personal_agents"],config["social_agents"]
     if type(people) is not dict or not 2<=len(people)<=society.MAX_ACTORS:
         raise ValueError("bounded personal agent roster required")
@@ -515,6 +544,8 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
     """
     config=_configuration(config)
     people,orgs=config["personal_agents"],config["social_agents"]
+    ceilings={name:{k:p[k] for k in ("resource_limit","capacity_limit")} for name,p in orgs.items()}
+    env=config["environment"]
     journal=society.initialize_society(config["run_id"],
         {a:{k:p[k] for k in ("behavior","goal")} for a,p in people.items()},received_at=received_at)
     bodies={}
@@ -530,7 +561,17 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
     for tick in range(1,config["rounds"]+1):
         traces=[]
         start=max(0,tick-config["memory_ticks"])
-        context=config["public_agenda"][tick-1]
+        if env["mode"]=="adaptive":
+            observed=society.observe_society(journal,tick-1)
+            view=environment.perception(observed,ceilings,env["charter"],tick)
+            value,trace=provider.decide("environment","environment",tick,view,_environment_schema(ceilings))
+            environment.validate_decision(value,ceilings)
+            traces.append(trace)
+            context=value["public_context"]
+            limits=deepcopy(value["institution_limits"])
+        else:
+            context=env["agenda"][tick-1]
+            limits=deepcopy(ceilings)
         def personal(actor,profile):
             def choose(view):
                 scoped={**view,"memory_start_tick":start,
@@ -571,9 +612,11 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
             traces.append(trace)
             return value
         journal,audit,bodies=society.advance_society(journal,
-            {a:social(a,p) for a,p in orgs.items()},{a:personal(a,p) for a,p in people.items()},
+            {a:social(a,{**p,**limits[a]}) for a,p in orgs.items()},
+            {a:personal(a,p) for a,p in people.items()},
             bodies=bodies,public_context=context,received_at=received_at,
-            organization_policy=organization if config["organization_advisor"] else None)
+            organization_policy=organization if config["organization_advisor"] else None,
+            institution_limits=limits)
         round_evidence={"tick":tick,"journal_hash":journal.content_hash,
             "decision_audit":audit,"inference_traces":traces}
         round_evidence["round_evidence_hash"]=content_hash(round_evidence)
