@@ -11,6 +11,7 @@ from . import agent_organization_relations as organization_relations
 from . import agent_joint_activities as joint_activities
 from . import agent_organization_strategy as organization_strategy
 from . import agent_organization_delegation as organization_delegation
+from . import agent_organization_negotiation as organization_negotiation
 
 MAX_INVITEES=7
 MAX_RESPONSES=8
@@ -52,6 +53,9 @@ def can_vote(motion,actor):
 
 def _motion_terms(motion,members):
     terms=motion["terms"]
+    if motion["kind"] in organization_negotiation.KINDS:
+        organization_negotiation.validate_terms(motion["kind"],terms)
+        return
     if motion["kind"] in organization_delegation.KINDS:
         organization_delegation.validate_terms(motion["kind"],terms)
         return
@@ -109,6 +113,7 @@ def _vote_terms(vote,motion):
         raise ValueError("invalid collective approval or resource pledge")
     if motion["kind"]!="activity" and units!=0:
         raise ValueError("constitution votes cannot pledge resources" if motion["kind"]=="constitution"
+            else "negotiation mandate votes cannot pledge resources" if motion["kind"] in organization_negotiation.KINDS
             else "mandate votes cannot pledge resources" if motion["kind"] in organization_delegation.KINDS
             else "strategy votes cannot pledge resources" if motion["kind"]==organization_strategy.KIND
             else "organization relation votes cannot pledge resources" if motion["kind"] in organization_relations.KINDS
@@ -151,6 +156,9 @@ def agreement_options(groups,group_id):
 
 def _external_relation_reference(motion,groups):
     kind=motion["kind"]
+    if kind in organization_negotiation.KINDS:
+        organization_negotiation.validate_reference(motion,groups)
+        return
     if kind in organization_delegation.KINDS:
         organization_delegation.validate_reference(motion,groups[motion["proposal_record_id"]])
         return
@@ -180,7 +188,8 @@ def organization_network(groups):
     """Typed organization and affiliation graph; evidence is the original motion/vote journal."""
     by_id={g["proposal_record_id"]:g for g in groups}
     nodes=[{"id":key,"name":g["name"],"status":g["status"],"strategy":organization_strategy.public_state(g),
-        "mandate":organization_delegation.public_state(g)}
+        "mandate":organization_delegation.public_state(g),
+        "negotiation_mandate":organization_negotiation.public_state(g)}
         for key,g in sorted(by_id.items()) if g["formed_tick"] is not None]
     memberships=[{"person":a,"organization":g["proposal_record_id"]}
         for g in groups if g["status"]=="formed" for a in g["members"]]
@@ -189,6 +198,7 @@ def organization_network(groups):
         agreements.append({"offer_record_id":key,"source":g["proposal_record_id"],
             "target":m["terms"]["counterparty"],"purpose":m["terms"]["purpose"],
             "resource_units":m["terms"]["resource_units"],"status":m["status"],
+            "authority":m["authority"],
             "offered_tick":m["approved_tick"],"activated_tick":m.get("activated_tick"),
             "acceptance_record_id":m.get("acceptance_record_id"),"ended_tick":m.get("ended_tick"),
             "termination_record_ids":m.get("termination_record_ids",[]),
@@ -212,6 +222,8 @@ def _resolve_agreements(groups,at):
                 offer.update(status="cancelled_membership",ended_tick=at)
             elif source["constitution_record_id"]!=offer["constitution_record_id"]:
                 offer.update(status="cancelled_constitution",ended_tick=at)
+            elif not organization_negotiation.authority_valid(source,offer["authority"]):
+                offer.update(status="cancelled_authority",ended_tick=at)
         elif offer["status"]=="active" and (source["status"]!="formed" or target["status"]!="formed"):
             offer.update(status="terminated_dissolution",ended_tick=at)
     # End authorizations win over simultaneous acceptances; all are recorded.
@@ -338,10 +350,38 @@ def _execute_approved(groups,rows,at,advice):
         raise ValueError("collective offer differs from the exact ratified motion")
 
 
-def _governance_intents(groups,rows):
+def _negotiation_intents(groups,advice,member_proposals,at):
+    expected={}
+    for key,item in advice.items():
+        choice=item["delegated_negotiation"]
+        if choice is None:
+            continue
+        group=groups[key]
+        motion={"proposal_record_id":key,"kind":choice["kind"],"terms":choice["terms"]}
+        _motion_terms(motion,group["members"])
+        allowed=organization_negotiation.options(groups,group,at,_available(group["treasury"]))
+        units=organization_negotiation.commitment(choice,allowed)
+        _external_relation_reference(motion,groups)
+        if key in member_proposals:
+            continue
+        expected[key]=({**motion,"proposer":None,"electorate":list(group["members"]),
+            "constitution_record_id":group["constitution_record_id"],"approval_rule":"unanimous",
+            "authority":{"mandate_record_id":choice["mandate_record_id"],"decision_record_id":item["record_id"]}},units)
+    return expected
+
+
+def delegated_negotiations(groups,rows,member_motions,at):
+    by_id={g["proposal_record_id"]:g for g in groups}
+    advice=organization_strategy.advice_intents(by_id,rows)
+    return [payload for payload,_ in _negotiation_intents(by_id,advice,
+        {m["proposal_record_id"] for m in member_motions},at).values()]
+
+
+def _governance_intents(groups,rows,advice,at):
     motions={m["motion_record_id"]:(g,m) for g in groups.values() for m in g["motions"]}
     votes={}
     proposals={}
+    delegated={}
     for row in rows:
         p=row["payload"]
         if row["kind"]==VOTE:
@@ -356,6 +396,11 @@ def _governance_intents(groups,rows):
             by_actor[actor]={**vote,"vote_record_id":row["record_id"]}
         elif row["kind"]==MOTION:
             group_id=p["proposal_record_id"]
+            if p["authority"] is not None:
+                if group_id in delegated:
+                    raise ValueError("one delegated negotiation per organization per tick")
+                delegated[group_id]=row
+                continue
             if group_id not in groups or not can_propose_motion(groups[group_id],p["proposer"]):
                 raise ValueError("collective motion is not eligible at the prior committed tick")
             if group_id in proposals:
@@ -369,7 +414,10 @@ def _governance_intents(groups,rows):
                     p["approval_rule"]!=_approval_rule(group,p)):
                 raise ValueError("collective motion must bind the governing constitution and approval rule")
             proposals[group_id]=row
-    return motions,votes,proposals
+    expected=_negotiation_intents(groups,advice,proposals,at)
+    if set(expected)!=set(delegated) or any(delegated[key]["payload"]!=payload for key,(payload,_) in expected.items()):
+        raise ValueError("delegated negotiations must match exact prior authority and organization decisions")
+    return motions,votes,proposals,[(delegated[key],units) for key,(_,units) in expected.items()]
 
 
 def _resolve_governance(groups,motions,votes,proposals,at):
@@ -398,7 +446,7 @@ def _resolve_governance(groups,motions,votes,proposals,at):
                 motion.update(status="adopted",approved_tick=at)
             elif motion["kind"]=="agreement_offer":
                 motion.update(status="offered",approved_tick=at)
-            elif motion["kind"] in (*AGREEMENT_KINDS,*organization_relations.KINDS,*joint_activities.KINDS,*organization_delegation.KINDS):
+            elif motion["kind"] in (*AGREEMENT_KINDS,*organization_relations.KINDS,*joint_activities.KINDS,*organization_delegation.KINDS,*organization_negotiation.KINDS):
                 motion.update(status="ratified",approved_tick=at)
             else:
                 pledged=sum(v["resource_units"] for v in motion["votes"].values())
@@ -432,7 +480,7 @@ def collective_state(records,tick):
         # Validate new decisions against the prior state, even if an approved
         # motion will be executed and membership changes in this same tick.
         advice=organization_strategy.advice_intents(groups,rows)
-        motions,votes,proposals=_governance_intents(groups,rows)
+        motions,votes,proposals,delegated=_governance_intents(groups,rows,advice,at)
         _execute_approved(groups,rows,at,advice)
         responses={}
         for record in rows:
@@ -466,10 +514,23 @@ def collective_state(records,tick):
                     group["closed_tick"]=at
                     group["members"]=[]
         _resolve_governance(groups,motions,votes,proposals,at)
+        organization_negotiation.resolve_authorities(groups,at)
+        for row,units in delegated:
+            p=row["payload"]
+            group=groups[p["proposal_record_id"]]
+            motion={**p,"motion_record_id":row["record_id"],"status":"cancelled_authority",
+                "votes":{},"proposed_tick":at,"approved_tick":None,"credited_units":0,
+                "executed_tick":None,"execution_record_id":None,"activity":None,"resource_used":None}
+            group["motions"].append(motion)
+            organization_negotiation.admit(group,motion,at,units)
         _resolve_agreements(groups,at)
         organization_relations.resolve(groups,at)
         joint_activities.resolve(groups,at,_available)
         organization_delegation.resolve(groups,at)
+        organization_negotiation.finish_tick(groups,at)
+        admitted={row["payload"]["proposal_record_id"]:row["record_id"] for row,_ in delegated}
+        for key,item in advice.items():
+            item["negotiation_motion_record_id"]=admitted.get(key)
         organization_strategy.commit_advice(groups,advice)
         for record in rows:
             if record["kind"]!=PROPOSAL:
@@ -501,6 +562,8 @@ def personal_collectives(groups,actor):
         "can_propose_motion":can_propose_motion(group,actor),
         "strategy_advice_eligible":organization_strategy.eligible_advice(group),
         "delegation_options":organization_delegation.governance_options(group),
+        "negotiation_options":organization_negotiation.governance_options(
+            {g["proposal_record_id"]:g for g in groups},group),
         "agreement_options":agreement_options({g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
         "organization_relation_options":organization_relations.options(
             {g["proposal_record_id"]:g for g in groups},group["proposal_record_id"]),
@@ -564,7 +627,7 @@ def resolve_motion_intents(decisions,groups):
             group=by_id[key]
             candidates.setdefault(key,[]).append({**motion,"proposer":actor,
                 "electorate":list(group["members"]),"constitution_record_id":group["constitution_record_id"],
-                "approval_rule":_approval_rule(group,motion)})
+                "approval_rule":_approval_rule(group,motion),"authority":None})
         for key,vote in sorted(d["collective_votes"].items()):
             votes.append({"motion_record_id":key,"actor":actor,**vote})
     admitted=[]

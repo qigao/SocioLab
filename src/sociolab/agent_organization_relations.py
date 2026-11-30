@@ -3,6 +3,8 @@
 The existing collective motion/vote journal is the sole source of authority.
 These derived relationship states never assign personal behavior or move resources.
 """
+from . import agent_organization_negotiation as negotiation
+
 KINDS=("stance_declare","stance_end","alliance_offer","alliance_accept",
     "alliance_decline","alliance_exit")
 STANCES=("competition","conflict")
@@ -96,12 +98,13 @@ def validate_reference(motion,groups):
 def authorization(group,motion):
     return {"motion_record_id":motion["motion_record_id"],
         "electorate":list(motion["electorate"]),
-        "constitution_record_id":motion["constitution_record_id"]}
+        "constitution_record_id":motion["constitution_record_id"],"authority":motion["authority"]}
 
 
 def authorized(group,authorization):
     return (group["status"]=="formed" and group["members"]==authorization["electorate"]
-        and group["constitution_record_id"]==authorization["constitution_record_id"])
+        and group["constitution_record_id"]==authorization["constitution_record_id"]
+        and negotiation.authority_valid(group,authorization["authority"]))
 
 
 def _finish(motion,at):

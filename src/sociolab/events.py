@@ -21,6 +21,7 @@ from . import agent_organization_relations as organization_relations
 from . import agent_joint_activities as joint_activities
 from . import agent_organization_strategy as organization_strategy
 from . import agent_organization_delegation as organization_delegation
+from . import agent_organization_negotiation as organization_negotiation
 from .annotation_schema import (
     ANNOTATION_FIELDS, CONTENT_FIELDS,
     validate_annotation_payload, validate_content_payload,
@@ -61,7 +62,7 @@ _PAYLOAD_FIELDS = {
     "collective.proposal.observed": {"proposer", "name", "charter", "invitees"},
     "collective.response.observed": {"proposal_record_id", "actor", "response"},
     "collective.motion.observed": {"proposal_record_id", "proposer", "electorate",
-        "kind", "terms", "constitution_record_id", "approval_rule"},
+        "kind", "terms", "constitution_record_id", "approval_rule", "authority"},
     "collective.vote.observed": {"motion_record_id", "actor", "approve", "resource_units"},
     "collective.motion.executed": {"motion_record_id", "activity"},
     organization_strategy.ADVICE: organization_strategy.ADVICE_FIELDS,
@@ -243,16 +244,25 @@ def _validate_payload(kind: str, payload: object) -> None:
             if len(set(invited))!=len(invited) or payload["proposer"] in invited:
                 raise ValueError("collective invitees must be distinct from the proposer")
         case "collective.motion.observed":
-            for key in ("proposal_record_id","proposer","constitution_record_id"):
+            for key in ("proposal_record_id","constitution_record_id"):
                 _text(payload[key], "collective motion "+key)
-            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end",*organization_relations.KINDS,*joint_activities.KINDS,organization_strategy.KIND,*organization_delegation.KINDS},"collective motion kind")
+            authority=payload["authority"]
+            if authority is None:
+                _text(payload["proposer"],"collective motion proposer")
+            else:
+                _fields(authority,{"mandate_record_id","decision_record_id"},"delegated negotiation authority")
+                for key in authority:
+                    _text(authority[key],"delegated negotiation "+key)
+                if payload["proposer"] is not None or payload["kind"] not in organization_negotiation.ACTIONS:
+                    raise ValueError("only typed negotiation actions can use delegated authority")
+            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end",*organization_relations.KINDS,*joint_activities.KINDS,organization_strategy.KIND,*organization_delegation.KINDS,*organization_negotiation.KINDS},"collective motion kind")
             _choice(payload["approval_rule"],{"unanimous","majority"},"collective approval rule")
             electorate=payload["electorate"]
             if type(electorate) is not list or not 2<=len(electorate)<=8:
                 raise ValueError("collective motion requires a bounded electorate")
             for actor in electorate:
                 _text(actor,"collective voter")
-            if electorate!=sorted(set(electorate)) or payload["proposer"] not in electorate:
+            if electorate!=sorted(set(electorate)) or (authority is None and payload["proposer"] not in electorate):
                 raise ValueError("collective motion electorate must be distinct and include proposer")
             terms=payload["terms"]
             if payload["kind"]=="constitution":
@@ -261,6 +271,10 @@ def _validate_payload(kind: str, payload: object) -> None:
                 _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("constitution amendment requires unanimous approval")
+            elif payload["kind"] in organization_negotiation.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("negotiation mandate requires unanimous authorization")
+                organization_negotiation.validate_terms(payload["kind"],terms)
             elif payload["kind"] in organization_delegation.KINDS:
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("organizational mandate requires unanimous authorization")
@@ -435,6 +449,17 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
                     parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
                 raise ValueError("collective motion must reference a prior constitution of the same group")
+        if record["kind"]=="collective.motion.observed" and payload["authority"] is not None:
+            authority=payload["authority"]
+            decision=target(authority["decision_record_id"],organization_strategy.ADVICE)
+            grant=target(authority["mandate_record_id"],"collective.motion.observed")
+            if (grant["kind"]!="negotiation_grant" or grant["proposal_record_id"]!=prior_id or
+                    decision["proposal_record_id"]!=prior_id or decision["electorate"]!=payload["electorate"] or
+                    decision["constitution_record_id"]!=constitution_id or decision["delegated_negotiation"]!={
+                        "mandate_record_id":authority["mandate_record_id"],"kind":payload["kind"],"terms":payload["terms"]} or
+                    records_by_id[authority["decision_record_id"]]["occurred_at"]!=record["occurred_at"] or
+                    parse_time(records_by_id[authority["mandate_record_id"]]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("delegated negotiation must bind exact same-tick decision and prior grant")
         if record["kind"]==organization_strategy.ADVICE or payload["kind"]==organization_strategy.KIND:
             advice_event=record["kind"]==organization_strategy.ADVICE
             terms=payload if advice_event else payload["terms"]
@@ -452,6 +477,12 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                 if (mandate["kind"]!="mandate_grant" or mandate["proposal_record_id"]!=prior_id or
                         parse_time(records_by_id[key]["occurred_at"],clock)>=at):
                     raise ValueError("delegated activity requires an exact earlier mandate of the same organization")
+            if advice_event and payload["delegated_negotiation"] is not None:
+                key=payload["delegated_negotiation"]["mandate_record_id"]
+                mandate=target(key,"collective.motion.observed")
+                if (mandate["kind"]!="negotiation_grant" or mandate["proposal_record_id"]!=prior_id or
+                        parse_time(records_by_id[key]["occurred_at"],clock)>=at):
+                    raise ValueError("delegated negotiation requires exact earlier grant of the same organization")
             if not advice_event and terms["advice_record_id"] is not None:
                 key=terms["advice_record_id"]
                 advice=target(key,organization_strategy.ADVICE)
@@ -462,6 +493,20 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                         advice["recommendation"]!={k:terms[k] for k in organization_strategy.CONTENT_FIELDS} or
                         parse_time(records_by_id[key]["occurred_at"],clock)>=at):
                     raise ValueError("strategy motion must adopt exact earlier advice of the same group")
+        elif payload["kind"] in organization_negotiation.KINDS:
+            terms=payload["terms"]
+            granting=payload["kind"]=="negotiation_grant"
+            key=terms["strategy_record_id"] if granting else terms["mandate_record_id"]
+            earlier=target(key,"collective.motion.observed")
+            if (earlier["kind"]!=(organization_strategy.KIND if granting else "negotiation_grant") or
+                    earlier["proposal_record_id"]!=prior_id or
+                    parse_time(records_by_id[key]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("negotiation mandate requires exact earlier strategy or grant")
+            if granting:
+                peer=terms["counterparty"]
+                target(peer,"collective.proposal.observed")
+                if peer==prior_id or parse_time(records_by_id[peer]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+                    raise ValueError("negotiation grant requires a distinct earlier counterparty")
         elif payload["kind"] in organization_delegation.KINDS:
             terms=payload["terms"]
             granting=payload["kind"]=="mandate_grant"
@@ -538,10 +583,11 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
             raise ValueError("collective vote or execution requires an earlier motion")
         if record["kind"]=="collective.vote.observed":
-            if payload["actor"] not in prior["electorate"]:
+            if prior["authority"] is not None or payload["actor"] not in prior["electorate"]:
                 raise ValueError("collective vote requires an eligible named member")
             if prior["kind"]!="activity" and payload["resource_units"]!=0:
                 raise ValueError("constitution votes cannot pledge resources" if prior["kind"]=="constitution"
+                    else "negotiation mandate votes cannot pledge resources" if prior["kind"] in organization_negotiation.KINDS
                     else "mandate votes cannot pledge resources" if prior["kind"] in organization_delegation.KINDS
                     else "strategy votes cannot pledge resources" if prior["kind"]==organization_strategy.KIND
                     else "organization relation votes cannot pledge resources" if prior["kind"] in organization_relations.KINDS
@@ -613,7 +659,7 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
         resolved=[entity(a,"person") for a in payload["electorate"]]
         if len(set(resolved))!=len(resolved):
             raise ValueError("collective motion duplicates an identity after resolution")
-        if kind=="collective.motion.observed":
+        if kind=="collective.motion.observed" and payload["authority"] is None:
             entity(payload["proposer"],"person")
     elif kind in {"collective.response.observed","collective.vote.observed"}:
         entity(payload["actor"],"person")

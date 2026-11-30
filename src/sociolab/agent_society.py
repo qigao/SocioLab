@@ -508,6 +508,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         add(collectives.RESPONSE,response)
     for motion in motions:
         add(collectives.MOTION,motion)
+    for motion in collectives.delegated_negotiations(before["collectives"],raw,motions,tick):
+        add(collectives.MOTION,motion)
     for vote in votes:
         add(collectives.VOTE,vote)
     for update in realized_trust:
