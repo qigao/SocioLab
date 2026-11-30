@@ -240,7 +240,7 @@ def _validate_payload(kind: str, payload: object) -> None:
         case "collective.motion.observed":
             for key in ("proposal_record_id","proposer","constitution_record_id"):
                 _text(payload[key], "collective motion "+key)
-            _choice(payload["kind"],{"activity","constitution"},"collective motion kind")
+            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end"},"collective motion kind")
             _choice(payload["approval_rule"],{"unanimous","majority"},"collective approval rule")
             electorate=payload["electorate"]
             if type(electorate) is not list or not 2<=len(electorate)<=8:
@@ -256,6 +256,18 @@ def _validate_payload(kind: str, payload: object) -> None:
                 _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
                 if payload["approval_rule"]!="unanimous":
                     raise ValueError("constitution amendment requires unanimous approval")
+            elif payload["kind"] in {"agreement_offer","agreement_accept","agreement_end"}:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organizational agreements require unanimous authorization")
+                if payload["kind"]=="agreement_offer":
+                    _fields(terms,{"counterparty","purpose","resource_units"},"agreement offer terms")
+                    _text(terms["counterparty"],"agreement counterparty")
+                    _text(terms["purpose"],"agreement purpose")
+                    if type(terms["resource_units"]) is not int or not 0<=terms["resource_units"]<=1000000:
+                        raise ValueError("invalid agreement resource units")
+                else:
+                    _fields(terms,{"offer_record_id"},"agreement authorization terms")
+                    _text(terms["offer_record_id"],"agreement offer")
             else:
                 _fields(terms,{"activity_type","capacity","resource_per_attendee","resource_budget"},"activity terms")
                 _text(terms["activity_type"],"collective activity type")
@@ -400,6 +412,21 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
                     parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
                 raise ValueError("collective motion must reference a prior constitution of the same group")
+        if payload["kind"]=="agreement_offer":
+            other=payload["terms"]["counterparty"]
+            target(other,"collective.proposal.observed")
+            if other==prior_id or parse_time(records_by_id[other]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+                raise ValueError("agreement requires a distinct earlier counterparty")
+        elif payload["kind"] in {"agreement_accept","agreement_end"}:
+            offer_id=payload["terms"]["offer_record_id"]
+            offer=target(offer_id,"collective.motion.observed")
+            if (offer["kind"]!="agreement_offer" or
+                    parse_time(records_by_id[offer_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("agreement authorization requires an earlier offer")
+            if (payload["kind"]=="agreement_accept" and prior_id!=offer["terms"]["counterparty"] or
+                    payload["kind"]=="agreement_end" and prior_id not in
+                    (offer["proposal_record_id"],offer["terms"]["counterparty"])):
+                raise ValueError("agreement motion is not authorized for the prior offer")
     elif record["kind"] in {"collective.vote.observed","collective.motion.executed"}:
         prior_id=payload["motion_record_id"]
         prior=target(prior_id,"collective.motion.observed")
@@ -408,8 +435,9 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         if record["kind"]=="collective.vote.observed":
             if payload["actor"] not in prior["electorate"]:
                 raise ValueError("collective vote requires an eligible named member")
-            if prior["kind"]=="constitution" and payload["resource_units"]!=0:
-                raise ValueError("constitution votes cannot pledge resources")
+            if prior["kind"]!="activity" and payload["resource_units"]!=0:
+                raise ValueError("constitution votes cannot pledge resources" if prior["kind"]=="constitution"
+                    else "agreement votes cannot pledge resources")
         elif prior["kind"]!="activity":
             raise ValueError("only an activity motion can execute an institutional offer")
     elif record["kind"] == "collective.response.observed":

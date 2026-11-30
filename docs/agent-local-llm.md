@@ -520,3 +520,28 @@ evolution, not arbitrary executable charters, general political
 governance or organization-to-organization agreements. The next
 phase adds explicit inter-organization agreements with both parties'
 authorization and conserved resource transfers.
+
+
+### S2b.5c — bilateral organizational agreements
+
+Organization agreements reuse the typed collective motion and vote journal.
+A formed organization unanimously authorizes an `agreement_offer` specifying
+a distinct formed counterparty, purpose and bounded fictional resource units
+from the source treasury. Only that counterparty may authorize
+`agreement_accept` against the exact previously ratified offer. Both
+authorizations use the governing constitution and frozen electorate, with
+zero new pledges. A positive transfer is atomic when acceptance is ratified;
+zero units establishes a cooperation edge without a transfer. Rejected or
+unfunded authorization produces no edge or resource movement. A pending
+source offer is invalidated by a change to its authorizing membership or
+constitution, or dissolution of either party. Active agreements survive
+ordinary membership or charter changes; dissolution or a ratified
+`agreement_end` terminates them. The source may withdraw an outstanding
+offer via the same end motion. End authorization takes precedence over
+simultaneous acceptance. The outgoing batch for each source must fit its
+available pre-transfer treasury; no same-tick incoming transfer can fund
+another outgoing transfer. Previously settled transfers are never reversed
+by termination. No real money, debt, automatic person-to-person ties or
+implied authority over individuals. The personal schema exposes only
+eligible counterparty and offer IDs. Current journal v10, LLM configuration/run
+v8, observer v9 and current scenario/live contracts replace the earlier versions.
