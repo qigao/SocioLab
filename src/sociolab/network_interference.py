@@ -135,11 +135,16 @@ def _design(masks,allocations):
     return exposures,counts,supported,support
 
 
+def _linear_outcomes(behavior,own,neighbor,direct,spillover):
+    """Shared additive synthetic response; coefficients are declared, not fitted."""
+    return tuple(b+d*z+s*g for b,z,g,d,s in zip(behavior,own,neighbor,direct,spillover))
+
+
 def _outcomes(behavior,exposures,condition):
-    # A separate known-truth generator; the estimator receives only
-    # assigned exposure and the realized score, never these coefficients.
-    return tuple(value+condition["direct"]*int(e[0])+condition["spillover"]*int(e[1])
-        for value,e in zip(behavior,exposures))
+    # The estimator receives only assigned exposure and the realized score.
+    return _linear_outcomes(behavior,[int(e[0]) for e in exposures],
+        [int(e[1]) for e in exposures],[condition["direct"]]*len(behavior),
+        [condition["spillover"]]*len(behavior))
 
 
 def _ht(exposures,outcomes,counts,total,supported):

@@ -1,0 +1,1820 @@
+{
+  "schema": "sociolab.native-network-fixed-budget-policy-evidence.v1",
+  "head_sha": "f4cf612b088e3474ece28376b77713d9b2bdb6ed",
+  "source_run_id": 46375349056,
+  "source_job_id": 141701465138,
+  "network_tests_executed": 17,
+  "final": {
+    "analysis_trial_count": 8,
+    "baseline_hash": "sha256:fd149c5461866997374cf9837298c7ba46afed0043739d2c7fd8d9f7b07a547a",
+    "budget": 2,
+    "empirical_causal_effect_identified": false,
+    "feasible_allocation_count": 15,
+    "independent_source_authority_verified": false,
+    "individual_outcomes_exported": false,
+    "model_conditional": {
+      "adverse_spillover": {
+        "oracle_tie_count": 4,
+        "oracle_value": {
+          "denominator": 3,
+          "numerator": 10
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": -2
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 8
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 135,
+              "numerator": -14
+            },
+            "model_optimality_gap": {
+              "denominator": 27,
+              "numerator": 10
+            },
+            "value": {
+              "denominator": 27,
+              "numerator": 80
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 15,
+              "numerator": -1
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 1
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 3
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": -2
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 8
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 15,
+              "numerator": 4
+            },
+            "value": {
+              "denominator": 15,
+              "numerator": 46
+            }
+          }
+        }
+      },
+      "direct_only": {
+        "oracle_tie_count": 15,
+        "oracle_value": {
+          "denominator": 3,
+          "numerator": 13
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          }
+        }
+      },
+      "joint": {
+        "oracle_tie_count": 1,
+        "oracle_value": {
+          "denominator": 1,
+          "numerator": 6
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 6
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 135,
+              "numerator": 14
+            },
+            "model_optimality_gap": {
+              "denominator": 27,
+              "numerator": 8
+            },
+            "value": {
+              "denominator": 27,
+              "numerator": 154
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 15,
+              "numerator": 1
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 1
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 17
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 6
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 5,
+              "numerator": 28
+            }
+          }
+        }
+      },
+      "null": {
+        "oracle_tie_count": 15,
+        "oracle_value": {
+          "denominator": 1,
+          "numerator": 4
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          }
+        }
+      },
+      "spillover_only": {
+        "oracle_tie_count": 1,
+        "oracle_value": {
+          "denominator": 3,
+          "numerator": 17
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 17
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 135,
+              "numerator": 14
+            },
+            "model_optimality_gap": {
+              "denominator": 27,
+              "numerator": 8
+            },
+            "value": {
+              "denominator": 27,
+              "numerator": 145
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 15,
+              "numerator": 1
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 1
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 16
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 17
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 15,
+              "numerator": 79
+            }
+          }
+        }
+      }
+    },
+    "model_value_meaning": "EXACT_EXPECTATION_UNDER_DECLARED_SYNTHETIC_RESPONSE_LAW",
+    "plan_hash": "sha256:acf4915a3b018d609be4eeff5c76bc2d2fce561b645c7c7c9021aaf7e6c43055",
+    "policy_model_empirically_qualified": false,
+    "profile": "SYNTHETIC_POLICY_COMPARISON_ONLY",
+    "qualification_status": "NOT_ESTABLISHED",
+    "range_meaning": "REALIZED_STATISTIC_COMPLETIONS_NOT_CAUSAL_IDENTIFICATION_BOUNDS",
+    "real_intervention_executed": false,
+    "record_plan_hash": "sha256:108fb745e4cd21b7769ed4af24ae57ff9d631b2d6299a4d44781e02bc3146ce6",
+    "recorded_assignment_policy": {
+      "directed_betweenness": {
+        "difference_from_uniform": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 48,
+              "numerator": 239
+            },
+            "upper": {
+              "denominator": 16,
+              "numerator": 83
+            }
+          },
+          "reason": "missing_outcome_on_nonzero_weight_trial",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 1,
+        "paired_nonzero_weight_trials": 8,
+        "policy_value": {
+          "estimate": {
+            "denominator": 8,
+            "numerator": 85
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 8,
+              "numerator": 85
+            },
+            "upper": {
+              "denominator": 8,
+              "numerator": 85
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 10.625,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "target_allocation_count": 1,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "positive_weight_trials": 1,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "zero_weight_trials": 7
+        }
+      },
+      "group_balanced": {
+        "difference_from_uniform": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 9,
+              "numerator": -8
+            },
+            "upper": {
+              "denominator": 4,
+              "numerator": -3
+            }
+          },
+          "reason": "missing_outcome_on_nonzero_weight_trial",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 9,
+        "paired_nonzero_weight_trials": 8,
+        "policy_value": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 144,
+              "numerator": 655
+            },
+            "upper": {
+              "denominator": 48,
+              "numerator": 235
+            }
+          },
+          "reason": "missing_outcome_on_nonzero_weight_trial",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "target_allocation_count": 9,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 4
+          },
+          "maximum_weight": {
+            "denominator": 3,
+            "numerator": 5
+          },
+          "positive_weight_trials": 4,
+          "weight_sum": {
+            "denominator": 3,
+            "numerator": 20
+          },
+          "zero_weight_trials": 4
+        }
+      },
+      "incoming_degree": {
+        "difference_from_uniform": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 48,
+              "numerator": -271
+            },
+            "upper": {
+              "denominator": 16,
+              "numerator": -87
+            }
+          },
+          "reason": "no_observed_positive_policy_weight",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 1,
+        "paired_nonzero_weight_trials": 8,
+        "policy_value": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "upper": {
+              "denominator": 1,
+              "numerator": 0
+            }
+          },
+          "reason": "no_observed_positive_policy_weight",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "target_allocation_count": 1,
+        "weights": {
+          "effective_sample_size": null,
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "positive_weight_trials": 0,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "zero_weight_trials": 8
+        }
+      },
+      "model_optimal": {
+        "difference_from_uniform": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 48,
+              "numerator": 239
+            },
+            "upper": {
+              "denominator": 16,
+              "numerator": 83
+            }
+          },
+          "reason": "missing_outcome_on_nonzero_weight_trial",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 1,
+        "paired_nonzero_weight_trials": 8,
+        "policy_value": {
+          "estimate": {
+            "denominator": 8,
+            "numerator": 85
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 8,
+              "numerator": 85
+            },
+            "upper": {
+              "denominator": 8,
+              "numerator": 85
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 10.625,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "target_allocation_count": 1,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "positive_weight_trials": 1,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "zero_weight_trials": 7
+        }
+      },
+      "uniform": {
+        "difference_from_uniform": {
+          "estimate": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "upper": {
+              "denominator": 1,
+              "numerator": 0
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 0,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 15,
+        "paired_nonzero_weight_trials": 0,
+        "policy_value": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 16,
+              "numerator": 87
+            },
+            "upper": {
+              "denominator": 48,
+              "numerator": 271
+            }
+          },
+          "reason": "missing_outcome_on_nonzero_weight_trial",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "target_allocation_count": 15,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 8
+          },
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "positive_weight_trials": 8,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 8
+          },
+          "zero_weight_trials": 0
+        }
+      }
+    },
+    "recorded_value_meaning": "WHOLE_ALLOCATION_IMPORTANCE_WEIGHTED_ASSIGNMENT_POLICY_STATISTIC",
+    "registered_trial_count": 8,
+    "result_hash": "sha256:8d7e0ad7ff8222174f72e328cdf0455fd37f09e918fbebbe8faab6b4ce292bb6",
+    "schema": "sociolab.network-allocation-policy-report.v1",
+    "trial_bindings": [
+      {
+        "measurement_hash": "sha256:3f22f8909aad467a36ae2ffad094f6bd8328b7dd164077cdb410f75d4afd188e",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:33962685abe842aab1d393ec6133530d11561904bb8431f51574606fb91942b7",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:dd08934ec0e59ce26f92d7721b7129feb1c1af0935bd75a552a92a94924d0a74",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:4c9f1b7e2aa56a1253412d26f5ccea0cc8f38ad5f9e8093e060d5cf563c42558",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          }
+        },
+        "trial_id": "t0"
+      },
+      {
+        "measurement_hash": "sha256:cbbafc7fa51a2169e0f382ffad068820f3a92c922d541ccd958ee8f2bd125224",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:a2803d6d26f62c036fd005f237984f0734a176065d0f28a2f33dab1e357c4454",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:b32415ef5b82fcbc27e3c6acd926e70e68050b1705d33092e384e348215c42ec",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:cbdc4b27e4b9f1b1f48ce717c47bc992966e61a2f6a075b6db8070e3f7a8f728",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          }
+        },
+        "trial_id": "t1"
+      },
+      {
+        "measurement_hash": "sha256:63620b99a897b282cda0129afdc0cbb129d96ae4aad3e3b411540d9b35407552",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:5e9fb641620b62e5d2ec1f420326d77dab4db7f83294afb84128caca12f2feb4",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:dd7b7aebb36a915d69624411bc9cb877c52897e8d5801541086b37d4f904bec2",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:c7e8ce229fbae3bb2c581754daa79a7e22670433c1c458505e71256176723bb5",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          }
+        },
+        "trial_id": "t2"
+      },
+      {
+        "measurement_hash": "sha256:44abffee5db26b1943a1655d6c35bea75dcae38dd02a2c952ac66d8fca34679c",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:a68029a35b501413b602242c3c13fdb9b8479ec404031f5fa14b3a242a268476",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:7570bca574608e3907a3235be8623542f211118bc972b97b453f376a77914134",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:4ee440fa726f4a124b56c19bc0500ead46cf0360f671f26f275cdba49353332a",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          }
+        },
+        "trial_id": "t3"
+      },
+      {
+        "measurement_hash": "sha256:5e7bf535623fc42b9e019db254209c86a1f880c71b1cec30f78ab8e3a409dd49",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:c98a5f0b42bfdbbdc85dd0f8e55736d68c5615b5b1643b90a3495e93cbbe8e7c",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 10
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:f8767ea74ec205dbf517ac63bf83982c0a4dc02d4fb8312ea45f8e48d5e88018",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 10
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:954d7f6d7e4aaa7dd2814eda44d4423e80b0b79fb843b01ae6b4ddf35dcf6aff",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 10
+          }
+        },
+        "trial_id": "t4"
+      },
+      {
+        "measurement_hash": "sha256:f8ecaff70ec4060ff9fcbb2dd819d68edea2112ba5b502f0e5a038ebde203a23",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:3c69c6dc32275574ccc37da205b113b025367c2b2702ff1159d0cf2a2ec7b98c",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 12
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:5d02ae1e3769c11828df9cbf6b5513b9000a4e9780972911b8b82e7bcdf6c38c",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 12
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:b2402572fbdfb85a9ae642d0df37085a965a8c8221bf7b1bdfe855e770220f60",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 12
+          }
+        },
+        "trial_id": "t5"
+      },
+      {
+        "measurement_hash": "sha256:053f8b0163890922d4e6ac84b58ed9d5f07f7c5c426ca5bdb0f47dfdf6140ee2",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:45684195d1dd0a7a22946d834d2fbdc8b8291105a3730282673f1a76b150b99f",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 14
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:03492d2831fad7831414734bcf333206052147f1484561d7a6ea071499894be6",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 14
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:3e7a801157d56dad17154f0edb9d7f3d1b7ca3ff8d84ec9296ca53a0efccd82c",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 14
+          }
+        },
+        "trial_id": "t6"
+      },
+      {
+        "measurement_hash": "sha256:c9d2df88c67eaef29a5b905ed24fe18c991152ca7364f72d6a8ecece02138d54",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:dddc93baf06459e160fca6c44d4b7a3034ec2138e878b4d7a17a81715c3394d7",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 16
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:312c6fbd184eeaf49fbfd3dff3ed06382f9a409d194e58bb3b124b155a49adbb",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 16
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:085c21b9482965ed981c7440ae2c3f67aed0102db16c76550001f08be1bbf21a",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 16
+          }
+        },
+        "trial_id": "t7"
+      }
+    ],
+    "trial_reset_independence_verified": false
+  },
+  "independent_exact_policy_and_signed_range_checks": true,
+  "interim": {
+    "analysis_trial_count": 4,
+    "baseline_hash": "sha256:fd149c5461866997374cf9837298c7ba46afed0043739d2c7fd8d9f7b07a547a",
+    "budget": 2,
+    "empirical_causal_effect_identified": false,
+    "feasible_allocation_count": 15,
+    "independent_source_authority_verified": false,
+    "individual_outcomes_exported": false,
+    "model_conditional": {
+      "adverse_spillover": {
+        "oracle_tie_count": 4,
+        "oracle_value": {
+          "denominator": 3,
+          "numerator": 10
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": -2
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 8
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 135,
+              "numerator": -14
+            },
+            "model_optimality_gap": {
+              "denominator": 27,
+              "numerator": 10
+            },
+            "value": {
+              "denominator": 27,
+              "numerator": 80
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 15,
+              "numerator": -1
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 1
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 3
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": -2
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 8
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 15,
+              "numerator": 4
+            },
+            "value": {
+              "denominator": 15,
+              "numerator": 46
+            }
+          }
+        }
+      },
+      "direct_only": {
+        "oracle_tie_count": 15,
+        "oracle_value": {
+          "denominator": 3,
+          "numerator": 13
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 13
+            }
+          }
+        }
+      },
+      "joint": {
+        "oracle_tie_count": 1,
+        "oracle_value": {
+          "denominator": 1,
+          "numerator": 6
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 6
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 135,
+              "numerator": 14
+            },
+            "model_optimality_gap": {
+              "denominator": 27,
+              "numerator": 8
+            },
+            "value": {
+              "denominator": 27,
+              "numerator": 154
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 15,
+              "numerator": 1
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 1
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 17
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 6
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 5,
+              "numerator": 28
+            }
+          }
+        }
+      },
+      "null": {
+        "oracle_tie_count": 15,
+        "oracle_value": {
+          "denominator": 1,
+          "numerator": 4
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 1,
+              "numerator": 4
+            }
+          }
+        }
+      },
+      "spillover_only": {
+        "oracle_tie_count": 1,
+        "oracle_value": {
+          "denominator": 3,
+          "numerator": 17
+        },
+        "policies": {
+          "directed_betweenness": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 17
+            }
+          },
+          "group_balanced": {
+            "difference_from_uniform": {
+              "denominator": 135,
+              "numerator": 14
+            },
+            "model_optimality_gap": {
+              "denominator": 27,
+              "numerator": 8
+            },
+            "value": {
+              "denominator": 27,
+              "numerator": 145
+            }
+          },
+          "incoming_degree": {
+            "difference_from_uniform": {
+              "denominator": 15,
+              "numerator": 1
+            },
+            "model_optimality_gap": {
+              "denominator": 3,
+              "numerator": 1
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 16
+            }
+          },
+          "model_optimal": {
+            "difference_from_uniform": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "model_optimality_gap": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "value": {
+              "denominator": 3,
+              "numerator": 17
+            }
+          },
+          "uniform": {
+            "difference_from_uniform": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "model_optimality_gap": {
+              "denominator": 5,
+              "numerator": 2
+            },
+            "value": {
+              "denominator": 15,
+              "numerator": 79
+            }
+          }
+        }
+      }
+    },
+    "model_value_meaning": "EXACT_EXPECTATION_UNDER_DECLARED_SYNTHETIC_RESPONSE_LAW",
+    "plan_hash": "sha256:acf4915a3b018d609be4eeff5c76bc2d2fce561b645c7c7c9021aaf7e6c43055",
+    "policy_model_empirically_qualified": false,
+    "profile": "SYNTHETIC_POLICY_COMPARISON_ONLY",
+    "qualification_status": "NOT_ESTABLISHED",
+    "range_meaning": "REALIZED_STATISTIC_COMPLETIONS_NOT_CAUSAL_IDENTIFICATION_BOUNDS",
+    "real_intervention_executed": false,
+    "record_plan_hash": "sha256:108fb745e4cd21b7769ed4af24ae57ff9d631b2d6299a4d44781e02bc3146ce6",
+    "recorded_assignment_policy": {
+      "directed_betweenness": {
+        "difference_from_uniform": {
+          "estimate": {
+            "denominator": 3,
+            "numerator": 47
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 3,
+              "numerator": 47
+            },
+            "upper": {
+              "denominator": 3,
+              "numerator": 47
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 21.222367655115413,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 1,
+        "paired_nonzero_weight_trials": 4,
+        "policy_value": {
+          "estimate": {
+            "denominator": 4,
+            "numerator": 85
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 4,
+              "numerator": 85
+            },
+            "upper": {
+              "denominator": 4,
+              "numerator": 85
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 21.25,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "target_allocation_count": 1,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "positive_weight_trials": 1,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "zero_weight_trials": 3
+        }
+      },
+      "group_balanced": {
+        "difference_from_uniform": {
+          "estimate": {
+            "denominator": 36,
+            "numerator": -31
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 36,
+              "numerator": -31
+            },
+            "upper": {
+              "denominator": 36,
+              "numerator": -31
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 2.6791279061382194,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 9,
+        "paired_nonzero_weight_trials": 4,
+        "policy_value": {
+          "estimate": {
+            "denominator": 18,
+            "numerator": 85
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 18,
+              "numerator": 85
+            },
+            "upper": {
+              "denominator": 18,
+              "numerator": 85
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 2.726376271173233,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "target_allocation_count": 9,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 2
+          },
+          "maximum_weight": {
+            "denominator": 3,
+            "numerator": 5
+          },
+          "positive_weight_trials": 2,
+          "weight_sum": {
+            "denominator": 3,
+            "numerator": 10
+          },
+          "zero_weight_trials": 2
+        }
+      },
+      "incoming_degree": {
+        "difference_from_uniform": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 12,
+              "numerator": -67
+            },
+            "upper": {
+              "denominator": 12,
+              "numerator": -67
+            }
+          },
+          "reason": "no_observed_positive_policy_weight",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 1,
+        "paired_nonzero_weight_trials": 4,
+        "policy_value": {
+          "estimate": null,
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "upper": {
+              "denominator": 1,
+              "numerator": 0
+            }
+          },
+          "reason": "no_observed_positive_policy_weight",
+          "sample_standard_error": null,
+          "status": "NOT_ESTIMABLE"
+        },
+        "target_allocation_count": 1,
+        "weights": {
+          "effective_sample_size": null,
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "positive_weight_trials": 0,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "zero_weight_trials": 4
+        }
+      },
+      "model_optimal": {
+        "difference_from_uniform": {
+          "estimate": {
+            "denominator": 3,
+            "numerator": 47
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 3,
+              "numerator": 47
+            },
+            "upper": {
+              "denominator": 3,
+              "numerator": 47
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 21.222367655115413,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 1,
+        "paired_nonzero_weight_trials": 4,
+        "policy_value": {
+          "estimate": {
+            "denominator": 4,
+            "numerator": 85
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 4,
+              "numerator": 85
+            },
+            "upper": {
+              "denominator": 4,
+              "numerator": 85
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 21.25,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "target_allocation_count": 1,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "positive_weight_trials": 1,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 15
+          },
+          "zero_weight_trials": 3
+        }
+      },
+      "uniform": {
+        "difference_from_uniform": {
+          "estimate": {
+            "denominator": 1,
+            "numerator": 0
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 1,
+              "numerator": 0
+            },
+            "upper": {
+              "denominator": 1,
+              "numerator": 0
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 0,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "full_logging_support": true,
+        "logging_supported_target_count": 15,
+        "paired_nonzero_weight_trials": 0,
+        "policy_value": {
+          "estimate": {
+            "denominator": 12,
+            "numerator": 67
+          },
+          "realized_estimator_range": {
+            "lower": {
+              "denominator": 12,
+              "numerator": 67
+            },
+            "upper": {
+              "denominator": 12,
+              "numerator": 67
+            }
+          },
+          "reason": null,
+          "sample_standard_error": 0.08333333333333333,
+          "status": "ESTIMABLE_IN_DECLARED_DESIGN"
+        },
+        "target_allocation_count": 15,
+        "weights": {
+          "effective_sample_size": {
+            "denominator": 1,
+            "numerator": 4
+          },
+          "maximum_weight": {
+            "denominator": 1,
+            "numerator": 1
+          },
+          "positive_weight_trials": 4,
+          "weight_sum": {
+            "denominator": 1,
+            "numerator": 4
+          },
+          "zero_weight_trials": 0
+        }
+      }
+    },
+    "recorded_value_meaning": "WHOLE_ALLOCATION_IMPORTANCE_WEIGHTED_ASSIGNMENT_POLICY_STATISTIC",
+    "registered_trial_count": 8,
+    "result_hash": "sha256:1142f5a13d15ed5681bad025fb578f835674182acbfc102193360929162f3d65",
+    "schema": "sociolab.network-allocation-policy-report.v1",
+    "trial_bindings": [
+      {
+        "measurement_hash": "sha256:3f22f8909aad467a36ae2ffad094f6bd8328b7dd164077cdb410f75d4afd188e",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:33962685abe842aab1d393ec6133530d11561904bb8431f51574606fb91942b7",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:dd08934ec0e59ce26f92d7721b7129feb1c1af0935bd75a552a92a94924d0a74",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:4c9f1b7e2aa56a1253412d26f5ccea0cc8f38ad5f9e8093e060d5cf563c42558",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 2
+          }
+        },
+        "trial_id": "t0"
+      },
+      {
+        "measurement_hash": "sha256:cbbafc7fa51a2169e0f382ffad068820f3a92c922d541ccd958ee8f2bd125224",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:a2803d6d26f62c036fd005f237984f0734a176065d0f28a2f33dab1e357c4454",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:b32415ef5b82fcbc27e3c6acd926e70e68050b1705d33092e384e348215c42ec",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:cbdc4b27e4b9f1b1f48ce717c47bc992966e61a2f6a075b6db8070e3f7a8f728",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 4
+          }
+        },
+        "trial_id": "t1"
+      },
+      {
+        "measurement_hash": "sha256:63620b99a897b282cda0129afdc0cbb129d96ae4aad3e3b411540d9b35407552",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:5e9fb641620b62e5d2ec1f420326d77dab4db7f83294afb84128caca12f2feb4",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:dd7b7aebb36a915d69624411bc9cb877c52897e8d5801541086b37d4f904bec2",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:c7e8ce229fbae3bb2c581754daa79a7e22670433c1c458505e71256176723bb5",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 6
+          }
+        },
+        "trial_id": "t2"
+      },
+      {
+        "measurement_hash": "sha256:44abffee5db26b1943a1655d6c35bea75dcae38dd02a2c952ac66d8fca34679c",
+        "receipt_cursors": {
+          "assignment": {
+            "checkpoint_hash": "sha256:a68029a35b501413b602242c3c13fdb9b8479ec404031f5fa14b3a242a268476",
+            "protocol_hash": "sha256:4a682bc9ab916a0726000ff72f70fca944b3e35a1ea58ef4e67bb3782a14ac2a",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "outcome": {
+            "checkpoint_hash": "sha256:7570bca574608e3907a3235be8623542f211118bc972b97b453f376a77914134",
+            "protocol_hash": "sha256:356d9f731c29240cf38cc21e1f502f0a642a564d6afe65901e7a65d6b67ea6d0",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          },
+          "receipt": {
+            "checkpoint_hash": "sha256:4ee440fa726f4a124b56c19bc0500ead46cf0360f671f26f275cdba49353332a",
+            "protocol_hash": "sha256:795bff1dd8ec5a26fa7c820223456a14b7f9852ce475be11a69c99fbe1315d11",
+            "schema": "sociolab.observation-change-cursor.v1",
+            "sequence": 8
+          }
+        },
+        "trial_id": "t3"
+      }
+    ],
+    "trial_reset_independence_verified": false
+  },
+  "plan_hash": "sha256:acf4915a3b018d609be4eeff5c76bc2d2fce561b645c7c7c9021aaf7e6c43055",
+  "unsupported_and_zero_weight_distinguished": true,
+  "unsupported_budget": 3,
+  "unsupported_policy_report": {
+    "directed_betweenness": {
+      "difference_from_uniform": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "full_logging_support": false,
+      "logging_supported_target_count": 0,
+      "paired_nonzero_weight_trials": null,
+      "policy_value": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "target_allocation_count": 1,
+      "weights": null
+    },
+    "group_balanced": {
+      "difference_from_uniform": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "full_logging_support": false,
+      "logging_supported_target_count": 0,
+      "paired_nonzero_weight_trials": null,
+      "policy_value": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "target_allocation_count": 18,
+      "weights": null
+    },
+    "incoming_degree": {
+      "difference_from_uniform": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "full_logging_support": false,
+      "logging_supported_target_count": 0,
+      "paired_nonzero_weight_trials": null,
+      "policy_value": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "target_allocation_count": 1,
+      "weights": null
+    },
+    "model_optimal": {
+      "difference_from_uniform": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "full_logging_support": false,
+      "logging_supported_target_count": 0,
+      "paired_nonzero_weight_trials": null,
+      "policy_value": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "target_allocation_count": 1,
+      "weights": null
+    },
+    "uniform": {
+      "difference_from_uniform": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "full_logging_support": false,
+      "logging_supported_target_count": 0,
+      "paired_nonzero_weight_trials": null,
+      "policy_value": {
+        "estimate": null,
+        "realized_estimator_range": null,
+        "reason": "policy_allocation_outside_logging_support",
+        "sample_standard_error": null,
+        "status": "NOT_ESTIMABLE"
+      },
+      "target_allocation_count": 20,
+      "weights": null
+    }
+  },
+  "withdrawal_blocked": true
+}

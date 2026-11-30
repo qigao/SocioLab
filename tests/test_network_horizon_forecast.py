@@ -411,6 +411,17 @@ class NetworkHorizonForecastTests(unittest.TestCase):
         options={"sources":sources,"budget":2,"groups":[[0,1,2],[3,4,5]],
             "direct_effect":1,"spillover_effect":2}
         plan=policy.freeze_network_policy_plan(path,record,**options)
+        scenarios=[
+            {"scenario_id":"positive_any","exposure":"ANY_OUTGOING","group_direct":[1,1],"group_spillover":[2,2]},
+            {"scenario_id":"mixed_any","exposure":"ANY_OUTGOING","group_direct":[2,0],"group_spillover":[1,-1]},
+            {"scenario_id":"count_reverse","exposure":"COUNT_OUTGOING","group_direct":[0,2],"group_spillover":[-1,1]},
+            {"scenario_id":"adverse_any","exposure":"ANY_OUTGOING","group_direct":[1,1],"group_spillover":[-2,-2]}]
+        sensitivity_options={"sources":sources,"scenarios":scenarios,"precision_trial_counts":[8,16]}
+        sensitivity_plan=policy.freeze_network_policy_sensitivity(path,plan,**sensitivity_options)
+        with self.assertRaisesRegex(ValueError,"response law exceeds"):
+            invalid=deepcopy(scenarios)
+            invalid[2]["group_spillover"]=[-100,100]
+            policy.freeze_network_policy_sensitivity(path,plan,**{**sensitivity_options,"scenarios":invalid})
         unsupported=policy.freeze_network_policy_plan(path,record,**{**options,"budget":3})
         with self.assertRaisesRegex(ValueError,"partition"):
             policy.freeze_network_policy_plan(path,record,**{**options,"groups":[[0,1,2],[2,3,4,5]]})
@@ -455,7 +466,10 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             if i==3:
                 first_pins=deepcopy(pins)
                 first=policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
+                early_sensitivity=policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,
+                    sources=sources,cursors=pins)
         report=policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
+        robust=policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
         blocked=policy.evaluate_network_policies(path,unsupported,sources=sources,cursors=pins)
         self.assertEqual(first["model_conditional"],report["model_conditional"])
         self.assertEqual(first,policy.evaluate_network_policies(path,plan,sources=sources,cursors=first_pins))
@@ -526,6 +540,102 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             for row in blocked["recorded_assignment_policy"].values()))
         self.assertIsNotNone(blocked["model_conditional"]["joint"]["policies"]["model_optimal"]["value"])
         self.assertFalse(report["empirical_causal_effect_identified"])
+        # The uncertainty set and all logging laws were registered before
+        # any outcomes. Independent tuple arithmetic for each scenario.
+        scenario_values={}
+        for c in scenarios:
+            values={}
+            for z in feasible:
+                score=0
+                for i,b in enumerate(behavior):
+                    count=sum((i,j) in edges for j in z)
+                    exposed=int(count>0) if c["exposure"]=="ANY_OUTGOING" else count
+                    score+=b+c["group_direct"][i//3]*int(i in z)+c["group_spillover"][i//3]*exposed
+                values[z]=Fraction(score,6)
+            scenario_values[c["scenario_id"]]=values
+        best={k:max(v.values()) for k,v in scenario_values.items()}
+        winner=min(feasible,key=lambda z:(max(best[k]-v[z] for k,v in scenario_values.items()),
+            -min(v[z] for v in scenario_values.values()),z))
+        self.assertEqual(winner,(0,4))
+        self.assertEqual(sensitivity_plan["robust_support_hash"],_digest([17]))
+        all_supports={**supports,"minimax_regret":[winner]}
+        for k,zs in all_supports.items():
+            means={name:sum(v[z] for z in zs)/len(zs) for name,v in scenario_values.items()}
+            row=robust["robustness"][k]
+            self.assertEqual(row["worst_value"],ratio(min(means.values())))
+            self.assertEqual(row["maximum_regret"],ratio(max(best[name]-m for name,m in means.items())))
+            for name,m in means.items():
+                self.assertEqual(robust["scenario_results"][name]["policies"][k]["value"],ratio(m))
+        self.assertEqual(robust["robustness"]["minimax_regret"]["maximum_regret"],ratio(Fraction(1)))
+        self.assertEqual(robust["robustness"]["model_optimal"]["maximum_regret"],ratio(Fraction(7,6)))
+        self.assertEqual(early_sensitivity["scenario_results"],robust["scenario_results"])
+        self.assertEqual(early_sensitivity["logging_precision"],robust["logging_precision"])
+        self.assertEqual(early_sensitivity,policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,
+            sources=sources,cursors=first_pins))
+        # Compute independent exact logging-distribution moments, never
+        # fit variance or design support from the eight observed outcomes.
+        for name,values in scenario_values.items():
+            for design in ("uniform","half_uniform_half_balanced","balanced_only"):
+                probabilities={z:(Fraction(1,15) if design=="uniform" else
+                    (Fraction(1,30)+Fraction(int(z in balanced),18) if design=="half_uniform_half_balanced"
+                    else Fraction(int(z in balanced),9))) for z in feasible}
+                for k,zs in all_supports.items():
+                    row=robust["logging_precision"][name][design][k]
+                    mass=sum(probabilities[z] for z in zs)
+                    self.assertEqual(row["positive_weight_probability"],ratio(mass))
+                    self.assertEqual(row["no_positive_weight_probability"],
+                        {str(n):ratio((1-mass)**n) for n in (8,16)})
+                    if any(probabilities[z]==0 for z in zs):
+                        self.assertEqual(row["status"],"NOT_ESTIMABLE")
+                        self.assertIsNone(row["exact_expectation"])
+                        self.assertIsNone(row["exact_single_draw_variance"])
+                        continue
+                    mean=sum(values[z] for z in zs)/len(zs)
+                    spread=Fraction(0)
+                    second=Fraction(0)
+                    for z,prob in probabilities.items():
+                        if not prob:
+                            continue
+                        weight=Fraction(1,len(zs))/prob if z in zs else Fraction(0)
+                        second+=prob*weight**2
+                        spread+=prob*(weight*values[z]-mean)**2
+                    self.assertEqual(row["exact_expectation"],ratio(mean))
+                    self.assertEqual(row["exact_single_draw_variance"],ratio(spread))
+                    self.assertEqual(row["asymptotic_ess_fraction"],ratio(1/second))
+                    self.assertEqual(row["exact_mean_variance_by_trial_count"],
+                        {str(n):ratio(spread/n) for n in (8,16)})
+        for k in supports:
+            self.assertEqual(robust["recorded_assignment_policy"][k],report["recorded_assignment_policy"][k])
+        observed=robust["recorded_assignment_policy"]["minimax_regret"]
+        weights=[Fraction(15) if z==winner else Fraction(0) for z,y in actual]
+        self.assertEqual(observed["weights"]["positive_weight_trials"],sum(w>0 for w in weights))
+        for field,ws in (("policy_value",weights),("difference_from_uniform",[w-1 for w in weights])):
+            lower=[]
+            upper=[]
+            known=True
+            for (_,y),w in zip(actual,ws):
+                a=w*Fraction(sum(0 if v is None else v for v in y),6)
+                b=w*Fraction(sum(10 if v is None else v for v in y),6)
+                lower.append(min(a,b))
+                upper.append(max(a,b))
+                known=known and (w==0 or all(v is not None for v in y))
+            row=observed[field]
+            self.assertEqual(row["realized_estimator_range"],{"lower":ratio(sum(lower)/8),
+                "upper":ratio(sum(upper)/8)})
+            if known and any(weights):
+                self.assertEqual(row["estimate"],ratio(sum(lower)/8))
+                self.assertAlmostEqual(row["sample_standard_error"],(float(variance(lower))/8)**.5)
+            else:
+                self.assertIsNone(row["estimate"])
+        self.assertFalse(robust["logging_designs_executed"])
+        self.assertFalse(robust["empirical_response_heterogeneity_established"])
+        changed=deepcopy(sensitivity_plan)
+        changed["robust_support_hash"]=_digest([12])
+        changed["plan_hash"]=_digest({k:v for k,v in changed.items() if k!="plan_hash"})
+        with self.assertRaisesRegex(ValueError,"sensitivity plan does not replay exactly"):
+            policy.evaluate_network_policy_sensitivity(path,changed,sources=sources,cursors=pins)
+        with self.assertRaisesRegex(ValueError,"before any source collection"):
+            policy.freeze_network_policy_sensitivity(path,plan,**sensitivity_options)
         with self.assertRaisesRegex(ValueError,"before any source collection"):
             policy.freeze_network_policy_plan(path,record,**options)
         tampered=deepcopy(plan)
@@ -542,6 +652,13 @@ class NetworkHorizonForecastTests(unittest.TestCase):
             predecessor=prior,review="synthetic-review:withdrawal"))
         with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
             policy.evaluate_network_policies(path,plan,sources=sources,cursors=pins)
+        with self.assertRaisesRegex(ValueError,"withdrawal requires governance review"):
+            policy.evaluate_network_policy_sensitivity(path,sensitivity_plan,sources=sources,cursors=pins)
+        print("NETWORK_POLICY_ROBUSTNESS_JSON="+json.dumps({
+            "plan_hash":sensitivity_plan["plan_hash"],"final":robust,
+            "independent_scenario_and_logging_checks":True,
+            "prior_policy_recorded_estimates_preserved":True,
+            "late_registration_and_withdrawal_rejected":True},sort_keys=True),flush=True)
         print("NETWORK_FIXED_BUDGET_POLICY_JSON="+json.dumps({
             "plan_hash":plan["plan_hash"],"interim":first,"final":report,
             "unsupported_budget":blocked["budget"],
