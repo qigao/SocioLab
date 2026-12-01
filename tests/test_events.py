@@ -4978,6 +4978,163 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_open_workspace_reactive_agent_experiment(self):
+        from random import Random
+        from sociolab import agent_llm as llm,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+
+        path=Path(__file__).resolve().parents[1]/"examples/agent-society/local-llm.open-workspace.json"
+        config=json.loads(path.read_text(encoding="utf-8"))
+        # Test-only, state-reactive choices. No target graph, organization
+        # count, desired phenomenon, or tick-indexed action schedule.
+        class ReactiveProvider:
+            identity={"scope":"SEEDED_REACTIVE_FIXTURE_NOT_MODEL_INFERENCE","seed":27}
+            def __init__(self):
+                self.random=Random(self.identity["seed"])
+
+            def decide(self,role,subject,tick,context,schema):
+                rng=self.random
+                if role=="environment":
+                    usage={a["organizer"]:a for a in context["prior_external_activities"]}
+                    limits={}
+                    for name,ceiling in sorted(context["institution_ceilings"].items()):
+                        old=usage.get(name)
+                        used=0 if old is None else old["resource_used"]
+                        resource=min(ceiling["resource_limit"],max(1,used+rng.randrange(1,4)))
+                        capacity=min(ceiling["capacity_limit"],max(1,resource))
+                        limits[name]={"resource_limit":resource,"capacity_limit":capacity}
+                    value={"public_context":"Shared space availability is reconsidered after observed use.",
+                        "institution_limits":limits}
+                elif role=="social":
+                    actors=context["actors"]
+                    capacity=context["capacity_limit"]
+                    budget=context["resource_limit"]
+                    opportunity=None
+                    if capacity and budget and rng.random()<0.85:
+                        # Invitations depend on the public network and local
+                        # choices, rather than a predetermined group layout.
+                        degree={a:0 for a in actors}
+                        for a,b in context["cooperation_edges"]:
+                            degree[a]+=1
+                            degree[b]+=1
+                        first=min(actors,key=lambda a:(degree[a],rng.random()))
+                        additional={a:rng.random()<0.8 for a in actors if a!=first}
+                        opportunity={"activity_type":subject+" activity",
+                            "invitation":{"first":first,"additional":additional},
+                            "capacity":capacity,"resource_budget":budget,"resource_per_attendee":1}
+                    value={"opportunity":opportunity}
+                elif role=="personal":
+                    view=context["perception"]
+                    actor=view["actor"]
+                    options=view["opportunities"]
+                    neighbors=set(view["neighbors"])
+                    contacts=set(view["contacts"])
+                    groups=view["collectives"]
+                    option=rng.choice(options) if options and rng.random()<0.85 else None
+                    invited=set() if option is None else set(option["invited"])-{actor}
+                    collaborators=[a for a in sorted(invited)
+                        if rng.random()<(0.85 if a in neighbors else 0.45)]
+                    withdrawal=[a for a in sorted(neighbors)
+                        if a not in collaborators and rng.random()<0.12]
+                    value={"activity":None if option is None else option["activity"],
+                        "behavior":max(0,min(4,view["behavior"]+(1 if neighbors else -1))),
+                        "goal":view["goal"],"collaborate_with":collaborators,
+                        "withdraw_from":withdrawal,"messages":[],"trust_updates":{},
+                        "collective_proposal":None,"collective_responses":{},
+                        "collective_motion":None,"collective_votes":{}}
+                    peers=sorted(contacts|invited)
+                    if peers and rng.random()<0.45:
+                        target=rng.choice(peers)
+                        received=[m for m in view["messages"] if m["target"]==actor
+                            and m["root_act"] in llm.society.NORM_PROPOSAL_ACTS]
+                        if received and rng.random()<0.6:
+                            source=rng.choice(received)
+                            message={"act":rng.choice(("endorse","disagree","uncertain")),
+                                "text":"My present view of the shared expectation.",
+                                "topic":source["topic"],"reference_record_id":source["speech_act_record_id"]}
+                        else:
+                            message={"act":"norm_proposal","text":"Discuss how to share available resources.",
+                                "topic":"shared resources","reference_record_id":None}
+                        value["messages"]=[{"target":target,"language":"en",**message}]
+                    if peers and rng.random()<0.4:
+                        target=rng.choice(peers)
+                        value["trust_updates"]={target:2 if target in neighbors else 1}
+                    if not groups and neighbors and rng.random()<0.35:
+                        value["collective_proposal"]={"name":"work group "+actor,
+                            "charter":"Voluntary shared work","invitees":[rng.choice(sorted(neighbors))]}
+                    for g in groups:
+                        allowed=g["allowed_responses"]
+                        if "accept" in allowed:
+                            value["collective_responses"][g["proposal_record_id"]]=(
+                                "accept" if rng.random()<0.75 else "reject")
+                        elif "withdraw" in allowed and rng.random()<0.05:
+                            value["collective_responses"][g["proposal_record_id"]]="withdraw"
+                        for motion in g["allowed_motion_votes"]:
+                            approve=rng.random()<0.8
+                            value["collective_votes"][motion]={"approve":approve,
+                                "resource_units":1 if approve else 0}
+                    possible=[g for g in groups if g["can_propose_motion"]]
+                    if possible and rng.random()<0.3:
+                        g=rng.choice(possible)
+                        value["collective_motion"]={"proposal_record_id":g["proposal_record_id"],
+                            "kind":"activity","terms":{"activity_type":"member work",
+                                "capacity":2,"resource_budget":2,"resource_per_attendee":1}}
+                elif role=="organization":
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        observer=SocietyObserver()
+        published=[]
+        def publish(journal,delta):
+            frame=observer.refresh(journal)["frames"][-1]
+            self.assertEqual(frame["journal_hash"],delta["journal_hash"])
+            self.assertEqual(frame["tick"],delta["tick"])
+            published.append(frame)
+        journal,evidence=llm.run_local_society(config,ReactiveProvider(),
+            received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(published),config["rounds"]+1)
+        self.assertEqual(report["frames"],published)
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        self.assertEqual(evidence["provider"],ReactiveProvider.identity)
+        catalog=experiments.discover_phenomena(journal)
+        # Discover actual observations after the run; no particular social
+        # outcome is a passing requirement.
+        cases=[]
+        for candidate in catalog["candidates"][:1]:
+            selector={k:candidate[k] for k in ("tick","kind","index","anchor")}
+            case=experiments.select_phenomenon(journal,**selector)
+            fork,_,lineage=experiments.fork_phenomenon_experiment(journal,case,
+                run_id="open-workspace-observed-case",bodies=evidence["bodies"])
+            self.assertEqual(len(fork.records),case["before"]["receipt_cutoff"])
+            self.assertFalse(lineage["future_source_records_inherited"])
+            cases.append(case)
+        summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
+            "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
+            "cooperation_edges":[len(f["graphs"]["relation"]["edges"]) for f in published],
+            "trust_edges":[len(f["graphs"]["trust"]["edges"]) for f in published],
+            "formed_organizations":[sum(g["status"]=="formed" for g in f["collectives"]) for f in published],
+            "norm_proposals":[sum(m["act"] in llm.society.NORM_PROPOSAL_ACTS for m in f["speech_acts"]) for f in published],
+            "phenomena_by_kind":{kind:sum(c["kind"]==kind for c in catalog["candidates"])
+                for kind in sorted({c["kind"] for c in catalog["candidates"]})}}
+        print("AGENT_OPEN_WORKSPACE_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"open-workspace"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("phenomena.json",catalog),("cases.json",cases),
+                    ("fixture-private-evidence.json",evidence)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(render_society_html(report),encoding="utf-8")
+
+
     def test_shared_prefix_divergence_preserves_branch_local_identities(self):
         from sociolab import agent_society as society,agent_experiments as experiments
         from sociolab.agent_observer import SocietyObserver

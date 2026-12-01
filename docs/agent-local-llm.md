@@ -1035,3 +1035,19 @@ resolved. Source revision/round audit v21, LLM config/run v22 and
 observer v22 replace the preceding contracts without a compatibility
 layer. No new storage, semantic classifier, forced diffusion model or
 model evaluation is introduced.
+
+## S3f.1: Open workspace research condition
+
+Run the open workspace configuration with an explicitly managed local model:
+
+```sh
+python -m sociolab society run examples/agent-society/local-llm.open-workspace.json --port 8080 --model society-local --model-file /absolute/path/model.gguf
+````
+
+The JSONL output contains private commit evidence. The external host owns
+publication and retention. Use the existing public journal export with
+society observe, society serve, society discover and society case. No model
+server is required for CI, which uses a clearly identified seeded reactive
+fixture, not recorded or live LLM outputs. The full open experiment may
+terminate if the real provider violates a decision or input/output contract;
+retain the actually committed prefix, never repair or invent a missing round.

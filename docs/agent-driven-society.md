@@ -596,3 +596,22 @@ New people, organizations and norm roots remain scoped to their branch;
 equal post-fork IDs or names never establish shared identity. Local
 observations retain run and frame anchors. No ranking, causal effect,
 forecast, or model evaluation is performed.
+
+## S3f.1: Open workspace experiment
+
+Use examples/agent-society/local-llm.open-workspace.json as an open fictional
+research condition: six independent personal profiles, two external social
+agents, adaptive resource limits, organization advice and bounded memory.
+The initial cohort is fixed in this first study to separate social evolution
+from population turnover. No target graph, prescribed organizational outcome,
+or schedule of personal actions is specified. Declines, isolation and quiet
+rounds are valid observations. The existing resolver, observer, discover,
+case and fork interfaces are the only execution and analysis path.
+
+CI runs the same configuration through a seeded state-reactive test provider
+without a model server and exports the realized public observation and
+private fixture evidence separately. It asserts committed execution/replay
+integrity rather than a required social outcome. This is a simulated
+experiment, not evidence of actual language-model inference or general
+human social behavior. Actual model experiments use the existing local
+server command and operator-owned publication boundary.
