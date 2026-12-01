@@ -136,7 +136,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
- "organization_pair_changes"];
+ "organization_pair_changes","organization_structure_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -172,6 +172,15 @@ function showPhenomena(frame){
  tableRow(body,["Connected components ("+state.components.length+")",groups(state.components)]);
  for(const circle of state.cooperation_circles)tableRow(body,["Structural cooperation circle",
   groups([circle.members])+" · "+circle.ties.length+" ties · same roster since T"+circle.same_roster_since_tick]);
+ const orgNames=new Map(frame.organization_network.nodes.map(n=>[n.id,n.name+" ("+n.id+")"]));
+ const orgGroups=rows=>groups(rows.map(row=>row.map(id=>orgNames.get(id))));
+ for(const [layer,network] of Object.entries(state.organization_structure)){
+  tableRow(body,["Organization network · "+layer.replaceAll("_"," "),
+   "Groups: "+(orgGroups(network.components.map(c=>c.members))||"None")+
+   " · Isolated: "+(network.isolated_organizations.map(id=>orgNames.get(id)).join(", ")||"None")+
+   " · Bridges: "+(orgGroups(network.bridge_pairs)||"None")+
+   " · Articulation: "+(network.articulation_organizations.map(id=>orgNames.get(id)).join(", ")||"None")]);
+ }
  tableRow(body,["Articulation points",state.articulation_points.join(", ")||"None"]);
  tableRow(body,["Bridge ties",groups(state.bridges)||"None"]);
  tableRow(body,["Isolates",state.isolated_actors.join(", ")||"None"]);
@@ -234,6 +243,14 @@ function showPhenomena(frame){
     " · Invited: "+a.invited.join(", ")+" · Cooperation actions: "+a.cooperation_actions.length+
     " · Member changes: "+item.member_changes.length+" · Relationship changes: "+item.relationship_changes.length+
     " · "+structure+" · Temporal observation, not an attributed effect"]);
+  }
+  for(const item of change.organization_structure_changes){
+   tableRow(body,["Organization structure · "+item.layer.replaceAll("_"," ")+" · "+item.kind.replaceAll("_"," "),
+    (orgGroups(item.before.map(c=>c.members))||"None")+" → "+(orgGroups(item.after.map(c=>c.members))||"None")+
+    " · Changed pair evidence: "+item.pair_changes.length+
+    " · Formed: "+item.organizations_formed.map(id=>orgNames.get(id)).join(", ")+
+    " · Dissolved: "+item.organizations_dissolved.map(id=>orgNames.get(id)).join(", ")+
+    " · Connectivity, not a new formal alliance"]);
   }
   for(const item of change.organization_pair_changes){
    const names=item.organizations.map(id=>{

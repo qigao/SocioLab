@@ -2660,6 +2660,96 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_organization_member_cooperation_structure_lifecycle(self):
+        from sociolab import agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        actors="ABCDEFGH"
+        leaders="ACEG"
+        followers=dict(zip("BDFH",leaders))
+        journal=society.initialize_society("fictional-organization-structures",
+            {a:{"behavior":0,"goal":"choose voluntary collaborators"} for a in actors},received_at=RECEIPT)
+        observer=SocietyObserver()
+        report=observer.refresh(journal)
+        journals=[journal]
+        bodies={}
+        # The agents choose actual partners. The observer never assigns
+        # group-level edges or modifies the organizations' authority.
+        initial={("A","C"),("E","G")}
+        merged=initial|{("C","E")}
+        rearranged={("A","E"),("C","G")}
+        linked=rearranged|{("A","G")}
+        targets={1:set(),2:set(),3:initial,4:merged,5:initial,6:rearranged,
+            7:linked,8:linked|{("C","E")},9:set(),10:set()}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"shared workshop","invited":list(actors),
+                "capacity":8,"resource_budget":8,"resource_per_attendee":1}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            desired={other for edge in targets[tick] if actor in edge for other in edge if other!=actor}
+            decision={"activity":view["opportunities"][0]["activity"],"behavior":view["behavior"],
+                "goal":view["goal"],"collaborate_with":sorted(desired),
+                "withdraw_from":sorted(set(view["neighbors"])-desired),"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in leaders:
+                decision["collective_proposal"]={"name":actor+" workshop","charter":"Voluntary work",
+                    "invitees":[next(f for f,a in followers.items() if a==actor)]}
+            if tick==2 and actor in followers:
+                decision["collective_responses"]={view["collectives"][0]["proposal_record_id"]:"accept"}
+            return decision
+
+        for tick in range(1,11):
+            journal,audit,bodies=society.advance_society(journal,{"work":institution},
+                {a:personal for a in actors},bodies=bodies,received_at=LATER)
+            journals.append(journal)
+            report=observer.refresh(journal)
+        frames=report["frames"]
+        ids={n["id"]:n["name"][0] for n in frames[2]["organization_network"]["nodes"]}
+        def structure(tick):
+            return frames[tick]["phenomena"]["state"]["organization_structure"]["member_cooperation"]
+        def groups(tick):
+            return sorted("".join(sorted(ids[a] for a in c["members"])) for c in structure(tick)["components"])
+        def changes(tick):
+            return frames[tick]["phenomena"]["transitions"]["organization_structure_changes"]
+        self.assertEqual([groups(t) for t in range(11)],[[],[],[],["AC","EG"],["ACEG"],
+            ["AC","EG"],["AE","CG"],["ACEG"],["ACEG"],[],[]])
+        self.assertEqual([len(structure(t)["isolated_organizations"]) for t in range(11)],
+            [0,0,4,0,0,0,0,0,0,4,4])
+        self.assertEqual([c["kind"] for t in range(1,11) for c in changes(t)],
+            ["formed","formed","merged","split","reorganized","merged","rewired","disappeared"])
+        self.assertTrue(all(c["layer"]=="member_cooperation" for t in range(1,11) for c in changes(t)))
+        self.assertEqual(len(changes(6)[0]["overlaps"]),4)
+        self.assertTrue(all(len(row["shared_members"])==1 for row in changes(6)[0]["overlaps"]))
+        self.assertEqual(len(changes(6)[0]["pair_changes"]),4)
+        self.assertTrue(all(row["relationship_changes"] for row in changes(6)[0]["pair_changes"]))
+        self.assertEqual(len(structure(4)["bridge_pairs"]),3)
+        self.assertEqual(len(structure(4)["articulation_organizations"]),2)
+        self.assertEqual(structure(8)["bridge_pairs"],[])
+        self.assertEqual(structure(8)["components"][0]["same_roster_since_tick"],7)
+        self.assertEqual(changes(10),[])
+        for frame in frames:
+            state=frame["phenomena"]["state"]["organization_structure"]
+            self.assertEqual(state["formal_cooperation"]["components"],[])
+            self.assertEqual(state["shared_membership"]["components"],[])
+            self.assertEqual(frame["organization_network"]["alliances"],[])
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        candidate=next(c for c in experiments.discover_phenomena(journal)["candidates"]
+            if c["tick"]==6 and c["kind"]=="organization_structure_changes")
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(case["observation"],changes(6)[0])
+        self.assertEqual(experiments.select_phenomenon(journals[6],**selection),case)
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-organization-reorganization-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[5].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        self.assertIn("Organization structure",render_society_html(report))
+
+
     def test_organization_stances_multilateral_alliances_and_behavior_feedback(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html
@@ -2794,6 +2884,24 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(networks[17]["alliances"][0]["status"],"terminated")
         self.assertEqual(networks[17]["alliances"][0]["departures"][-1]["reason"],"dissolution")
         self.assertEqual(networks[17]["alliance_memberships"],[])
+        def formal(tick):
+            return frames[tick]["phenomena"]["state"]["organization_structure"]["formal_cooperation"]
+        def structure_changes(tick):
+            return frames[tick]["phenomena"]["transitions"]["organization_structure_changes"]
+        self.assertEqual(formal(6)["components"],[])
+        self.assertEqual(len(formal(6)["isolated_organizations"]),3)
+        self.assertEqual(len(formal(8)["components"]),1)
+        self.assertEqual(len(formal(8)["components"][0]["ties"]),3)
+        self.assertEqual(formal(8)["bridge_pairs"],[])
+        self.assertEqual([c["kind"] for c in structure_changes(8)],["formed"])
+        self.assertEqual(structure_changes(9),[])
+        self.assertEqual([c["kind"] for c in structure_changes(10)],["membership_changed"])
+        self.assertEqual(len(formal(10)["bridge_pairs"]),1)
+        self.assertEqual([c["kind"] for c in structure_changes(17)],["disappeared"])
+        self.assertEqual(structure_changes(17)[0]["organizations_dissolved"],
+            [next(n["id"] for n in networks[17]["nodes"] if n["name"]=="library")])
+        self.assertTrue(all(not f["phenomena"]["state"]["organization_structure"]["member_cooperation"]["components"]
+            for f in frames))
         for f in frames:
             self.assertEqual(f["graphs"]["relation"]["edges"],[])
             self.assertEqual(f["organization_network"]["edges"],[])
@@ -2989,6 +3097,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertTrue(any(e["layer"]=="cooperation" and (e["source"],e["target"])==("A","C")
             and e["evidence_record_ids"] for e in pair["relationship_changes"]))
         self.assertEqual([p["after"]["cooperation_ties"] for p in cross["party_structure"]],[[],[]])
+        structures=frames[14]["phenomena"]["state"]["organization_structure"]
+        self.assertEqual(len(structures["formal_cooperation"]["components"][0]["members"]),3)
+        self.assertEqual(structures["member_cooperation"]["components"][0]["members"],pair["organizations"])
+        self.assertEqual(structures["member_cooperation"]["components"][0]["ties"],[pair["organizations"]])
+        changes=frames[14]["phenomena"]["transitions"]["organization_structure_changes"]
+        self.assertEqual([(c["layer"],c["kind"]) for c in changes],[("member_cooperation","formed")])
+        self.assertEqual(changes[0]["pair_changes"],[pair])
         later=feedback(15)[0]
         self.assertEqual(later["phase"],"next_round")
         self.assertEqual(later["execution"]["tick"],14)
@@ -4342,6 +4457,13 @@ class AgentSocietyTest(unittest.TestCase):
             ("trust","A","C",3))
         self.assertEqual(trust["target_organizations"],pair_ids)
         self.assertEqual(joined["relationship_changes"],[])
+        structures=frames[12]["phenomena"]["state"]["organization_structure"]
+        self.assertEqual(structures["shared_membership"]["components"][0]["members"],pair_ids)
+        self.assertEqual(structures["member_cooperation"]["components"],[])
+        self.assertEqual(structures["formal_cooperation"]["components"],[])
+        self.assertEqual([(c["layer"],c["kind"]) for c in
+            frames[12]["phenomena"]["transitions"]["organization_structure_changes"]],
+            [("shared_membership","formed")])
         self.assertEqual(joined["membership_changes"],[{"person":"C",
             "organization":group(12,"library")["proposal_record_id"],"change":"joined"}])
         left=pair_at(13)

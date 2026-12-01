@@ -365,3 +365,17 @@ alliance and open-membership fixtures for layer coexistence, quiet
 rounds, behavior and affiliation changes, dissolution, exact forks
 and invalid baseline selection. No actual-model or causal validation
 is claimed.
+
+## S3c.6: Organization structure cases
+
+The organization_structure_changes selector uses the ordinary anchored
+transition and fork contract. It exposes separate formal, member
+cooperation and shared-membership structures in the workbench.
+The four-organization deterministic policy fixture realizes two separate
+groups, merge, split, two-to-two reorganization, rewiring, disappearance
+and a quiet round through actual personal cooperation and withdrawal.
+Existing alliance, joint-activity and open-membership fixtures verify
+that formal authorization, trust, dual affiliation and personal
+cooperation are not interchangeable. Exact replay, historical case
+selection and fork prefixes are checked. These are observed fictional
+trajectories, not real-world effect estimates.

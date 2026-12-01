@@ -361,3 +361,29 @@ activity feedback is scoped to actual executions involving both parties,
 including next-round observations. The baseline is state only; its
 preceding transition is outside the selected interval. No score,
 policy, model evaluation or additional persistence is introduced.
+
+## S3c.6: Emerging multi-organization connectivity
+
+Observation v29 derives three independent undirected connectivity
+projections over currently formed organizations from the existing pair
+contexts: formal cooperation (active agreements or common active
+alliance membership), member cooperation (observed positive personal
+cooperation with eligible distinct-organization endpoint assignments),
+and shared membership. Directed stances and trust, historical resource
+flows, and mere joint-activity authorization or attendance do not make
+cooperation edges. An alliance projection is not a new bilateral
+agreement; a component is not an inferred alliance or group identity.
+
+Nontrivial connected components have at least two organizations. Each
+layer retains exact pair edges, roster continuity, isolated organizations,
+bridges and articulation organizations. A shared organization associates
+adjacent disjoint components; singleton isolates are outside nontrivial
+groups. Reuse the structural overlap classification already used for
+personal cooperation circles (which require two common people instead).
+Report formation, disappearance, membership change, merge, split,
+many-to-many reorganization and rewiring only when the topology changes.
+Retain original pair-change evidence for added/removed links and list
+newly formed or dissolved organizations separately. Changes in the type
+or multiplicity of supporting evidence without changed connectivity
+remain pair observations, not new structural changes. No aggregate
+score, new policy, storage or inferred causality is introduced.
