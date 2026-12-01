@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v28"
+CASE="sociolab.society-phenomenon-case.v29"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -103,6 +103,27 @@ def _pair_connection_changes(previous,frame,pair_change):
             "membership_changes":[r for r in pair_change["membership_changes"] if r["person"] in (a,b)],
             "population_arrivals":[p for p in pair_change["population_arrivals"] if p in (a,b)],
             "population_departures":[p for p in pair_change["population_departures"] if p in (a,b)]})
+    return result
+
+
+def _pair_norm_changes(transitions,pair):
+    """Project canonical norm diffusion onto the selected organizations."""
+    if transitions is None:
+        return []
+    result=[]
+    for i,row in enumerate(transitions["norm_organization_diffusion_changes"]):
+        before,after=row["before"],row["after"]
+        old={} if before is None else {r["organization"]:r for r in before["organizations"]}
+        new={r["organization"]:r for r in after["organizations"]}
+        organizations=[{"organization":key,"before":old.get(key),"after":new.get(key)}
+            for key in pair]
+        deliveries=[r for r in row["deliveries"]
+            if any(sorted(p)==pair for p in r["cross_organization_pairs"])]
+        exposures=[r for r in row["membership_exposure"] if r["organization"] in pair]
+        if not (deliveries or exposures or any(r["before"]!=r["after"] for r in organizations)):
+            continue
+        result.append({"transition_index":i,"norm":row["norm"],"organizations":organizations,
+            "deliveries":deliveries,"membership_exposure":exposures})
     return result
 
 
@@ -331,6 +352,7 @@ def _organization_sequence(frames,start,tick,index):
             "other_member_formation_refs":other_formation_refs,
             "other_member_norm_exposures":other_norm_exposures,
             "pair_change":pair_change,"pair_connection_changes":connection_changes,
+            "pair_norm_changes":_pair_norm_changes(change,pair),
             "member_evolution":[] if change is None else [s for s in change["actor_evolution"]
                 if s["actor"] in scope],
             "membership_changes":[] if change is None else [m for m in change["organization_membership_changes"]
