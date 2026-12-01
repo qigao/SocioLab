@@ -637,3 +637,44 @@ feedback is counted as another execution. The underlying decisions,
 observation state and experiment execution are unchanged. Replay the
 original journals with the current comparison implementation to obtain
 v13; the v12 source artifact and its hash remain historical evidence.
+
+## S3f.4: Study of dual membership and competing organizational commitments
+
+Source: [CI #223](https://github.com/qigao/SocioLab/actions/runs/46618328029),
+HEAD `423e3c99fdb1a5b0883a69d69c7e68045ddd0200`,
+[artifact 15472135539](https://github.com/qigao/SocioLab/actions/runs/46618328029/artifacts/15472135539).
+The v13 consent comparison hash is
+`sha256:f9e570ad96755b3bb42621d5b740c4a3112648b6c7bd29c47ef244a8c0166ae0`.
+In the actual accepted branch, D belongs to A-D (agent:8:30) and C-D
+(agent:8:31) from T9 through T14. D proposes a two-unit A-D activity at
+T12 (agent:12:27). At T13 A and D each pledge one unit
+(agent:13:12 and agent:13:13). Execution at T14 (agent:14:18) is held,
+only A attends, and the activity spends one unit. The A-D cooperation
+edge is still absent. The C-D treasury remains zero. These observations
+show that membership, proposal, contribution, participation and personal
+cooperation need not coincide. They do not establish an empirical
+causal effect of multiple membership.
+
+The next study selects the pair through the existing organization_sequence
+case (T11–T14), starting from the retained accepted-branch journal
+`sha256:a7cf314a40ea6a99078ef090c4c69cde3c43fcae570cad288abf447660f569e2`.
+Its actual T11 prefix anchor is
+`sha256:5f318812a5405e6128538826ddae7b79fb31a354866b5ae31a2f9a51f90771e0`.
+Both follow-ups start there. D submits the same activity terms at T12,
+but one branch targets A-D and the other targets C-D. Subsequent votes,
+attendance, spending, relationships and membership are chosen by reactive
+agents, not prescribed. Fixed external ceilings and matched role/subject/tick
+random seeds reuse the earlier consent experiment policy. No additional
+organization advisor, adaptive environment or forced inter-organizational
+agreement is introduced. The study observes actual votes, resources,
+executions, shared membership, pair context and personal relations.
+Pledges and treasury accounting are the existing fictional mechanisms,
+not a model of bounded personal wealth.
+
+The test verifies exact nested fork provenance, the selected proposal,
+source isolation and aligned replay. Outcomes after the proposal are
+not asserted to take a particular shape. Artifacts include membership-case,
+-study, -comparison (JSON and HTML), and -manifest JSON, plus the two
+branch journals. Use the retained workspace-consent-accept.json as the
+parent for the existing society compare command. The experiment remains
+a seeded simulation rather than actual LLM inference.

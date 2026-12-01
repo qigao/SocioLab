@@ -5132,7 +5132,7 @@ class AgentSocietyTest(unittest.TestCase):
         baseline=case["before"]
         ceilings=baseline["environment"]["institution_limits"]
         first_tick=baseline["tick"]+1
-        def scenario(consent):
+        def scenario(run_id,description,intervention):
             provider=ReactiveProvider()
             def decide(role,subject,tick,context):
                 provider.random=Random("workspace-case-27:"+role+":"+subject+":"+str(tick))
@@ -5140,8 +5140,7 @@ class AgentSocietyTest(unittest.TestCase):
             def personal(view):
                 actor,tick=view["actor"],view["tick"]
                 value=decide("personal",actor,tick,{"perception":view})
-                if actor=="D" and tick==first_tick:
-                    value["collective_responses"][group_id]=consent
+                intervention(actor,tick,value)
                 return value
             def social(name):
                 def offer(dataset,tick,context):
@@ -5154,12 +5153,18 @@ class AgentSocietyTest(unittest.TestCase):
                         **limits})
                     return llm._social_offer(value,actors,limits)
                 return offer
-            return {"run_id":"workspace-consent-"+consent,
-                "description":"D "+consent+"s the pending proposal by A in the first round; subsequent choices are reactive",
+            return {"run_id":run_id,"description":description,
                 "social_policies":{name:social(name) for name in ceilings},
                 "personal_policies":{a:personal for a in config["personal_agents"]},
                 "organization_policy":None}
-        specs=[scenario("accept"),scenario("reject")]
+        def consent_scenario(consent):
+            def intervention(actor,tick,value):
+                if actor=="D" and tick==first_tick:
+                    value["collective_responses"][group_id]=consent
+            return scenario("workspace-consent-"+consent,
+                "D "+consent+"s the pending proposal by A in the first round; subsequent choices are reactive",
+                intervention)
+        specs=[consent_scenario("accept"),consent_scenario("reject")]
         parent_hash=journal.content_hash
         artifacts,comparison=experiments.run_phenomenon_scenarios(journal,case,
             bodies=evidence["bodies"],scenarios=specs,rounds=6,received_at=LATER)
@@ -5232,7 +5237,92 @@ class AgentSocietyTest(unittest.TestCase):
             "randomness":"independent provider state, matched role/subject/tick seeds",
             "comparison_hash":comparison["comparison_hash"],"branches":branch_summaries}
         print("AGENT_WORKSPACE_CONSENT_STUDY_JSON="+json.dumps(study,sort_keys=True),flush=True)
-        cases=[case]
+        # S3f.4 follows the actually observed dual membership and D's
+        # T12 proposal in the accepted branch (CI #223). Fork that branch,
+        # not the original open-workspace journal or its later decisions.
+        from itertools import combinations
+        source=artifacts[0]["journal"]
+        source_bodies=artifacts[0]["bodies"]
+        source_hash=source.content_hash
+        source_frames={frame["tick"]:frame for frame in comparison["scenarios"][0]["frames"]}
+        at11=source_frames[11]
+        groups=sorted(g["proposal_record_id"] for g in at11["collectives"] if g["status"]=="formed")
+        memberships=sorted(g["proposal_record_id"] for g in at11["collectives"]
+            if g["status"]=="formed" and "D" in g["members"])
+        self.assertEqual(len(memberships),2)
+        self.assertIn(group_id,memberships)
+        other_group=next(g for g in memberships if g!=group_id)
+        self.assertEqual({g["proposal_record_id"]:g["members"] for g in at11["collectives"]
+            if g["proposal_record_id"] in memberships},{group_id:["A","D"],other_group:["C","D"]})
+        pair_index=list(combinations(groups,2)).index(tuple(memberships))
+        membership_case=experiments.select_phenomenon(source,tick=14,kind="organization_sequence",
+            index=pair_index,anchor=source_frames[14]["journal_hash"],start_tick=11)
+        self.assertEqual(membership_case["before"]["journal_hash"],at11["journal_hash"])
+        self.assertEqual(membership_case["observation"]["organizations"],memberships)
+        proposal=next(e for e in source_frames[12]["events"] if e["kind"]=="collective.motion.observed"
+            and e["payload"]["proposer"]=="D" and e["payload"]["proposal_record_id"]==group_id
+            and e["payload"]["kind"]=="activity")
+        terms=proposal["payload"]["terms"]
+        def motion_scenario(target,label):
+            def intervention(actor,tick,value):
+                if actor=="D" and tick==12:
+                    # Vary only the organization targeted by D's activity
+                    # proposal. No vote, attendance, spending or outcome
+                    # is imposed. Subsequent decisions remain reactive.
+                    value["collective_motion"]={"proposal_record_id":target,"kind":"activity","terms":dict(terms)}
+            return scenario("workspace-dual-membership-"+label,
+                "D proposes the observed activity in "+label+" at T12; subsequent choices are reactive",
+                intervention)
+        membership_artifacts,membership_comparison=experiments.run_phenomenon_scenarios(source,membership_case,
+            bodies=source_bodies,scenarios=[motion_scenario(group_id,"AD"),motion_scenario(other_group,"CD")],
+            rounds=5,received_at=LATER)
+        membership_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in membership_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(source,membership_case,
+            scenarios=membership_saved,rounds=5),membership_comparison)
+        self.assertEqual(source.content_hash,source_hash)
+        membership_branches=[]
+        for target,artifact,branch in zip((group_id,other_group),membership_artifacts,
+                membership_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],at11["journal_hash"])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            self.assertEqual(artifact["journal"].records[:at11["receipt_cutoff"]],source.records[:at11["receipt_cutoff"]])
+            self.assertEqual(len(branch["frames"]),6)
+            motion=next(e for e in branch["frames"][1]["events"]
+                if e["kind"]=="collective.motion.observed" and e["payload"]["proposer"]=="D")
+            self.assertEqual(motion["payload"]["proposal_record_id"],target)
+            self.assertEqual(motion["payload"]["terms"],terms)
+            rows=[]
+            for frame in branch["frames"]:
+                group_rows=[g for g in frame["collectives"] if g["proposal_record_id"] in memberships]
+                events=frame["events"] if frame["tick"]>11 else []
+                votes=[{"record_id":e["record_id"],**e["payload"]} for e in events
+                    if e["kind"]=="collective.vote.observed" and e["payload"]["actor"]=="D"]
+                activity_feedback=frame["phenomena"]["transitions"]["organization_activity_feedback"]
+                executions=[a["execution"] for a in activity_feedback if frame["tick"]>11
+                    and a["phase"]=="execution" and set(a["execution"]["organizations"]).intersection(memberships)]
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "D_memberships":sorted(g["proposal_record_id"] for g in group_rows
+                        if g["status"]=="formed" and "D" in g["members"]),
+                    "organizations":[{"record_id":g["proposal_record_id"],"status":g["status"],
+                        "members":g["members"],"treasury":g["treasury"]} for g in group_rows],
+                    "D_votes":votes,"executions":executions,
+                    "D_cooperation":sorted({r["target"] if r["source"]=="D" else r["source"]
+                        for r in frame["graphs"]["relation"]["edges"] if "D" in (r["source"],r["target"])}),
+                    "D_directed_trust":[r for r in frame["graphs"]["trust"]["edges"]
+                        if "D" in (r["source"],r["target"])],
+                    "pair_context":next((p["context"] for p in frame["phenomena"]["state"]["organization_pair_contexts"]
+                        if p["organizations"]==memberships),None)})
+            membership_branches.append({"run_id":artifact["run_id"],"target":target,
+                "motion_record_id":motion["record_id"],"journal_hash":artifact["journal"].content_hash,
+                "steps":rows})
+        membership_study={"actual_model_inference":False,"source_journal_hash":source_hash,
+            "source_run_id":comparison["scenarios"][0]["run_id"],"case_hash":membership_case["case_hash"],
+            "source_prefix_hash":at11["journal_hash"],"source_proposal_record_id":proposal["record_id"],
+            "organizations":memberships,"actor":"D","fixed_external_ceilings":ceilings,
+            "intervention":"target organization of D's first-round activity proposal; subsequent choices reactive",
+            "comparison_hash":membership_comparison["comparison_hash"],"branches":membership_branches}
+        print("AGENT_WORKSPACE_MEMBERSHIP_STUDY_JSON="+json.dumps(membership_study,sort_keys=True),flush=True)
+        cases=[case,membership_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -5267,6 +5357,21 @@ class AgentSocietyTest(unittest.TestCase):
                 sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (root/"consent-case.json").write_text(json.dumps(case,sort_keys=True,
                 ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            for name,value in (("membership-case.json",membership_case),("membership-study.json",membership_study),
+                    ("membership-comparison.json",membership_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"membership-comparison.html").write_text(render_society_html(membership_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in membership_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"membership-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":5,"scenarios":manifest},
+                sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
     def test_shared_prefix_divergence_preserves_branch_local_identities(self):
