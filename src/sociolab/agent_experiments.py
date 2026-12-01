@@ -4,13 +4,14 @@ The observer describes an actual trace. A case selects a reported transition;
 the investigator, not a fitted model, chooses alternative agent policies.
 """
 from copy import deepcopy
+from itertools import combinations
 
 from . import agent_society as society
 from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v12"
+CASE="sociolab.society-phenomenon-case.v13"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -69,20 +70,62 @@ def _sequence(frames,start,tick,index):
         "steps":steps,"meaning":"ORDERED_OBSERVED_CHANGES_NOT_CAUSAL_PATH"}
 
 
+def _organization_sequence(frames,start,tick,index):
+    """Study a baseline pair through every committed observation, even dissolution."""
+    baseline=frames[start]
+    pairs=list(combinations(sorted(n["id"] for n in baseline["organization_network"]["nodes"]
+        if n["status"]=="formed"),2))
+    if index>=len(pairs):
+        raise ValueError("organization sequence index must identify a formed baseline pair")
+    pair=list(pairs[index])
+    steps=[]
+    previous_members=set()
+    previous_people=set()
+    for frame in frames[start:tick+1]:
+        network=frame["organization_network"]
+        nodes={n["id"]:n for n in network["nodes"]}
+        groups=[{"id":key,"name":nodes[key]["name"],"status":nodes[key]["status"],
+            "members":sorted(m["person"] for m in network["memberships"] if m["organization"]==key)}
+            for key in pair]
+        members={a for group in groups for a in group["members"]}
+        people={p["actor"] for p in frame["personal"]}
+        scope=members|previous_members
+        change=frame["phenomena"]["transitions"] if frame["tick"]>start else None
+        context=next((row["context"] for row in frame["phenomena"]["state"]["organization_pair_contexts"]
+            if row["organizations"]==pair),None)
+        steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
+            "pair_context":context,
+            "personal":[p for p in frame["personal"] if p["actor"] in members],
+            "pair_change":None if change is None else next((row for row in change["organization_pair_changes"]
+                if row["organizations"]==pair),None),
+            "member_evolution":[] if change is None else [s for s in change["actor_evolution"]
+                if s["actor"] in scope],
+            "membership_changes":[] if change is None else [m for m in change["organization_membership_changes"]
+                if m["organization"] in pair],
+            "joint_activity_feedback":[] if change is None else [a for a in change["organization_activity_feedback"]
+                if set(pair)<=set(a["execution"]["organizations"])],
+            "population_arrivals":[] if change is None else sorted(scope&(people-previous_people)),
+            "population_departures":[] if change is None else sorted(scope&(previous_people-people))})
+        previous_members=members
+        previous_people=people
+    return {"organizations":pair,"start_tick":start,"end_tick":tick,"steps":steps,
+        "meaning":"OBSERVED_ORGANIZATION_AND_MEMBER_TRAJECTORY_NOT_CAUSAL_EFFECT"}
+
+
 def _case(report,tick,kind,index,anchor,*,start_tick=None):
     frames=report["frames"]
     if type(tick) is not int or not 1<=tick<len(frames):
         raise ValueError("phenomenon case requires an observed noninitial tick")
-    if kind not in (*KINDS,"actor_sequence") or type(index) is not int or index<0:
+    if kind not in (*KINDS,"actor_sequence","organization_sequence") or type(index) is not int or index<0:
         raise ValueError("unknown phenomenon selection")
     after=frames[tick]
     if anchor!=after["journal_hash"]:
         raise ValueError("phenomenon anchor does not identify its committed tick")
-    if kind=="actor_sequence":
+    if kind in ("actor_sequence","organization_sequence"):
         if type(start_tick) is not int or not 0<=start_tick<tick-1:
             raise ValueError("sequence requires an explicit earlier baseline and at least two rounds")
         start=start_tick
-        observation=_sequence(frames,start,tick,index)
+        observation=(_sequence if kind=="actor_sequence" else _organization_sequence)(frames,start,tick,index)
     else:
         if start_tick is not None:
             raise ValueError("single-tick case does not accept a sequence baseline")
@@ -112,13 +155,13 @@ def _case(report,tick,kind,index,anchor,*,start_tick=None):
 
 
 def select_phenomenon(dataset,*,tick,kind,index,anchor,start_tick=None):
-    """Select a committed transition or an explicitly bounded actor sequence."""
+    """Select a committed transition or an explicitly bounded evolution sequence."""
     return _case(SocietyObserver().refresh(dataset),tick,kind,index,anchor,start_tick=start_tick)
 
 
 def _case_prefix(dataset,case):
     report=SocietyObserver().refresh(dataset)
-    start=case["before"]["tick"] if case["kind"]=="actor_sequence" else None
+    start=case["before"]["tick"] if case["kind"] in ("actor_sequence","organization_sequence") else None
     if case!=_case(report,case["tick"],case["kind"],case["index"],case["anchor"],start_tick=start):
         raise ValueError("phenomenon case does not replay exactly")
     cutoff=case["before"]["receipt_cutoff"]

@@ -349,3 +349,19 @@ cross-organization cooperation and unchanged personal trust whose
 cross-organization context changes with affiliation. Replay and the
 workbench use the same transition. No new storage, model or CI workflow;
 these are fictional temporal observations, not causal estimates.
+
+## S3c.5: Researcher-selected organization sequence
+
+Use `organization_sequence` with an explicit baseline and at least
+two subsequent committed rounds. The index identifies an unordered
+pair of organizations formed at the baseline, in lexicographic
+combination order of formation record IDs. The existing case, fork,
+CLI, live evidence endpoint and HTML timeline are reused. Quiet
+intervals are valid; later dissolution or loss of all pair connections
+does not invalidate the selection. Each step has the original
+journal anchor. Independent experiments inherit exactly the baseline
+prefix, never the later source decisions. Tests extend the existing
+alliance and open-membership fixtures for layer coexistence, quiet
+rounds, behavior and affiliation changes, dissolution, exact forks
+and invalid baseline selection. No actual-model or causal validation
+is claimed.
