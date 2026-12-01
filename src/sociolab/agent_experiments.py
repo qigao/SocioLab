@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v18"
+CASE="sociolab.society-phenomenon-case.v19"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -84,17 +84,49 @@ def _organization_sequence(frames,start,tick,index):
     for frame in frames[start:tick+1]:
         network=frame["organization_network"]
         nodes={n["id"]:n for n in network["nodes"]}
+        collectives={g["proposal_record_id"]:g for g in frame["collectives"]}
         groups=[{"id":key,"name":nodes[key]["name"],"status":nodes[key]["status"],
-            "members":sorted(m["person"] for m in network["memberships"] if m["organization"]==key)}
-            for key in pair]
+            "members":sorted(m["person"] for m in network["memberships"] if m["organization"]==key),
+            "treasury":collectives[key]["treasury"]} for key in pair]
         members={a for group in groups for a in group["members"]}
         people={p["actor"] for p in frame["personal"]}
         scope=members|previous_members
         change=frame["phenomena"]["transitions"] if frame["tick"]>start else None
         context=next((row["context"] for row in frame["phenomena"]["state"]["organization_pair_contexts"]
             if row["organizations"]==pair),None)
+        governance=[]
+        if change is not None:
+            prior={g["proposal_record_id"]:g for g in frames[frame["tick"]-1]["collectives"]}
+            for key in pair:
+                before,after=prior[key],collectives[key]
+                old_motions={m["motion_record_id"]:m for m in before["motions"]}
+                motions=[]
+                for motion in after["motions"]:
+                    mid=motion["motion_record_id"]
+                    old=old_motions.get(mid)
+                    if old==motion:
+                        continue
+                    previous_credit=0 if old is None else old["credited_units"]
+                    credit=motion["credited_units"]-previous_credit
+                    new_votes=[{"record_id":event["record_id"],**event["payload"]}
+                        for event in frame["events"] if event["kind"]=="collective.vote.observed"
+                        and event["payload"]["motion_record_id"]==mid]
+                    # A pledge is an intention. Only the resolver's actual
+                    # credited units on funded approval establish contributions.
+                    contributions=[{"actor":actor,"vote_record_id":v["vote_record_id"],
+                        "resource_units":v["resource_units"]} for actor,v in sorted(motion["votes"].items())
+                        if credit>0 and v["resource_units"]>0]
+                    motions.append({"motion_record_id":mid,"kind":motion["kind"],"proposer":motion["proposer"],
+                        "before_status":None if old is None else old["status"],"after_status":motion["status"],
+                        "new_votes":new_votes,"credited_units_delta":credit,
+                        "credited_contributions":contributions,
+                        "execution_record_id":motion["execution_record_id"]})
+                treasury_changes={name:{"before":before["treasury"][name],"after":value}
+                    for name,value in after["treasury"].items() if before["treasury"][name]!=value}
+                if motions or treasury_changes:
+                    governance.append({"organization":key,"motions":motions,"treasury_changes":treasury_changes})
         steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
-            "pair_context":context,
+            "governance":governance,"pair_context":context,
             "personal":[p for p in frame["personal"] if p["actor"] in members],
             "pair_change":None if change is None else next((row for row in change["organization_pair_changes"]
                 if row["organizations"]==pair),None),
@@ -102,8 +134,8 @@ def _organization_sequence(frames,start,tick,index):
                 if s["actor"] in scope],
             "membership_changes":[] if change is None else [m for m in change["organization_membership_changes"]
                 if m["organization"] in pair],
-            "joint_activity_feedback":[] if change is None else [a for a in change["organization_activity_feedback"]
-                if set(pair)<=set(a["execution"]["organizations"])],
+            "activity_feedback":[] if change is None else [a for a in change["organization_activity_feedback"]
+                if set(pair).intersection(a["execution"]["organizations"])],
             "population_arrivals":[] if change is None else sorted(scope&(people-previous_people)),
             "population_departures":[] if change is None else sorted(scope&(previous_people-people))})
         previous_members=members

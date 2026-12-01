@@ -5291,6 +5291,36 @@ class AgentSocietyTest(unittest.TestCase):
                 if e["kind"]=="collective.motion.observed" and e["payload"]["proposer"]=="D")
             self.assertEqual(motion["payload"]["proposal_record_id"],target)
             self.assertEqual(motion["payload"]["terms"],terms)
+            resource_case=experiments.select_phenomenon(artifact["journal"],tick=16,
+                kind="organization_sequence",index=pair_index,anchor=branch["frames"][-1]["journal_hash"],start_tick=11)
+            resource_steps={s["tick"]:s for s in resource_case["observation"]["steps"]}
+            self.assertEqual(resource_steps[11]["governance"],[])
+            self.assertEqual(resource_steps[11]["activity_feedback"],[])
+            for step,frame in zip(resource_steps.values(),branch["frames"]):
+                for g in step["organizations"]:
+                    self.assertEqual(g["treasury"],next(v["treasury"] for v in frame["collectives"]
+                        if v["proposal_record_id"]==g["id"]))
+                if step["tick"]==11:
+                    continue
+                self.assertEqual(step["activity_feedback"],[a for a in frame["phenomena"]["transitions"]["organization_activity_feedback"]
+                    if set(memberships).intersection(a["execution"]["organizations"])])
+                for g in step["governance"]:
+                    for m in g["motions"]:
+                        self.assertEqual(sum(v["resource_units"] for v in m["credited_contributions"]),
+                            m["credited_units_delta"])
+                        self.assertEqual(m["new_votes"],[{"record_id":e["record_id"],**e["payload"]}
+                            for e in frame["events"] if e["kind"]=="collective.vote.observed"
+                            and e["payload"]["motion_record_id"]==m["motion_record_id"]])
+            funding=next(m for g in resource_steps[13]["governance"] if g["organization"]==target
+                for m in g["motions"] if m["motion_record_id"]==motion["record_id"])
+            self.assertEqual(funding["credited_units_delta"],2)
+            self.assertEqual(sum(v["resource_units"] for v in funding["credited_contributions"] if v["actor"]=="D"),1)
+            execution=next(a for a in resource_steps[14]["activity_feedback"]
+                if a["phase"]=="execution" and a["execution"]["authority_record_id"]==motion["record_id"])
+            self.assertEqual(execution["execution"]["organizations"],[target])
+            self.assertEqual(execution["execution"]["resource_used"],1 if target==group_id else 0)
+            self.assertEqual(execution["execution"]["attended"],["A"] if target==group_id else [])
+            self.assertIn("Governance and resource commitments",render_society_html(membership_comparison))
             rows=[]
             for frame in branch["frames"]:
                 group_rows=[g for g in frame["collectives"] if g["proposal_record_id"] in memberships]
