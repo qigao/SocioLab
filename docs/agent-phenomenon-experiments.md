@@ -1016,3 +1016,53 @@ branch journals. Replay parent: workspace-norm-authorization-approve.json.
 No new storage, state owner, observer schema, model evaluation,
 dependencies or CI workflow. Actual LLM inference and browser
 execution remain distinct from the seeded validation.
+
+## S3f.13: Conduct feedback, alternative norms and independent revision
+
+Source: [CI #241](https://github.com/qigao/SocioLab/actions/runs/46636792532)
+at HEAD `cd279fe98377433a7fa1d147e4a6b54c258c1992`,
+[artifact 15482925559](https://github.com/qigao/SocioLab/actions/runs/46636792532/artifacts/15482925559).
+Historical comparison hash:
+`sha256:7e475f0664eecc488768fe54b0c35e7714db4cdff379b539d4d5ff55c9fa62f3`.
+Both branches approve an activity at T41. In the charter-sensitive
+approval branch C and E attend the resource-sharing discussion at T42;
+two resource units are spent. In the rejection branch C alone attends
+ordinary member work, spending one unit. Neither activity yields
+realized cooperation actions, and neither creates a C-E cooperation
+edge. The actual authority in the first branch is the adopted
+constitution agent:33:25, and in the second the founding constitution.
+The seeded preference explicitly changes the purpose and invitation
+focus, so these observations do not establish a general causal effect
+of charter language or actual LLM behavior.
+
+Select the actual organization_activity_feedback execution at T42 from
+the approval journal
+`sha256:b9472527cd95f75b9eef0c2e412cc783779f100e9bf60d4877b241342dac95d9`.
+Its exact T41 prefix is
+`sha256:bf168e55432d6a1f05a23a544b333829bd9866f17fce8974600e97b3610103c6`.
+The execution anchor is
+`sha256:ceb2fcebd1cc71e37feced4d259625c8372f75c290b71e399eeacf86ecc72b2c`.
+Both continuations reexecute the already authorized activity with the
+same charter-aware policies, without inheriting future records.
+
+At T43 E either communicates a new alternative norm to C, referencing
+the earlier exact received forward of D's norm, or sends no message.
+The selected conduct context motivates this researcher-defined
+intervention; it does not prove that attendance causes an alternative.
+The alternative permits independent resource work and voluntary meetings.
+In both runs C may propose a constitution referencing the actual
+received alternative when eligible and without a competing chosen motion.
+Independent votes remain reactive, constitutional votes pledge zero
+resources, and no revision, attendance, relationship or membership
+outcome is imposed. Run through T49 with matched seeds and fixed ceilings.
+
+Observe the distinct original and alternative norm roots, exact receipt
+and constitutional authority, actual activity evidence, member state
+and relations. Preserve authority intervals, including replacement or
+dissolution if observed. Verify source isolation, exact prefix, replayed
+activity, delivered intervention, vote/authority provenance and independent
+replay. Retain conduct-revision case, study, comparison JSON/HTML,
+manifest and branch journals. Replay parent: workspace-charter-feedback-approve.json.
+No production engine, schema, storage, dependency, evaluation model or
+CI workflow changes. This remains a seeded study-specific policy, not
+actual LLM inference or empirical evidence.
