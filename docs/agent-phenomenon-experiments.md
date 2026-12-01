@@ -1663,3 +1663,37 @@ Migrate the existing timeline and extend the existing cross-organization
 norm fixture with exact historical cases for A/C and C/G. No new
 simulation, decision policy, state owner, storage, dependency, model
 evaluation or CI workflow. Exact-head native CI required before merge.
+
+
+## S3f.25: Aligned observation of inherited organization pairs
+
+Source: the two realized seeded continuations in [native CI #268](https://github.com/qigao/SocioLab/actions/runs/46680189542)
+(HEAD `0372a9ed`), the `AGENT_WORKSPACE_AUTONOMOUS_STUDY_JSON` output.
+Both histories inherit the same two formed organizations at T54:
+C/F (agent:39:21) and E/F (agent:53:14), sharing F, with an observed
+E-F personal cooperation edge. Seed 71 loses the E-F edge at T56,
+while both organizations and their shared membership remain. The C/F
+organization dissolves at T58, followed by the E/F organization at T63.
+In seed 27 the C/F organization remains formed through T61 and dissolves
+at T62; the E/F organization dissolves at T68, while the E-F personal
+cooperation edge persists through T70. Thus loss of an individual
+cooperation edge and dissolution of an organization are distinct observed
+changes. These are independent state-reactive seeded fictional runs,
+not controlled causal interventions, actual LLM inference, or empirical
+findings. The policies and their random seeds are unchanged.
+
+Retain the existing v29 organization_sequence case for each formed pair
+at the inherited baseline in each already executed continuation, with
+the same observation interval T54–T70. Preserve the exact independent
+journal anchors, identities and quiet observations. The current baseline
+has just one pair; no pair is selected by the extent of its divergence.
+Add its case to the existing autonomous-observed-cases.json artifact,
+and retain a compact aligned summary in autonomous-study.json with
+organization statuses, shared members, independent connectivity layers,
+actual personal connections and changes, and references to the norm
+transitions. Reuse the existing case selector and report frames; do not
+run another simulation or introduce a ranking, predictor, new case
+schema, state owner, dependency, storage, or CI workflow. No particular
+divergence is an acceptance condition. New exact-head native CI must
+verify the retained observations; the source evidence above is from
+CI #268, not a new S3f.25 execution.
