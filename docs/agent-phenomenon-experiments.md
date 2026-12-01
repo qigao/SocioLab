@@ -1110,3 +1110,53 @@ and T49 persistent personal norm context. Preserve historical CI #243
 artifacts and hashes; the case schema is migrated, not a parallel API.
 No new policy, storage, state owner, model evaluation, dependency or CI
 workflow.
+
+## S3f.15: Post-dissolution transmission through overlapping affiliations
+
+Source: [CI #245](https://github.com/qigao/SocioLab/actions/runs/46640024385)
+at HEAD `0aef5ab9f31fd2a71018b1d929cf3f0f796f5312`,
+[artifact 15486022034](https://github.com/qigao/SocioLab/actions/runs/46640024385/artifacts/15486022034).
+The v22 revision comparison hash is
+`sha256:3f65ae68168ae20d0fd0cb02fba8dd6f45d019bb947a640df4e14ac3416066f1`.
+In the alternative branch, the C-E organization dissolves at T47.
+The alternative root agent:43:34 remains received by C, and its
+observed stance is uncertain at T49. C is still affiliated with
+A-C (agent:40:29) and C-F (agent:39:21); E is affiliated with
+B-E (agent:39:20). A and F have no observed receipt of the alternative.
+Overlapping membership therefore establishes a possible communication
+context, not delivery, consent, or a transfer of authority. C-D and
+E-F personal cooperation and C-E directed trust remain at T49.
+Neither constitution of the dissolved C-E group is governing.
+
+Select C's observed T49 alternative-norm stance change from the
+actual alternative branch journal
+`sha256:48404a542cb40a86267e4634be75985ad260afe6be5ec0ce1a69abf5a556e9bb`.
+Both continuations fork the exact T48 prefix
+`sha256:49e3ab0b7c5967eaed9589bfb4df9ca825d9673981dd17baaf4f42ba4a982242`
+and replay T49. At T50 C either forwards the exact earlier received
+alternative to A or sends no message. Prior contact between A and C
+is independent of their current cooperation edge. The earlier
+norm agent:10:23 was delivered from A to C. Both runs reuse the
+same local policies, fixed external ceilings and matched seeds.
+If A actually receives the forward, A may propose a linked charter
+in the distinct A-C organization when eligible and without a
+competing chosen motion. Its activity approval rule is unchanged.
+Independent constitutional votes, voluntary participation and the
+existing resolver determine subsequent outcomes. No old organizational
+authority or resources transfer by forwarding. No adoption, continued
+membership, support, or cooperation outcome is prescribed.
+
+Run through T56. Observe exact relay and receipt, linked norm
+positions, actual organization scopes and authority, member activity
+and personal relations. Verify exact inherited prefix, replayed
+receipt context, delivered intervention, independent authorization
+and parent isolation. A new charter requires its own organization
+and receipt reference; the C-E authority remains terminated.
+Retain post-dissolution-norm case, study, comparison JSON/HTML,
+manifest and branch journals in the existing artifact workflow.
+Replay parent: workspace-conduct-revision-alternative.json.
+The CI log summarizes actual steps; detailed evidence remains in
+the study artifact. This is a seeded local policy study, not an
+empirical causal finding or actual LLM inference. No production
+engine, observer schema, storage, evaluation model, dependency or
+CI workflow changes.
