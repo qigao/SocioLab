@@ -6772,6 +6772,52 @@ class AgentSocietyTest(unittest.TestCase):
                         "member_relationships":s["member_relationships"],
                         "norm_transition_indices":[r["transition_index"] for r in s["pair_norm_changes"]]}
                         for s in observed["steps"]]})
+            # Follow actual former members into later, independently formed
+            # organizations. Overlap is an observation, never succession.
+            regrouping_cases=[]
+            dissolved={}
+            first=branch_frames[0]["tick"]
+            for previous,frame in zip(branch_frames,branch_frames[1:]):
+                prior_groups={g["proposal_record_id"]:g for g in previous["collectives"]}
+                for group in frame["collectives"]:
+                    key=group["proposal_record_id"]
+                    prior=prior_groups.get(key)
+                    if prior is None or prior["status"]!="formed" or group["status"]!="dissolved":
+                        continue
+                    self.assertEqual(group["closed_tick"],frame["tick"])
+                    dissolved[key]={"organization":key,"last_formed_tick":previous["tick"],
+                        "last_formed_anchor":previous["journal_hash"],"former_roster":prior["members"],
+                        "closed_tick":frame["tick"],"closed_anchor":frame["journal_hash"]}
+                for index,formation in enumerate(frame["phenomena"]["transitions"]["organization_formations"]):
+                    founders=set(formation["founders"])
+                    earlier=[(key,row,sorted(founders.intersection(row["former_roster"])))
+                        for key,row in sorted(dissolved.items())
+                        if row["closed_tick"]<frame["tick"] and founders.intersection(row["former_roster"])]
+                    # Formation cases require the complete preproposal
+                    # baseline; this study is bounded by the retained window.
+                    if not earlier or formation["proposal_tick"]<=first:
+                        continue
+                    item=retain(frame,"organization_formations",index)
+                    self.assertEqual(item["observation"],formation)
+                    self.assertEqual(item["before"],branch_frames[formation["proposal_tick"]-1-first])
+                    sources=[]
+                    for key,closure,overlap in earlier:
+                        cohort=set(closure["former_roster"])
+                        trajectory=[]
+                        for observed in branch_frames[closure["last_formed_tick"]-first:frame["tick"]-first+1]:
+                            trajectory.append({"tick":observed["tick"],"anchor":observed["journal_hash"],
+                                "personal":[p for p in observed["personal"] if p["actor"] in cohort],
+                                "affiliations":[m for m in observed["organization_network"]["memberships"]
+                                    if m["person"] in cohort],
+                                "relationships":{layer:[edge for edge in observed["graphs"][graph]["edges"]
+                                    if cohort.intersection((edge["source"],edge["target"]))]
+                                    for layer,graph in (("cooperation","relation"),("trust","trust"))}})
+                        sources.append({**closure,"overlapping_founders":overlap,"trajectory":trajectory})
+                    regrouping_cases.append({"organization":formation["organization"],
+                        "proposal_tick":formation["proposal_tick"],"formation_tick":frame["tick"],
+                        "formation_anchor":frame["journal_hash"],"transition_index":index,
+                        "founders":formation["founders"],"case_hash":item["case_hash"],
+                        "previously_dissolved_organizations":sources})
             relay=next(((f,i,r) for f in branch_frames[1:]
                 for i,r in enumerate(f["phenomena"]["transitions"]["information_relays"])
                 if r["root_speech_act_record_id"]==carried_root and r["forward_count"]>=2),None)
@@ -6857,7 +6903,7 @@ class AgentSocietyTest(unittest.TestCase):
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
-                "baseline_pair_cases":baseline_pair_cases})
+                "baseline_pair_cases":baseline_pair_cases,"post_dissolution_formation_cases":regrouping_cases})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
