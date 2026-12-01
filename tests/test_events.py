@@ -58,6 +58,60 @@ def interaction(record_id="speech", **kwargs):
     }, **kwargs)
 
 
+def _expressed_pair_trajectories(frames,root):
+    """Research-only projection of explicit positions and actual personal ties."""
+    from itertools import combinations
+    profiles=[next((p for p in frame["phenomena"]["state"]["information_profiles"]
+        if p["information_record_id"]==root),None) for frame in frames]
+    scopes=[None if profile is None else next(s for s in profile["scopes"] if s["scope"]=="society")
+        for profile in profiles]
+    # Select pairs with actual definite expressions in the same observation.
+    # Keep every earlier/later frame, not just the agreeing or opposing ones.
+    pairs=sorted({pair for scope in scopes if scope is not None
+        for pair in combinations(sorted(scope["groups"]["endorse"]+scope["groups"]["disagree"]),2)})
+    result=[]
+    for pair in pairs:
+        trajectory=[]
+        for frame,profile,scope in zip(frames,profiles,scopes):
+            state=frame["phenomena"]["state"]
+            people={p["actor"] for p in frame["personal"]}
+            receipts={} if profile is None else {r["actor"]:r for r in profile["receptions"]}
+            positions={} if scope is None else {actor:bucket for bucket,actors in scope["groups"].items()
+                for actor in actors}
+            expressions={r["actor"]:r for r in state["expressed_information_stances"]
+                if r["information_record_id"]==root}
+            left,right=(positions.get(actor) for actor in pair)
+            comparison=("outside_population" if not set(pair)<=people else
+                "root_not_observed" if scope is None else
+                "same_definite_expression" if left==right and left in ("endorse","disagree") else
+                "opposed_definite_expressions" if {left,right}=={"endorse","disagree"} else
+                "not_both_definite")
+            changes=frame["phenomena"]["transitions"] if trajectory else None
+            refs={} if changes is None else {
+                "information_stance_changes":[i for i,r in enumerate(changes["information_stance_changes"])
+                    if r["information_record_id"]==root and r["actor"] in pair],
+                "information_group_changes":[i for i,r in enumerate(changes["information_group_changes"])
+                    if r["information_record_id"]==root and (list(pair) in r["converged_pairs"]
+                        or list(pair) in r["diverged_pairs"])],
+                "relationship_changes":[i for i,r in enumerate(changes["relationship_changes"])
+                    if {r["source"],r["target"]}==set(pair)],
+                "organization_membership_changes":[i for i,r in enumerate(changes["organization_membership_changes"])
+                    if r["person"] in pair],
+                "actor_evolution":[i for i,r in enumerate(changes["actor_evolution"]) if r["actor"] in pair]}
+            trajectory.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                "comparison":comparison,
+                "people":[{"actor":a,"active":a in people,"position":positions.get(a),
+                    "receipt":receipts.get(a),"expression":expressions.get(a),
+                    "affiliations":[m["organization"] for m in frame["organization_network"]["memberships"]
+                        if m["person"]==a]} for a in pair],
+                "relationships":{layer:[e for e in frame["graphs"][graph]["edges"]
+                    if {e["source"],e["target"]}==set(pair)]
+                    for layer,graph in (("cooperation","relation"),("trust","trust"))},
+                "transition_indices":refs})
+        result.append({"actors":list(pair),"steps":trajectory})
+    return {"information_record_id":root,"pairs":result}
+
+
 class _ExternalRun:
     """Test-only external commit receiver; no production storage backend."""
     def __init__(self):
@@ -1831,6 +1885,30 @@ class AgentSocietyTest(unittest.TestCase):
         html=render_society_html(report)
         self.assertIn("Explicit norm alternatives",html)
         self.assertIn("Norm alternative evolution",html)
+        original_study=_expressed_pair_trajectories(frames,root["speech_act_record_id"])
+        alternative_study=_expressed_pair_trajectories(frames,other["speech_act_record_id"])
+        original_pairs={tuple(row["actors"]):row["steps"] for row in original_study["pairs"]}
+        bc=original_pairs["B","C"]
+        bd=original_pairs["B","D"]
+        self.assertEqual(bc[3]["comparison"],"same_definite_expression")
+        self.assertEqual(bc[5]["comparison"],"opposed_definite_expressions")
+        self.assertTrue(bc[3]["relationships"]["cooperation"])
+        self.assertEqual(bc[3]["relationships"]["cooperation"],bc[5]["relationships"]["cooperation"])
+        self.assertEqual(bd[4]["comparison"],"opposed_definite_expressions")
+        self.assertTrue(bd[4]["relationships"]["cooperation"])
+        self.assertTrue(bd[4]["relationships"]["trust"])
+        self.assertEqual(bd[5]["comparison"],"opposed_definite_expressions")
+        self.assertEqual(bd[5]["relationships"],{"cooperation":[],"trust":[]})
+        self.assertEqual(len(bd[5]["transition_indices"]["relationship_changes"]),2)
+        self.assertEqual(bd[7]["comparison"],"outside_population")
+        study={"actual_model_inference":False,"journal_hash":journal.content_hash,
+            "original":original_study,"alternative":alternative_study,"selected_case_hash":case["case_hash"]}
+        print("AGENT_NORM_EXPRESSION_RELATIONSHIP_JSON="+json.dumps(study,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            Path(output_dir).mkdir(parents=True,exist_ok=True)
+            (Path(output_dir)/"norm-expression-relationships.json").write_text(
+                json.dumps(study,sort_keys=True,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
     def test_expressed_information_stances_restatement_and_revision(self):
@@ -2074,7 +2152,26 @@ class AgentSocietyTest(unittest.TestCase):
             society.advance_society(prefixes[1],{"reading":institution},
                 {a:unauthorized if a=="C" else idle for a in actors},
                 bodies=prior_bodies,received_at=LATER)
+        pair_study=_expressed_pair_trajectories(frames,root)
+        bc=next(r["steps"] for r in pair_study["pairs"] if r["actors"]==["B","C"])
+        self.assertEqual([bc[t]["comparison"] for t in (3,4,5,7,8,9)],
+            ["opposed_definite_expressions","same_definite_expression","not_both_definite",
+             "same_definite_expression","opposed_definite_expressions","outside_population"])
+        self.assertEqual(len(bc[4]["transition_indices"]["information_group_changes"]),2)
+        self.assertEqual(len(bc[8]["transition_indices"]["information_group_changes"]),2)
+        self.assertTrue(all(not row["relationships"]["cooperation"] for row in bc))
+        self.assertEqual(bc[3]["relationships"]["trust"],bc[8]["relationships"]["trust"])
+        self.assertTrue(bc[3]["relationships"]["trust"])
+        study={"actual_model_inference":False,"journal_hash":journal.content_hash,
+            "original":pair_study,"restated":_expressed_pair_trajectories(frames,restated["speech_act_record_id"]),
+            "group_case_hash":group_case["case_hash"],"stance_case_hash":case["case_hash"]}
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            Path(output_dir).mkdir(parents=True,exist_ok=True)
+            (Path(output_dir)/"information-expression-relationships.json").write_text(
+                json.dumps(study,sort_keys=True,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
         print("AGENT_INFORMATION_STANCE_JSON="+json.dumps({"actual_model_inference":False,
+            "pair_trajectories":study,
             "original_information":root,"restated_information":restated["speech_act_record_id"],
             "stance_changes":[{"tick":tick,"changes":changed(tick)} for tick in range(1,10)],
             "group_changes":[{"tick":tick,"changes":changes(tick)} for tick in range(1,10)],
