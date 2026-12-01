@@ -552,3 +552,40 @@ and anchored case selection on the actual journal. The CI artifact contains
 observations, catalog and an example observed case if one exists; it does
 not make any particular emergence a passing criterion. Actual local LLM
 experiments remain distinct from this deterministic validation fixture.
+
+## S3f.2: Observed membership/cooperation divergence study
+
+The realized S3f.1 run [CI #219](https://github.com/qigao/SocioLab/actions/runs/46616255225)
+(HEAD `94e9267e`, [artifact 15470397568](https://github.com/qigao/SocioLab/actions/runs/46616255225/artifacts/15470397568))
+is a seeded reactive simulation, not actual LLM inference. The retained
+journal hash is `sha256:7803ab7f1e05057edd3c2c22fda1bf77220dff4048ab5a6ffbf529e8e1a772c0`.
+The six-person society reached four cooperation ties, fifteen directed
+trust ties and two formed organizations at T16. These are observations,
+not success criteria.
+
+The selected case is T9, `cross_layer_evolution`, index 0, anchor
+`sha256:b4b7868c611eec8749ea196d0dc74ede3a483a9243feb5393abaa5ea0e1279c3`.
+The exact pre-case anchor (T8) is
+`sha256:e95fbc8928f56e5fd59a71c1a3e758d80070bfc06a4655a45a0c2deab6131f3e`.
+At T8 A and C separately proposed groups inviting D (agent:8:30 and
+agent:8:31). D accepted both at T9 (agent:9:16 and agent:9:17), while
+withdrawing the A-D cooperation tie (agent:9:20). At T10 A-D membership
+remained formed; at T11 A withdrew from the group (agent:11:38), dissolving
+it, and A-D actual cooperation returned (agent:11:43). Membership and
+personal cooperation do not require simultaneous evolution.
+
+The follow-up study forks the actual pre-case prefix at T8. Two runs vary
+only D's initial accept/reject decision for A's existing proposal, then
+execute six rounds of independent state-reactive decisions. Both use
+fixed external opportunity ceilings from T8 and identical per-role,
+subject and tick random seeds, with no adaptive environment agent during
+the fork. This is an explicit changed research condition, not a replay
+of the parent's later environment or RNG state. No result topology,
+organization count, or relative success is prescribed. The test verifies
+exact inherited prefix, intervention delivery, aligned replay and
+unchanged parent, rather than requiring any subsequent emergence.
+
+The existing CI artifact retains consent-case.json, consent-study.json,
+consent-comparison.json/html, branch journals and consent-manifest.json.
+The existing `society compare` command replays the retained branches.
+No new runtime, observer schema, model evaluation, or storage is introduced.

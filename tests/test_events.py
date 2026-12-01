@@ -5102,17 +5102,100 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(SocietyObserver().refresh(journal),report)
         self.assertEqual(evidence["provider"],ReactiveProvider.identity)
         catalog=experiments.discover_phenomena(journal)
-        # Discover actual observations after the run; no particular social
-        # outcome is a passing requirement.
-        cases=[]
-        for candidate in catalog["candidates"][:1]:
-            selector={k:candidate[k] for k in ("tick","kind","index","anchor")}
-            case=experiments.select_phenomenon(journal,**selector)
-            fork,_,lineage=experiments.fork_phenomenon_experiment(journal,case,
-                run_id="open-workspace-observed-case",bodies=evidence["bodies"])
-            self.assertEqual(len(fork.records),case["before"]["receipt_cutoff"])
-            self.assertFalse(lineage["future_source_records_inherited"])
-            cases.append(case)
+        # S3f.2 is a researcher-selected study of an actually observed
+        # S3f.1 case, not an expected topology for arbitrary agent runs.
+        # CI #219, exact source HEAD 94e9267e: at T9 D accepts A's
+        # pending group while withdrawing their personal cooperation.
+        candidate=next(c for c in catalog["candidates"]
+            if c["tick"]==9 and c["kind"]=="cross_layer_evolution"
+            and c["observation"]["relationship"]["layer"]=="cooperation"
+            and c["observation"]["actors"]==["A","D"])
+        selector={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selector)
+        self.assertEqual(case["before"]["tick"],8)
+        group=next(g for g in case["before"]["collectives"]
+            if g["proposer"]=="A" and g["status"]=="pending")
+        group_id=group["proposal_record_id"]
+        self.assertIn(group_id,case["observation"]["organizations"])
+        self.assertTrue(any(g["proposal_record_id"]==group_id and g["status"]=="formed"
+            for g in case["after"]["collectives"]))
+        self.assertTrue(any(r["kind"]=="relation.changed" and r["payload"]["layer"]=="cooperation"
+            and {r["payload"]["source"],r["payload"]["target"]}=={"A","D"}
+            and r["payload"]["strength"]==0 for r in case["after"]["events"]))
+        # Hold the last observed external opportunity ceilings fixed for
+        # both branches. The existing scenario executor does not run an
+        # adaptive environment policy. Change only D's first consent;
+        # subsequent choices respond to each branch's own observations.
+        # Per-role/subject/tick seeds avoid shared mutable random state
+        # and different numbers of calls shifting other actors' draws.
+        from sociolab import agent_society as society
+        baseline=case["before"]
+        ceilings=baseline["environment"]["institution_limits"]
+        first_tick=baseline["tick"]+1
+        def scenario(consent):
+            provider=ReactiveProvider()
+            def decide(role,subject,tick,context):
+                provider.random=Random("workspace-case-27:"+role+":"+subject+":"+str(tick))
+                return provider.decide(role,subject,tick,context,None)[0]
+            def personal(view):
+                actor,tick=view["actor"],view["tick"]
+                value=decide("personal",actor,tick,{"perception":view})
+                if actor=="D" and tick==first_tick:
+                    value["collective_responses"][group_id]=consent
+                return value
+            def social(name):
+                def offer(dataset,tick,context):
+                    observed=society.observe_society(dataset,tick-1)
+                    actors=sorted(observed["behavior"])
+                    limits=ceilings[name]
+                    value=decide("social",name,tick,{"actors":actors,
+                        "cooperation_edges":sorted([sorted(edge)
+                            for edge in observed["relation"].to_graph().edges]),
+                        **limits})
+                    return llm._social_offer(value,actors,limits)
+                return offer
+            return {"run_id":"workspace-consent-"+consent,
+                "description":"D "+consent+"s the pending proposal by A in the first round; subsequent choices are reactive",
+                "social_policies":{name:social(name) for name in ceilings},
+                "personal_policies":{a:personal for a in config["personal_agents"]},
+                "organization_policy":None}
+        specs=[scenario("accept"),scenario("reject")]
+        parent_hash=journal.content_hash
+        artifacts,comparison=experiments.run_phenomenon_scenarios(journal,case,
+            bodies=evidence["bodies"],scenarios=specs,rounds=6,received_at=LATER)
+        saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(journal,case,
+            scenarios=saved,rounds=6),comparison)
+        self.assertEqual(journal.content_hash,parent_hash)
+        branch_summaries=[]
+        for consent,artifact,branch in zip(("accept","reject"),artifacts,comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],baseline["journal_hash"])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            self.assertEqual(len(branch["frames"]),7)
+            self.assertEqual(artifact["journal"].records[:baseline["receipt_cutoff"]],
+                journal.records[:baseline["receipt_cutoff"]])
+            self.assertTrue(any(r["kind"]=="collective.response.observed"
+                and r["payload"]["actor"]=="D" and r["payload"]["proposal_record_id"]==group_id
+                and r["payload"]["response"]==consent for r in branch["frames"][1]["events"]))
+            branch_summaries.append({"run_id":artifact["run_id"],
+                "journal_hash":artifact["journal"].content_hash,
+                "ticks":[frame["tick"] for frame in branch["frames"]],
+                "group_status":[next(g["status"] for g in frame["collectives"]
+                    if g["proposal_record_id"]==group_id) for frame in branch["frames"]],
+                "AD_cooperation":[any({r["source"],r["target"]}=={"A","D"}
+                    for r in frame["graphs"]["relation"]["edges"]) for frame in branch["frames"]],
+                "cooperation_edges":[len(frame["graphs"]["relation"]["edges"]) for frame in branch["frames"]],
+                "trust_edges":[len(frame["graphs"]["trust"]["edges"]) for frame in branch["frames"]],
+                "formed_organizations":[sum(g["status"]=="formed" for g in frame["collectives"])
+                    for frame in branch["frames"]]})
+        study={"actual_model_inference":False,"source_case":selector,"case_hash":case["case_hash"],
+            "source_prefix_hash":baseline["journal_hash"],"source_journal_hash":parent_hash,
+            "group_id":group_id,"fixed_external_ceilings":ceilings,
+            "intervention":"one first-round consent by D; later state-reactive decisions",
+            "randomness":"independent provider state, matched role/subject/tick seeds",
+            "comparison_hash":comparison["comparison_hash"],"branches":branch_summaries}
+        print("AGENT_WORKSPACE_CONSENT_STUDY_JSON="+json.dumps(study,sort_keys=True),flush=True)
+        cases=[case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -5129,10 +5212,24 @@ class AgentSocietyTest(unittest.TestCase):
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
                     ("observation.json",report),("phenomena.json",catalog),("cases.json",cases),
-                    ("fixture-private-evidence.json",evidence)):
+                    ("fixture-private-evidence.json",evidence),("consent-study.json",study),
+                    ("consent-comparison.json",comparison)):
                 (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
                     indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (root/"observer.html").write_text(render_society_html(report),encoding="utf-8")
+            (root/"consent-comparison.html").write_text(render_society_html(comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"consent-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":6,"scenarios":manifest},
+                sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"consent-case.json").write_text(json.dumps(case,sort_keys=True,
+                ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
     def test_shared_prefix_divergence_preserves_branch_local_identities(self):
