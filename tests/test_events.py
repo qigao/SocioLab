@@ -5806,7 +5806,116 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"C forwards exact received D norm to E or sends no message; independent receipt-based E proposal and votes",
             "branches":transfer_branches}
         print("AGENT_WORKSPACE_NORM_TRANSFER_STUDY_JSON="+json.dumps(transfer_study,sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case]
+        # S3f.11: in CI #237 the actual norm-linked proposal by E
+        # receives C's approval and E's rejection at T34. Select the
+        # observed norm interval starting immediately before those votes.
+        authorization_source=transfer_artifacts[0]["journal"]
+        authorization_source_hash=authorization_source.content_hash
+        authorization_frames={f["tick"]:f for f in transfer_comparison["scenarios"][0]["frames"]}
+        pending=next(r for r in authorization_frames[33]["phenomena"]["state"]["norm_institutionalizations"]
+            if r["organization"]==ce_id and r["norm"]["record_id"]==transfer_root)
+        motion_id=pending["motion_record_id"]
+        self.assertEqual((pending["proposer"],pending["status"]),("E","pending"))
+        rejected=next(r for r in authorization_frames[34]["phenomena"]["state"]["norm_institutionalizations"]
+            if r["motion_record_id"]==motion_id)
+        self.assertEqual(rejected["status"],"rejected")
+        self.assertTrue(rejected["votes"]["C"]["approve"])
+        self.assertFalse(rejected["votes"]["E"]["approve"])
+        roots=sorted(p["information_record_id"] for p in authorization_frames[35]["phenomena"]["state"]["information_profiles"]
+            if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+        authorization_case=experiments.select_phenomenon(authorization_source,tick=35,
+            kind="norm_sequence",index=roots.index(transfer_root),
+            anchor=authorization_frames[35]["journal_hash"],start_tick=33)
+        self.assertEqual(authorization_case["before"],authorization_frames[33])
+        def authorization_scenario(approve):
+            spec=transfer_scenario(True)
+            spec["run_id"]="workspace-norm-authorization-"+("approve" if approve else "reject")
+            spec["description"]="E "+("approves" if approve else "rejects")+" its pending norm-linked constitution at T34"
+            original=spec["personal_policies"]["E"]
+            def personal(view):
+                value=original(view)
+                if view["tick"]==34:
+                    group=next(g for g in view["collectives"] if g["proposal_record_id"]==ce_id)
+                    self.assertIn(motion_id,group["allowed_motion_votes"])
+                    value["collective_votes"][motion_id]={"approve":approve,"resource_units":0}
+                return value
+            spec["personal_policies"]["E"]=personal
+            return spec
+        authorization_rounds=8
+        authorization_artifacts,authorization_comparison=experiments.run_phenomenon_scenarios(
+            authorization_source,authorization_case,bodies=transfer_artifacts[0]["bodies"],
+            scenarios=[authorization_scenario(True),authorization_scenario(False)],
+            rounds=authorization_rounds,received_at=LATER)
+        authorization_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")}
+            for a in authorization_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(authorization_source,authorization_case,
+            scenarios=authorization_saved,rounds=authorization_rounds),authorization_comparison)
+        self.assertEqual(authorization_source.content_hash,authorization_source_hash)
+        authorization_branches=[]
+        for approve,artifact,branch in zip((True,False),authorization_artifacts,authorization_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],authorization_frames[33]["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:authorization_frames[33]["receipt_cutoff"]],
+                authorization_source.records[:authorization_frames[33]["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            frames={f["tick"]:f for f in branch["frames"]}
+            self.assertEqual(sorted(frames),list(range(33,42)))
+            ballot=next(e for e in frames[34]["events"] if e["kind"]=="collective.vote.observed"
+                and e["payload"]["motion_record_id"]==motion_id and e["payload"]["actor"]=="E")
+            self.assertEqual((ballot["payload"]["approve"],ballot["payload"]["resource_units"]),(approve,0))
+            root_ids=sorted(p["information_record_id"] for p in frames[41]["phenomena"]["state"]["information_profiles"]
+                if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+            interval=experiments.select_phenomenon(artifact["journal"],tick=41,kind="norm_sequence",
+                index=root_ids.index(transfer_root),anchor=frames[41]["journal_hash"],start_tick=33)
+            rows=[]
+            for step in interval["observation"]["steps"]:
+                frame=frames[step["tick"]]
+                group=next(g for g in frame["collectives"] if g["proposal_record_id"]==ce_id)
+                authority=next(r for r in frame["phenomena"]["state"]["norm_institutionalizations"]
+                    if r["motion_record_id"]==motion_id)
+                self.assertEqual(authority["governing"],group["status"]=="formed"
+                    and group["constitution_record_id"]==motion_id)
+                if authority["approved_tick"] is not None:
+                    self.assertEqual(set(authority["votes"]),set(authority["electorate"]))
+                    self.assertTrue(all(v["approve"] and v["resource_units"]==0
+                        for v in authority["votes"].values()))
+                change=frame["phenomena"]["transitions"] if frame["tick"]>33 else None
+                feedback=[] if change is None else [a for a in change["organization_activity_feedback"]
+                    if ce_id in a["execution"]["organizations"]]
+                all_motions={m["motion_record_id"]:m for g in frame["collectives"] for m in g["motions"]}
+                executions=[]
+                for item in feedback:
+                    execution=item["execution"]
+                    governing_record=all_motions[execution["authority_record_id"]]["constitution_record_id"]
+                    # Link to the actual authorization of each activity,
+                    # not to a constitution merely present in this frame.
+                    executions.append({"constitution_record_id":governing_record,
+                        "uses_selected_constitution":governing_record==motion_id,"observation":item})
+                linked=[r["activity_feedback"] for r in step["institutional_changes"]
+                    if r["after"]["motion_record_id"]==motion_id and r["activity_feedback"] is not None]
+                self.assertEqual(linked,[r["observation"] for r in executions if r["uses_selected_constitution"]])
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "organization":group,"selected_authority":authority,
+                    "activity_feedback":executions,"norm_profile":step["profile"],
+                    "expressions":step["expressions"],"institutional_changes":step["institutional_changes"],
+                    "diffusion_changes":step["diffusion_changes"],
+                    "personal":[p for p in frame["personal"] if p["actor"] in ("C","E")],
+                    "cooperation":[e for e in frame["graphs"]["relation"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))],
+                    "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))]})
+            authorization_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                "intervention_vote_record_id":ballot["record_id"],
+                "authority_intervals":interval["observation"]["authority_intervals"],"steps":rows})
+        authorization_study={"actual_model_inference":False,"source_journal_hash":authorization_source_hash,
+            "source_prefix_hash":authorization_frames[33]["journal_hash"],
+            "observed_rejection_anchor":authorization_frames[34]["journal_hash"],
+            "case_hash":authorization_case["case_hash"],"comparison_hash":authorization_comparison["comparison_hash"],
+            "organization":ce_id,"root":transfer_root,"motion_record_id":motion_id,
+            "fixed_external_ceilings":ceilings,"intervention_tick":34,
+            "intervention":"E approves or rejects its pending constitution; other votes and later decisions remain reactive",
+            "branches":authorization_branches}
+        print("AGENT_WORKSPACE_NORM_AUTHORIZATION_STUDY_JSON="+json.dumps(authorization_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -5908,6 +6017,25 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"norm-transfer-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":transfer_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("norm-authorization-case.json",authorization_case),
+                    ("norm-authorization-study.json",authorization_study),
+                    ("norm-authorization-comparison.json",authorization_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"norm-authorization-comparison.html").write_text(
+                render_society_html(authorization_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in authorization_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"norm-authorization-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":authorization_rounds,
                 "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 

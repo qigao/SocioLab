@@ -911,3 +911,51 @@ isolation, authority provenance and independent replay. This is a
 seeded local policy simulation, not actual LLM inference or empirical
 causal evidence. No production engine, observer schema, persistence,
 model evaluation, dependency or CI workflow changes.
+
+## S3f.11: Independent authorization and subsequent social evolution
+
+Source: [CI #237](https://github.com/qigao/SocioLab/actions/runs/46630910046)
+at HEAD `4a9d66c9d6bfc84e3252f2b7d7fe785a1e315bee`,
+[artifact 15478143109](https://github.com/qigao/SocioLab/actions/runs/46630910046/artifacts/15478143109).
+Historical comparison hash:
+`sha256:129b11922b3b006f3dbc0de88556f6e5c1dd1b87e6d3c7153d08295b09beb34d`.
+In the forward branch, C delivers D's T18 norm to E at T30
+(agent:30:16). E has a receipt but no observed expressed stance through
+T35; C remains uncertain. Both branches ratify a member activity at T31
+and execute it at T32. E proposes a norm-linked constitution at T33
+(agent:33:25), referencing the exact forward. C votes approve at T34
+(agent:34:27), E votes reject (agent:34:28). No governing interval
+begins, and the founding constitution remains in force. In the silent
+branch no linked proposal occurs. A separate activity proposed at T34
+is rejected at T35. C and E remain members in both runs, without
+a C-E cooperation edge. At T35 C-F cooperation appears in both.
+The seeded policy does not establish a motive for E's change in
+position; it samples votes independently of initiating a proposal.
+
+Select the existing norm_sequence from T33 to T35 in the actual
+forward-branch journal
+`sha256:a41f61d5395a95bb42f2f2b149b15250508145df2cd4fe6b68185a5ddc237f36`.
+Fork the exact T33 prefix
+`sha256:2a73b8865dfe1bf953bf9c82deebf1c120e4203db5a68b49a6959245a0156de8`.
+Both continuations inherit the pending motion and receipt chain. At
+T34 vary only E's vote on that motion, approve versus reject. C's
+vote and all subsequent choices use the same local reactive policy,
+fixed external ceilings and matched seeds. The existing resolver
+determines ratification, continuing authority, and subsequent actions.
+Run through T41, retaining actual governing intervals, expressions,
+membership, personal states and relations. For activities, trace the
+execution authority back to its own motion's constitution_record_id;
+do not treat unrelated activity or next-round feedback as a new
+execution under the selected constitution. Check the existing norm
+observer's exact links against canonical activity feedback.
+
+Retain norm-authorization case, study, comparison JSON/HTML, manifest
+and branch journals in the existing artifact workflow. Replay parent:
+workspace-norm-transfer-forward.json. Verify exact prefix, isolated
+parent, intervention vote, actual authority provenance and replay.
+No required downstream topology, behavior, expression or execution
+outcome. The local seeded policies do not interpret the new charter's
+natural language; a ratified charter is not proof of compliance or
+causal effect. This is not actual LLM inference or empirical evidence.
+No production engine, observer schema, storage, model evaluation,
+dependency or CI workflow changes.
