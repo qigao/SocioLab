@@ -659,7 +659,7 @@ def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
     return fork,_inherited_bodies(prior,lineage,bodies),lineage
 
 
-SCENARIOS="sociolab.society-scenario-observation.v12"
+SCENARIOS="sociolab.society-scenario-observation.v13"
 MAX_SCENARIOS=8
 MAX_EXPERIMENT_ROUNDS=32
 
@@ -724,6 +724,42 @@ def _scenario_divergence(baseline,observed,rounds):
             "status":g["status"],"members":roster(g["members"]),
             "charter":g["charter"],"activity_rule":g["activity_rule"],"treasury":g["treasury"]}
             for g in frame["collectives"] if g["proposal_record_id"] in organizations}
+        # Distinguish three actual organizational network projections.
+        # An unformed or dissolved inherited endpoint is not an isolated
+        # formed organization. Do not infer inter-organization relations.
+        structures={}
+        formed={key for key,g in groups.items() if g["status"]=="formed"}
+        for layer,row in state["organization_structure"].items():
+            components=[sorted(formed.intersection(c["members"])) for c in row["components"]
+                if formed.intersection(c["members"])]
+            components.extend([key] for key in row["isolated_organizations"] if key in formed)
+            structures[layer]={"formed_organizations":sorted(formed),
+                "components":sorted(components),
+                "ties":sorted(tie for c in row["components"] for tie in c["ties"] if set(tie)<=formed)}
+        # Compare realized execution observations by inherited organization,
+        # not by newly generated motion or activity IDs. Keep those exact
+        # identities in the original branch frame and separate local refs.
+        activities={}
+        execution_refs=[]
+        change=frame["phenomena"]["transitions"]
+        if change is not None:
+            for i,row in enumerate(change["organization_activity_feedback"]):
+                if row["phase"]!="execution":
+                    continue
+                execution=row["execution"]
+                parties=[{"record_id":key,"run_id":None if key in organizations else run}
+                    for key in sorted(execution["organizations"])]
+                outcome={k:execution[k] for k in ("authority_kind","activity_type","status",
+                    "resource_budget","resource_used")}
+                outcome.update(organizations=parties,invited=roster(execution["invited"]),
+                    attended=roster(execution["attended"]))
+                for key in sorted(organizations.intersection(execution["organizations"])):
+                    activities.setdefault(key,[]).append(outcome)
+                execution_refs.append({"transition_index":i,
+                    "execution_record_id":execution["execution_record_id"],
+                    "authority_record_id":execution["authority_record_id"]})
+        for rows in activities.values():
+            rows.sort(key=content_hash)
         positions={}
         for p in state["information_profiles"]:
             key=p["information_record_id"]
@@ -751,8 +787,10 @@ def _scenario_divergence(baseline,observed,rounds):
                 for g in frame["collectives"] if g["proposal_record_id"] not in organizations],
             "norms":[{"record_id":p["information_record_id"],"root_act":p["root_act"]}
                 for p in state["information_profiles"] if p["root_act"] in society.NORM_PROPOSAL_ACTS
-                and p["information_record_id"] not in norms]}
+                and p["information_record_id"] not in norms],
+            "organization_execution_refs":execution_refs}
         return {"personal":personal,"relationships":relationships,"organizations":groups,
+            "organization_structures":structures,"organization_activities":activities,
             "norm_positions":positions,"external_institutions":external,
             "components":state["components"],"local":local,"anchor":frame["journal_hash"]}
 
@@ -783,6 +821,10 @@ def _scenario_divergence(baseline,observed,rounds):
                 "personal":differences(a["personal"],b["personal"],lambda k:{"actor":k}),
                 "relationships":differences(left,right,lambda k:dict(zip(("layer","source","target"),k))),
                 "organizations":differences(a["organizations"],b["organizations"],lambda k:{"record_id":k}),
+                "organization_structures":differences(a["organization_structures"],b["organization_structures"],
+                    lambda k:{"layer":k}),
+                "organization_activities":differences(a["organization_activities"],b["organization_activities"],
+                    lambda k:{"record_id":k}),
                 "norm_positions":differences(
                     {k:v for k,v in a["norm_positions"].items() if k[1] in common},
                     {k:v for k,v in b["norm_positions"].items() if k[1] in common},

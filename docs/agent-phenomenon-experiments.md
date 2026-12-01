@@ -589,3 +589,51 @@ The existing CI artifact retains consent-case.json, consent-study.json,
 consent-comparison.json/html, branch journals and consent-manifest.json.
 The existing `society compare` command replays the retained branches.
 No new runtime, observer schema, model evaluation, or storage is introduced.
+
+## S3f.3: Observed governance and personal network divergence
+
+The completed [CI #221](https://github.com/qigao/SocioLab/actions/runs/46617358616)
+(HEAD `d50b6cfe`, [artifact 15470203585](https://github.com/qigao/SocioLab/actions/runs/46617358616/artifacts/15470203585))
+contains both actual simulated branch journals and the v12 comparison.
+Its comparison hash is `sha256:da776a6b94795c239ef3497959827499baf01e6c629c72971110e06031dbfaa7`.
+This is one paired seeded simulation, not LLM inference or an empirical
+causal finding. Both branches have fixed external opportunity ceilings.
+
+The complete cooperation edge sets match at every observed tick, T8–T14.
+A-D cooperation disappears at T9 in both, while the inherited A-D group
+(agent:8:30) forms only in the accept branch. At T10 both networks acquire
+B-E cooperation. They retain A-C, B-D, B-E and C-D through T14. The
+accept branch has D simultaneously affiliated with the A-D and C-D groups;
+the actual shared-membership projection retains their connecting edge from
+T9 through T14. The reject branch never has that projection. The existing
+v12 comparison shows organizational differences from elapsed 1 and personal
+relationship differences only at elapsed 6: directed trust A→C appears
+with strength 2 in reject at T14 (agent:14:22), absent in accept. The
+compared personal state and inherited norm positions do not diverge.
+
+Governance paths, grounded in run-scoped event records:
+
+- Reject: C proposes a member activity in the C-D group (agent:10:27).
+  C and D approve at T11 (agent:11:18, agent:11:19), each pledging one
+  unit. At T12 the motion executes (agent:12:26; opportunity
+  agent:12:19), but no member attends. Two units remain available.
+- Accept: D proposes a member activity in the A-D group (agent:12:27).
+  A and D approve at T13 (agent:13:12, agent:13:13), each pledging one
+  unit. At T14 the motion executes (agent:14:18; opportunity
+  agent:14:11); A attends, D does not, one unit is spent and one remains.
+- In both branches E leaves the B-E organization at T12, dissolving it.
+  Its personal cooperation tie remains. This is another observed
+  distinction between membership, governance and interpersonal relations.
+
+These paths motivate comparing the existing organization structure layers
+and realized execution outcomes explicitly, rather than judging the
+branches by cooperation counts or adding a performance score. The v13
+comparison projects each existing layer onto inherited formed organizations
+(retaining connectivity through other formed organizations), and compares
+realized activity outcome observations associated with inherited groups.
+Branch-local executions retain exact transition indices and authority IDs;
+new motion or activity IDs are not matched across branches. No next-round
+feedback is counted as another execution. The underlying decisions,
+observation state and experiment execution are unchanged. Replay the
+original journals with the current comparison implementation to obtain
+v13; the v12 source artifact and its hash remain historical evidence.

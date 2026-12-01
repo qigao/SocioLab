@@ -5167,6 +5167,43 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(experiments.compare_phenomenon_scenarios(journal,case,
             scenarios=saved,rounds=6),comparison)
         self.assertEqual(journal.content_hash,parent_hash)
+        # Compare the actual committed organization projections and execution
+        # observations. No particular follow-up result is a policy target.
+        divergence=comparison["divergence"]
+        inherited=set(divergence["shared_prefix"]["organizations"])
+        for row,left,right in zip(divergence["aligned"],comparison["scenarios"][0]["frames"],
+                comparison["scenarios"][1]["frames"]):
+            pair=row["pairs"][0]["differences"]
+            structure_differences={d["layer"]:d for d in pair["organization_structures"]}
+            for layer in left["phenomena"]["state"]["organization_structure"]:
+                values=[]
+                for frame in (left,right):
+                    formed={g["proposal_record_id"] for g in frame["collectives"]
+                        if g["status"]=="formed" and g["proposal_record_id"] in inherited}
+                    structure=frame["phenomena"]["state"]["organization_structure"][layer]
+                    components=sorted([sorted(formed.intersection(c["members"]))
+                        for c in structure["components"] if formed.intersection(c["members"])]
+                        + [[key] for key in structure["isolated_organizations"] if key in formed])
+                    values.append({"formed_organizations":sorted(formed),"components":components,
+                        "ties":sorted(t for c in structure["components"] for t in c["ties"] if set(t)<=formed)})
+                self.assertEqual(structure_differences.get(layer),None if values[0]==values[1] else
+                    {"layer":layer,"left":values[0],"right":values[1]})
+            for frame,local in zip((left,right),row["branch_local_observations"]):
+                feedback=frame["phenomena"]["transitions"]["organization_activity_feedback"]
+                self.assertEqual([r["execution_record_id"] for r in local["organization_execution_refs"]],
+                    [a["execution"]["execution_record_id"] for a in feedback if a["phase"]=="execution"])
+                for ref in local["organization_execution_refs"]:
+                    self.assertEqual(feedback[ref["transition_index"]]["execution"]["authority_record_id"],
+                        ref["authority_record_id"])
+            # Empty follow-up feedback is not a second execution, and
+            # identical outcome values are not evidence of a shared ID.
+            for diff in pair["organization_activities"]:
+                for side,frame in (("left",left),("right",right)):
+                    expected=[a["execution"] for a in frame["phenomena"]["transitions"]["organization_activity_feedback"]
+                        if a["phase"]=="execution" and diff["record_id"] in a["execution"]["organizations"]]
+                    actual=diff[side] or []
+                    self.assertEqual(sorted((a["status"],a["resource_used"]) for a in actual),
+                        sorted((a["status"],a["resource_used"]) for a in expected))
         branch_summaries=[]
         for consent,artifact,branch in zip(("accept","reject"),artifacts,comparison["scenarios"]):
             self.assertEqual(artifact["lineage"]["source_prefix_hash"],baseline["journal_hash"])
