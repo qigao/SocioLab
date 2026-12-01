@@ -135,8 +135,8 @@ class SocietyState:
         return staged
 
     def snapshots(self,dataset,views,cutoff):
-        # Complete provenance/hash metadata is constructed once and shared
-        # across all six independently materialized network layers.
+        # Share an immutable receipt-prefix reference across all layers;
+        # graph consumers need not materialize the provenance history.
         prefix=_snapshot_prefix(dataset,None,cutoff)
         entities={a:"person" for a in self.known}
         membership=[r for rows in self.membership.values() for r in rows]

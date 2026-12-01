@@ -1221,3 +1221,32 @@ history and lazy snapshot provenance remain separate work. Full explicit
 report export intentionally remains available. The durable journal/evidence
 schema, complete observation and update schemas, and 255-round limit are
 unchanged.
+
+
+### S2b.6d.3e.2 — lazy snapshot provenance and incremental record-array hash
+
+The admitted simulation receipt file stores the exact canonical projection
+of each record's provenance metadata alongside its canonical receipt.
+The EventDataset retains an incremental SHA-256 context for the record
+array as well as the original journal envelope, so current-head
+known_records_hash and journal hash require no historical receipt scan.
+Historical cutoff hashes stream canonical bytes. Branch cutoffs keep
+their own hash contexts.
+
+All owned society network snapshots reference the same immutable
+admitted receipt prefix. The existing snapshot validator checks selected
+effective assertions and coverage evidence through the admitted
+receipt/fact indexes; external serialized snapshots still require
+complete independent provenance validation. A lazy snapshot stores
+only its other validated JSON fields and the prefix reference.
+provenance_page reads up to 64 detached metadata rows; explicit
+to_dict exports the complete original snapshot format. Graph access,
+policy inputs and observer frames do not expand the provenance history.
+
+The original exact snapshot content hash is preserved by streaming the
+canonical metadata array into the canonical snapshot serialization.
+Unlike the record-array hash, the full snapshot hash still needs a
+historical metadata scan because changing current graph fields changes
+the SHA-256 prefix. No constant-time full snapshot hash or total memory
+bound is claimed. Durable schema v2, public schemas and the 255-round
+horizon remain unchanged.

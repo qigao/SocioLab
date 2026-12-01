@@ -830,6 +830,12 @@ def _close_receipt_file(db, directory):
         directory.cleanup()
 
 
+def _provenance_record(record):
+    return {"record_id":record["record_id"],"fact_id":record["fact_id"],
+        "source_system":record["source"]["system"],"operation":record["operation"],
+        "supersedes":record["supersedes"],"kind":record["kind"],"ingest_seq":record["ingest_seq"]}
+
+
 class _DiskReceiptFile:
     """Private derived append-only receipt storage, shared by immutable prefixes.
 
@@ -861,6 +867,7 @@ class _DiskReceiptFile:
                 target TEXT,
                 link TEXT,
                 digest TEXT,
+                provenance TEXT NOT NULL,
                 canonical TEXT NOT NULL
             );
             CREATE INDEX receipt_fact ON receipts(source_system,fact_id,seq);
@@ -886,13 +893,14 @@ class _DiskReceiptFile:
             elif kind == "speech_act.observed":
                 link = payload["content_record_id"]
         return (record["ingest_seq"], record["record_id"], *_fact_key(record),
-                record["occurred_at"], kind, actor, target, link, digest, _canonical_json(record))
+                record["occurred_at"], kind, actor, target, link, digest,
+                _canonical_json(_provenance_record(record)), _canonical_json(record))
 
     def rows(self, after, cutoff):
         while after < cutoff:
             with self._lock:
                 page = self._db.execute(
-                    "SELECT seq,record_id,source_system,fact_id,tick,kind,actor,target,link,digest,canonical FROM receipts "
+                    "SELECT seq,record_id,source_system,fact_id,tick,kind,actor,target,link,digest,provenance,canonical FROM receipts "
                     "WHERE seq>? AND seq<=? ORDER BY seq LIMIT ?",
                     (after, cutoff, self.PAGE_SIZE)).fetchall()
             if not page:
@@ -924,11 +932,11 @@ class _DiskReceiptFile:
             if cutoff != self._count:
                 target = _DiskReceiptFile()
                 with target._db:
-                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                                            self.rows(0, cutoff))
                 target._count = cutoff
             with target._db:
-                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
+                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", rows)
             target._count = cutoff + count
             return target
 
@@ -1005,21 +1013,22 @@ class EventDataset:
         # but neither the full string nor historical ID/fact maps are retained.
         header = {key: value[key] for key in ("clock", "dataset_id", "origin")}
         prefix_hash = sha256((_canonical_json(header)[:-1] + ',"records":[').encode("utf-8"))
+        records_hash = sha256(b"[")
         backing = _DiskReceiptFile()
         def encoded_rows():
             for i, record in enumerate(value["records"]):
                 row = backing.encode(record)
-                if i:
-                    prefix_hash.update(b",")
-                prefix_hash.update(row[-1].encode("utf-8"))
+                encoded = (("," if i else "") + row[-1]).encode("utf-8")
+                prefix_hash.update(encoded)
+                records_hash.update(encoded)
                 yield row
         backing.append(0, encoded_rows(), len(value["records"]))
         object.__setattr__(self, "_disk", backing)
         previous, _, _, entities, identities = admission
         self._set_canonical(None, suffix, len(value["records"]),
-                            (previous, entities, identities), prefix_hash)
+                            (previous, entities, identities), prefix_hash, records_hash)
 
-    def _set_canonical(self, canonical, suffix, count, admission, prefix_hash):
+    def _set_canonical(self, canonical, suffix, count, admission, prefix_hash, records_hash=None):
         if prefix_hash is None:
             digest = sha256(canonical.encode("utf-8"))
         else:
@@ -1030,6 +1039,7 @@ class EventDataset:
         object.__setattr__(self, "_receipt_count", count)
         object.__setattr__(self, "_admission", admission)
         object.__setattr__(self, "_prefix_hash", prefix_hash)
+        object.__setattr__(self, "_records_hash_prefix", records_hash)
         object.__setattr__(self, "_content_hash", "sha256:" + digest.hexdigest())
 
     def __deepcopy__(self, memo):
@@ -1075,6 +1085,49 @@ class EventDataset:
             raise ValueError("receipt range must identify an admitted prefix")
         for row in self._disk.rows(after, cutoff):
             yield json.loads(row[-1])
+
+    def _receipt_prefix_hashes(self, cutoff):
+        """Exact envelope and record-array hashes at an admitted disk cutoff."""
+        if type(cutoff) is not int or not 0 <= cutoff <= self._receipt_count:
+            raise ValueError("receipt cutoff must identify an admitted prefix")
+        if cutoff == self._receipt_count:
+            records_hash = self._records_hash_prefix.copy()
+            records_hash.update(b"]")
+            return self.content_hash, "sha256:" + records_hash.hexdigest()
+        header = self._header()
+        del header["schema"], header["source_revision"]
+        envelope = sha256((_canonical_json(header)[:-1] + ',"records":[').encode("utf-8"))
+        records_hash = sha256(b"[")
+        for i, (raw,) in enumerate(self._disk.query(
+                "SELECT canonical FROM receipts WHERE seq<=? ORDER BY seq",(cutoff,))):
+            encoded = (("," if i else "") + raw).encode("utf-8")
+            envelope.update(encoded)
+            records_hash.update(encoded)
+        envelope.update(self._hash_suffix.encode("utf-8"))
+        records_hash.update(b"]")
+        return "sha256:" + envelope.hexdigest(), "sha256:" + records_hash.hexdigest()
+
+    def _iter_provenance(self, after, cutoff):
+        """Page canonical receipt metadata without reading event payloads."""
+        if not 0 <= after <= cutoff <= self._receipt_count:
+            raise ValueError("provenance range must identify an admitted prefix")
+        for raw, in self._disk.query(
+                "SELECT provenance FROM receipts WHERE seq>? AND seq<=? ORDER BY seq",
+                (after,cutoff)):
+            yield raw
+
+    def _effective_provenance(self, record_id, cutoff):
+        row = self._disk.one("""
+            SELECT r.provenance FROM receipts r WHERE r.record_id=? AND r.seq<=?
+            AND NOT EXISTS (
+                SELECT 1 FROM receipts later
+                WHERE later.source_system=r.source_system AND later.fact_id=r.fact_id
+                AND later.seq>r.seq AND later.seq<=?
+            )""",(record_id,cutoff,cutoff))
+        if row is None:
+            return None
+        record = json.loads(row[0])
+        return record if record["operation"] == "assert" else None
 
     def _cutoff_at_tick(self, tick):
         return self._disk.one("SELECT COALESCE(MAX(seq),0) FROM receipts WHERE tick<=? AND seq<=?",
@@ -1178,10 +1231,11 @@ class EventDataset:
                 record, clock, seq, previous, by_id, latest, entities, identities)
             encoded.append(self._disk.encode(record))
         prefix_hash = self._prefix_hash.copy()
+        records_hash = self._records_hash_prefix.copy()
         for i, row in enumerate(encoded):
-            if self._receipt_count or i:
-                prefix_hash.update(b",")
-            prefix_hash.update(row[-1].encode("utf-8"))
+            raw = (("," if self._receipt_count or i else "") + row[-1]).encode("utf-8")
+            prefix_hash.update(raw)
+            records_hash.update(raw)
         # Validate and hash the entire new batch before changing the backing
         # file. Existing snapshots have immutable receipt cutoffs.
         backing = self._disk.append(self._receipt_count, encoded, len(encoded))
@@ -1190,7 +1244,7 @@ class EventDataset:
             object.__setattr__(updated, name, getattr(self, name))
         object.__setattr__(updated, "_disk", backing)
         updated._set_canonical(None, self._hash_suffix, self._receipt_count + len(encoded),
-                               (previous, entities, identities), prefix_hash)
+                               (previous, entities, identities), prefix_hash, records_hash)
         return updated
 
     @classmethod

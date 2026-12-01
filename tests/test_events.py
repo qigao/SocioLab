@@ -4356,7 +4356,10 @@ class AgentSocietyTest(unittest.TestCase):
             from unittest.mock import PropertyMock
             with patch.object(EventDataset,"records",new_callable=PropertyMock,
                     side_effect=AssertionError("live execution materialized full receipt history")):
-                expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+                from sociolab.snapshots import _ReceiptProvenance
+                with patch.object(_ReceiptProvenance,"records",
+                        side_effect=AssertionError("live execution expanded provenance history")):
+                    expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
             self.assertEqual(receipt_admission.call_count,len(expected.records))
             self.assertEqual(full_admission.call_count,1)
             self.assertEqual(full_admission.call_args.args[0]["records"],[])
@@ -4528,7 +4531,10 @@ class AgentSocietyTest(unittest.TestCase):
                 patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as replay_full):
             with patch.object(EventDataset,"records",new_callable=PropertyMock,
                     side_effect=AssertionError("observer materialized full receipt history")):
-                report=SocietyObserver().refresh(expected).report()
+                from sociolab.snapshots import _ReceiptProvenance
+                with patch.object(_ReceiptProvenance,"records",
+                        side_effect=AssertionError("observer expanded provenance history")):
+                    report=SocietyObserver().refresh(expected).report()
             self.assertEqual([call.args[1] for call in rebuild.call_args_list],list(range(37)))
             self.assertEqual(replay_full.call_count,1)
             self.assertEqual(replay_receipts.call_count,report["frames"][35]["receipt_cutoff"])
@@ -4538,7 +4544,15 @@ class AgentSocietyTest(unittest.TestCase):
             canonical=json.dumps({**envelope,"records":envelope["records"][:frame["receipt_cutoff"]]},
                 sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False)
             self.assertEqual(frame["journal_hash"],"sha256:"+sha256(canonical.encode("utf-8")).hexdigest())
+            journal_hash,known_hash=expected._receipt_prefix_hashes(frame["receipt_cutoff"])
+            self.assertEqual(journal_hash,frame["journal_hash"])
+            self.assertEqual(known_hash,content_hash(envelope["records"][:frame["receipt_cutoff"]]))
         self.assertEqual(len(report["frames"]),37)
+        # A current snapshot obtains both receipt digests from its
+        # incremental contexts, without scanning the historical receipts.
+        with patch.object(expected._disk,"query",side_effect=AssertionError("head digest rescanned receipts")):
+            self.assertEqual(expected._receipt_prefix_hashes(expected._receipt_count),
+                (expected.content_hash,content_hash(envelope["records"])))
         for frame in report["frames"]:
             state=society.collectives.collective_state(expected.as_known(frame["receipt_cutoff"]),frame["tick"])
             self.assertEqual(state,frame["collectives"])
@@ -4557,6 +4571,21 @@ class AgentSocietyTest(unittest.TestCase):
                 full=materialize_snapshot(expected,indexed.view,frame["receipt_cutoff"])
                 self.assertEqual(indexed.to_dict(),full.to_dict())
                 self.assertEqual(frame["graphs"][layer]["snapshot_hash"],full.content_hash)
+                self.assertIsNotNone(indexed._receipt_history)
+                self.assertEqual(json.loads(indexed._json)["provenance"]["record_history"],[])
+                history=full.to_dict()["provenance"]["record_history"]
+                from sociolab.snapshots import PROVENANCE_PAGE_SIZE
+                self.assertEqual([row for after in range(0,len(history),PROVENANCE_PAGE_SIZE)
+                    for row in indexed.provenance_page(after)],history)
+                self.assertEqual(indexed.provenance_page(len(history)),[])
+                page=indexed.provenance_page(0,1)
+                page[0]["record_id"]="caller mutation"
+                self.assertEqual(indexed.provenance_page(0,1),history[:1])
+                with patch.object(type(indexed._receipt_history),"records",
+                        side_effect=AssertionError("graph access expanded provenance")):
+                    self.assertEqual(indexed.content_hash,full.content_hash)
+                    self.assertEqual(indexed.persons,full.persons)
+                    self.assertEqual(indexed.to_graph().graph,full.to_graph().graph)
         removed_trust=next(r for r in expected.records if r["kind"]=="relation.changed"
             and r["occurred_at"]==32 and r["payload"]["layer"]=="trust" and r["payload"]["strength"]==0)
         trust32=society.observe_society(expected,32)["trust"].to_dict()

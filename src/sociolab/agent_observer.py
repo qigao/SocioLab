@@ -27,7 +27,7 @@ def _graph(snapshot,actors):
     if snapshot is None:
         return {"persons":actors,"activities":[],"edges":[],"directed":False,
             "snapshot_hash":None,"coverage_complete":None,"status":"NO_WINDOW"}
-    data=snapshot.to_dict()
+    data=snapshot._value()
     return {"persons":data["persons"],"activities":data["activities"],
         "edges":data["edges"],"directed":data["directed"],"snapshot_hash":snapshot.content_hash,
         "coverage_complete":snapshot.coverage_complete,"status":"OBSERVED"}

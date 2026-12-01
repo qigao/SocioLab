@@ -874,7 +874,7 @@ def _run_local_society(config,provider,received_at,publish,checkpoint,steps,inde
             return choose
         def social(organizer,profile):
             def choose(dataset,at,public_context):
-                graph=observed["relation"].to_dict()
+                graph=observed["relation"]._value()
                 records=replay.recent(start)
                 outcomes={r["payload"]["activity"]:r["payload"]["status"] for r in records
                     if r["kind"]=="activity.observed"}

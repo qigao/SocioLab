@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import math
@@ -14,7 +15,7 @@ import networkx as nx
 
 from ._json import unique_object
 from .dataset import ORIGINS
-from .events import EventDataset, parse_time, _entity_state, _canonical_json
+from .events import EventDataset, parse_time, _entity_state, _canonical_json, _provenance_record
 from . import relation_blocks as blocks
 from .annotation_schema import LABELS, validate_method, validate_taxonomy
 
@@ -249,6 +250,49 @@ def _validate_annotation_summary(data: dict, active: set[str]) -> None:
         raise ValueError("annotation coverage needs complete source observation and resolved classifications")
 
 
+PROVENANCE_PAGE_SIZE = 64
+
+
+@dataclass(frozen=True)
+class _ReceiptProvenance:
+    """Private exact reference to an already-admitted receipt prefix."""
+    dataset: EventDataset
+    cutoff: int
+
+    def page(self, after, limit):
+        return [json.loads(raw) for raw in self.dataset._iter_provenance(
+            after,min(self.cutoff,after+limit))]
+
+    def records(self):
+        return (json.loads(raw) for raw in self.dataset._iter_provenance(0,self.cutoff))
+
+    def validate_selected(self, selected, coverage):
+        # Full receipt admission already establishes unique contiguous
+        # receipts and revision ancestry. Check only selected references
+        # at the exact cutoff, using the same admitted fact index.
+        for record_id in selected | coverage:
+            record=self.dataset._effective_provenance(record_id,self.cutoff)
+            if record is None:
+                raise ValueError("snapshot evidence must reference effective assertions")
+            if record_id in coverage and (record["kind"]!="coverage.observed" or record_id not in selected):
+                raise ValueError("coverage evidence must reference selected coverage.observed assertions")
+
+    def hash_snapshot(self, data):
+        # Keep the original canonical snapshot hash: replace the empty
+        # history array in the compact validated representation with the
+        # exact projected metadata bytes, in receipt order.
+        compact=_canonical_json(data)
+        marker='"provenance":{"record_history":[]'
+        before,found,after=compact.partition(marker)
+        if not found:
+            raise ValueError("snapshot lacks its canonical provenance field")
+        digest=sha256((before+marker[:-1]).encode("utf-8"))
+        for i,raw in enumerate(self.dataset._iter_provenance(0,self.cutoff)):
+            digest.update((("," if i else "")+raw).encode("utf-8"))
+        digest.update(("]"+after).encode("utf-8"))
+        return "sha256:"+digest.hexdigest()
+
+
 class NetworkSnapshot:
     """A defensive JSON value with explicit coverage and reproducibility hashes.
 
@@ -261,6 +305,10 @@ class NetworkSnapshot:
 
     @classmethod
     def create(cls, value: Mapping[str, Any]) -> NetworkSnapshot:
+        return cls._create(value,None)
+
+    @classmethod
+    def _create(cls, value, receipt_history):
         if type(value) is not dict:
             raise ValueError("snapshot must be an object")
         data = deepcopy(value)
@@ -353,33 +401,38 @@ class NetworkSnapshot:
         _fields(prov, {"selected_records", "record_history"}, "provenance")
         prov["selected_records"] = _ids(prov["selected_records"], "selected records")
         selected_ids = set(prov["selected_records"])
-        if type(prov["record_history"]) is not list:
-            raise ValueError("record history must be an array")
-        history_ids, active, facts = set(), set(), {}
-        for seq, record in enumerate(prov["record_history"], 1):
-            _fields(record, {"record_id", "fact_id", "source_system", "operation", "supersedes", "kind", "ingest_seq"}, "history record")
-            for key in ("record_id", "fact_id", "source_system", "kind"):
-                _text(record[key], key)
-            if record["record_id"] in history_ids or type(record["ingest_seq"]) is not int or record["ingest_seq"] != seq:
-                raise ValueError("record history must be a unique contiguous receipt prefix")
-            fact = (record["source_system"], record["fact_id"])
-            predecessor = facts.get(fact)
-            if record["supersedes"] != predecessor or type(record["operation"]) is not str or record["operation"] not in {"assert", "retract"}:
-                raise ValueError("invalid revision history")
-            if record["operation"] == "retract" and predecessor is None:
-                raise ValueError("retraction needs a predecessor")
-            history_ids.add(record["record_id"])
-            active.discard(predecessor)
-            if record["operation"] == "assert":
-                active.add(record["record_id"])
-            facts[fact] = record["record_id"]
-        if len(prov["record_history"]) != data["knowledge_cutoff"]:
-            raise ValueError("history must end exactly at knowledge cutoff")
-        if not selected_ids <= active or not set(coverage["evidence"]) <= active:
-            raise ValueError("snapshot evidence must reference effective assertions")
-        coverage_ids = {r["record_id"] for r in prov["record_history"] if r["kind"] == "coverage.observed"}
-        if not set(coverage["evidence"]) <= coverage_ids.intersection(selected_ids):
-            raise ValueError("coverage evidence must reference selected coverage.observed assertions")
+        if receipt_history is not None:
+            if mode=="annotations" or receipt_history.cutoff!=data["knowledge_cutoff"]:
+                raise ValueError("indexed provenance requires an exact nonannotation prefix")
+            receipt_history.validate_selected(selected_ids,set(coverage["evidence"]))
+        else:
+            if type(prov["record_history"]) is not list:
+                raise ValueError("record history must be an array")
+            history_ids, active, facts = set(), set(), {}
+            for seq, record in enumerate(prov["record_history"], 1):
+                _fields(record, {"record_id", "fact_id", "source_system", "operation", "supersedes", "kind", "ingest_seq"}, "history record")
+                for key in ("record_id", "fact_id", "source_system", "kind"):
+                    _text(record[key], key)
+                if record["record_id"] in history_ids or type(record["ingest_seq"]) is not int or record["ingest_seq"] != seq:
+                    raise ValueError("record history must be a unique contiguous receipt prefix")
+                fact = (record["source_system"], record["fact_id"])
+                predecessor = facts.get(fact)
+                if record["supersedes"] != predecessor or type(record["operation"]) is not str or record["operation"] not in {"assert", "retract"}:
+                    raise ValueError("invalid revision history")
+                if record["operation"] == "retract" and predecessor is None:
+                    raise ValueError("retraction needs a predecessor")
+                history_ids.add(record["record_id"])
+                active.discard(predecessor)
+                if record["operation"] == "assert":
+                    active.add(record["record_id"])
+                facts[fact] = record["record_id"]
+            if len(prov["record_history"]) != data["knowledge_cutoff"]:
+                raise ValueError("history must end exactly at knowledge cutoff")
+            if not selected_ids <= active or not set(coverage["evidence"]) <= active:
+                raise ValueError("snapshot evidence must reference effective assertions")
+            coverage_ids = {r["record_id"] for r in prov["record_history"] if r["kind"] == "coverage.observed"}
+            if not set(coverage["evidence"]) <= coverage_ids.intersection(selected_ids):
+                raise ValueError("coverage evidence must reference selected coverage.observed assertions")
         if type(data["edges"]) is not list:
             raise ValueError("edges must be an array")
         seen = set()
@@ -409,10 +462,12 @@ class NetworkSnapshot:
         data["policy_hash"] = view_policy_hash(view, ds["clock"])
         if provided_policy is not None and provided_policy != data["policy_hash"]:
             raise ValueError("view policy hash does not match snapshot")
-        data["content_hash"] = content_hash(data)
+        data["content_hash"] = (content_hash(data) if receipt_history is None else
+                                receipt_history.hash_snapshot(data))
         if provided_hash is not None and provided_hash != data["content_hash"]:
             raise ValueError("snapshot content hash does not match its contents")
         result = object.__new__(cls)
+        result._receipt_history = receipt_history
         result._json = json.dumps(data, ensure_ascii=False, sort_keys=True,
                                   separators=(",", ":"), allow_nan=False)
         return result
@@ -426,25 +481,42 @@ class NetworkSnapshot:
             raise ValueError("serialized snapshots require non-null SHA-256 hashes")
         return cls.create(data)
 
-    def to_dict(self) -> dict:
+    def _value(self) -> dict:
+        """Internal validated fields, excluding deferred receipt metadata."""
         return json.loads(self._json)
 
+    def to_dict(self) -> dict:
+        """Explicit complete snapshot export, including exact provenance."""
+        data = self._value()
+        if self._receipt_history is not None:
+            data["provenance"]["record_history"] = list(self._receipt_history.records())
+        return data
+
+    def provenance_page(self, after=0, limit=PROVENANCE_PAGE_SIZE):
+        """Read a detached page after an exact receipt position (zero starts history)."""
+        if (type(after) is not int or not 0<=after<=self._value()["knowledge_cutoff"] or
+                type(limit) is not int or not 1<=limit<=PROVENANCE_PAGE_SIZE):
+            raise ValueError("provenance page requires a committed receipt position and bounded limit")
+        if self._receipt_history is not None:
+            return self._receipt_history.page(after,limit)
+        return self._value()["provenance"]["record_history"][after:after+limit]
+
     @property
-    def content_hash(self) -> str: return self.to_dict()["content_hash"]
+    def content_hash(self) -> str: return self._value()["content_hash"]
     @property
-    def policy_hash(self) -> str: return self.to_dict()["policy_hash"]
+    def policy_hash(self) -> str: return self._value()["policy_hash"]
     @property
-    def persons(self) -> tuple[str, ...]: return tuple(self.to_dict()["persons"])
+    def persons(self) -> tuple[str, ...]: return tuple(self._value()["persons"])
     @property
-    def activities(self) -> tuple[str, ...]: return tuple(self.to_dict()["activities"])
+    def activities(self) -> tuple[str, ...]: return tuple(self._value()["activities"])
     @property
-    def directed(self) -> bool: return self.to_dict()["directed"]
+    def directed(self) -> bool: return self._value()["directed"]
     @property
-    def bipartite(self) -> bool: return self.to_dict()["bipartite"]
+    def bipartite(self) -> bool: return self._value()["bipartite"]
     @property
-    def coverage_complete(self) -> bool: return self.to_dict()["coverage"]["complete"]
+    def coverage_complete(self) -> bool: return self._value()["coverage"]["complete"]
     @property
-    def view(self) -> dict: return self.to_dict()["view"]
+    def view(self) -> dict: return self._value()["view"]
     @property
     def layer(self) -> str: return self.view["layer"]
 
@@ -453,7 +525,7 @@ class NetworkSnapshot:
             raise ValueError("analysis requires complete declared coverage and membership; inspect the snapshot's unknowns")
 
     def to_graph(self) -> nx.Graph:
-        data = self.to_dict()
+        data = self._value()
         graph = nx.DiGraph() if data["directed"] else nx.Graph()
         graph.add_nodes_from((n, {"kind": "person", "bipartite": 0}) for n in data["persons"])
         graph.add_nodes_from((n, {"kind": "activity", "bipartite": 1}) for n in data["activities"])
@@ -603,31 +675,8 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
 def _snapshot_prefix(dataset: EventDataset, records, cutoff: int):
     """Canonical metadata for one complete receipt prefix, reusable by views."""
     if records is None:
-        # Owned tick-simulation journals provide canonical receipt pages.
-        # Stream both hashes; retain only the required compact provenance.
-        prefix = dataset._iter_receipt_range(0, cutoff)
-        known_hash = sha256(b"[")
-        envelope_hash = None
-        if cutoff != dataset._receipt_count:
-            header = dataset._header()
-            del header["schema"], header["source_revision"]
-            envelope_hash = sha256((_canonical_json(header)[:-1] + ',"records":[').encode("utf-8"))
-        history = []
-        for index, r in enumerate(prefix):
-            encoded = (("," if index else "") + _canonical_json(r)).encode("utf-8")
-            known_hash.update(encoded)
-            if envelope_hash is not None:
-                envelope_hash.update(encoded)
-            history.append({"record_id": r["record_id"], "fact_id": r["fact_id"],
-                "source_system": r["source"]["system"], "operation": r["operation"],
-                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]})
-        known_hash.update(b"]")
-        known_records_hash = "sha256:" + known_hash.hexdigest()
-        if envelope_hash is None:
-            dataset_hash = dataset.content_hash
-        else:
-            envelope_hash.update(dataset._hash_suffix.encode("utf-8"))
-            dataset_hash = "sha256:" + envelope_hash.hexdigest()
+        dataset_hash,known_records_hash=dataset._receipt_prefix_hashes(cutoff)
+        history=_ReceiptProvenance(dataset,cutoff)
     else:
         prefix = list(records[:cutoff])
         if cutoff == len(records):
@@ -636,9 +685,7 @@ def _snapshot_prefix(dataset: EventDataset, records, cutoff: int):
             prefix_dataset = dataset.to_dict()
             prefix_dataset["records"] = prefix
             dataset_hash = content_hash(prefix_dataset)
-        history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
-                    "source_system": r["source"]["system"], "operation": r["operation"],
-                    "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+        history = [_provenance_record(r) for r in prefix]
         known_records_hash = content_hash(prefix)
     metadata = {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
                 "source_revision": dataset.source_revision, "clock": dataset.clock,
@@ -1003,8 +1050,9 @@ def _materialize_from_temporal(dataset, view, temporal, cutoff, prefix):
         "population": {"policy": "eligible_at" if mode == "state" else "eligible_any_overlap",
                        "eligible": eligible, "absent": absent, "unknown": unknown,
                        "exposure": exposure, "unknown_intervals": unknown_intervals},
-        "provenance": {"selected_records": sorted(selected), "record_history": history},
+        "provenance": {"selected_records": sorted(selected),
+                       "record_history": [] if isinstance(history,_ReceiptProvenance) else history},
     }
     if annotation_summary is not None:
         result["annotation_summary"] = annotation_summary
-    return NetworkSnapshot.create(result)
+    return NetworkSnapshot._create(result,history) if isinstance(history,_ReceiptProvenance) else NetworkSnapshot.create(result)
