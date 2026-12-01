@@ -5154,6 +5154,9 @@ class AgentSocietyTest(unittest.TestCase):
         first_tick=baseline["tick"]+1
         def scenario(run_id,description,intervention,*,seed=27):
             provider=ReactiveProvider()
+            # Both external institutions read the same immutable prior
+            # journal. Keep one local incremental public replay per run.
+            public_replay=society.SocietyReplay()
             def decide(role,subject,tick,context):
                 provider.random=Random("workspace-case-"+str(seed)+":"+role+":"+subject+":"+str(tick))
                 return provider.decide(role,subject,tick,context,None)[0]
@@ -5164,7 +5167,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value
             def social(name):
                 def offer(dataset,tick,context):
-                    observed=society.observe_society(dataset,tick-1)
+                    observed=public_replay.observe(dataset,tick-1)
                     actors=sorted(observed["behavior"])
                     limits=ceilings[name]
                     value=decide("social",name,tick,{"actors":actors,
@@ -6505,6 +6508,7 @@ class AgentSocietyTest(unittest.TestCase):
             scenarios=autonomous_saved,rounds=autonomous_rounds),autonomous_comparison)
         self.assertEqual(autonomous_source.content_hash,autonomous_source_hash)
         autonomous_branches=[]
+        autonomous_observed_cases={}
         for seed,artifact,branch in zip(autonomous_seeds,autonomous_artifacts,autonomous_comparison["scenarios"]):
             baseline=autonomous_frames[54]
             self.assertEqual(artifact["lineage"]["source_prefix_hash"],baseline["journal_hash"])
@@ -6546,6 +6550,66 @@ class AgentSocietyTest(unittest.TestCase):
                             "motion_record_id":r["after"]["motion_record_id"],"phase":r["phase"],
                             "status":r["after"]["status"],"governing":r["after"]["governing"]}
                         for i,r in enumerate(change["norm_institutionalization_changes"])]})
+            # Select evidence only after the continuation executes. No
+            # particular relay, formation or adoption is required to occur.
+            selected=[]
+            branch_frames=branch["frames"]
+            end=branch_frames[-1]
+            def retain(frame,kind,index,start_tick=None):
+                selector={"tick":frame["tick"],"kind":kind,"index":index,"anchor":frame["journal_hash"]}
+                if start_tick is not None:
+                    selector["start_tick"]=start_tick
+                item=experiments.select_phenomenon(artifact["journal"],**selector)
+                self.assertEqual(item["dataset_id"],artifact["run_id"])
+                self.assertEqual(item["after"],frame)
+                self.assertFalse(item["future_frames_included"])
+                self.assertFalse(item["message_bodies_exported"])
+                selected.append(item)
+                return item
+            relay=next(((f,i,r) for f in branch_frames[1:]
+                for i,r in enumerate(f["phenomena"]["transitions"]["information_relays"])
+                if r["root_speech_act_record_id"]==carried_root and r["forward_count"]>=2),None)
+            if relay is not None:
+                frame,index,record=relay
+                item=retain(frame,"information_relays",index)
+                self.assertEqual(item["observation"],record)
+            # Independent organizations can have identical rosters.
+            # Follow their actual identities, not a roster-derived identity.
+            end_groups={g["proposal_record_id"]:g for g in end["collectives"]}
+            same_roster=None
+            for frame in branch_frames[1:-2]:
+                formed=sorted((g for g in frame["collectives"] if g["status"]=="formed"),
+                    key=lambda g:g["proposal_record_id"])
+                pairs=list(combinations(formed,2))
+                found=next(((i,a,b) for i,(a,b) in enumerate(pairs)
+                    if a["members"]==b["members"] and
+                    {end_groups[g["proposal_record_id"]]["status"] for g in (a,b)}=={"formed","dissolved"}),None)
+                if found is not None:
+                    same_roster=(frame,*found)
+                    break
+            if same_roster is not None:
+                frame,index,left,right=same_roster
+                item=retain(end,"organization_sequence",index,start_tick=frame["tick"])
+                ids=[left["proposal_record_id"],right["proposal_record_id"]]
+                self.assertEqual(item["observation"]["organizations"],ids)
+                steps=item["observation"]["steps"]
+                self.assertEqual([g["members"] for g in steps[0]["organizations"]],
+                    [left["members"],right["members"]])
+                self.assertEqual([g["status"] for g in steps[-1]["organizations"]],
+                    [end_groups[key]["status"] for key in ids])
+            adoption=next(((f,r) for f in branch_frames[1:]
+                for r in f["phenomena"]["transitions"]["norm_institutionalization_changes"]
+                if r["phase"]=="institutional_state" and r["after"]["governing"]
+                and r["after"]["approved_tick"]==f["tick"]),None)
+            if adoption is not None:
+                frame,record=adoption
+                roots=sorted(p["information_record_id"] for p in end["phenomena"]["state"]["information_profiles"]
+                    if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+                item=retain(end,"norm_sequence",roots.index(record["norm"]["record_id"]),
+                    start_tick=min(frame["tick"]-1,end["tick"]-2))
+                self.assertTrue(any(r["motion_record_id"]==record["after"]["motion_record_id"]
+                    and r["start_tick"]==frame["tick"] for r in item["observation"]["authority_intervals"]))
+            autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
@@ -6743,6 +6807,8 @@ class AgentSocietyTest(unittest.TestCase):
                     indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (root/"autonomous-comparison.html").write_text(
                 render_society_html(autonomous_comparison),encoding="utf-8")
+            (root/"autonomous-observed-cases.json").write_text(json.dumps(autonomous_observed_cases,
+                sort_keys=True,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
             manifest=[]
             for artifact in autonomous_artifacts:
                 name=artifact["run_id"]+".json"

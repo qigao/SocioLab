@@ -42,7 +42,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <label for="tick">Time</label><input id="tick" type="range" min="0" value="0" step="1"><strong id="tick-label"></strong>
 <label for="actor">Focus</label><select id="actor"></select><span id="scenario-control" hidden><label for="scenario-focus">Detail scenario</label> <select id="scenario-focus"></select></span><span id="live-controls" hidden><label><input id="follow" type="checkbox" checked> Follow latest</label> <span id="live-status" role="status"></span></span></section>
 <div class="layout">
-<section class="panel wide" id="scenario-panel" hidden><h2>Aligned scenario observations</h2><p class="muted">Each fictional run starts from the same committed history. No ranking or causal effect estimate.</p><div class="scenario-grid" id="scenario-grid"></div><h3>Observed scenario divergence</h3><p class="muted">Compare shared-prefix actors, organizations and norm roots. Post-fork entities are local to each run, even when their generated IDs match. Connectivity is observed in the full network and projected onto common actors.</p><div class="row"><label for="divergence-pair">Scenario pair</label><select id="divergence-pair"></select></div><p id="divergence-first"></p><div class="scroll"><table><thead><tr><th>Domain</th><th>Observed differences at selected tick</th></tr></thead><tbody id="divergence-rows"></tbody></table></div><h3>Branch-local observations</h3><div class="scroll"><table><thead><tr><th>Run</th><th>Actors / organizations / norms / executed activities</th></tr></thead><tbody id="divergence-local"></tbody></table></div></section>
+<section class="panel wide" id="scenario-panel" hidden><h2>Aligned scenario observations</h2><p class="muted">Each fictional run starts from the same committed history. No ranking or causal effect estimate. Evidence commands use the selected Detail scenario journal, not the parent journal. Replace the example path with that run’s journal from the manifest.</p><div class="scenario-grid" id="scenario-grid"></div><h3>Observed scenario divergence</h3><p class="muted">Compare shared-prefix actors, organizations and norm roots. Post-fork entities are local to each run, even when their generated IDs match. Connectivity is observed in the full network and projected onto common actors.</p><div class="row"><label for="divergence-pair">Scenario pair</label><select id="divergence-pair"></select></div><p id="divergence-first"></p><div class="scroll"><table><thead><tr><th>Domain</th><th>Observed differences at selected tick</th></tr></thead><tbody id="divergence-rows"></tbody></table></div><h3>Branch-local observations</h3><div class="scroll"><table><thead><tr><th>Run</th><th>Actors / organizations / norms / executed activities</th></tr></thead><tbody id="divergence-local"></tbody></table></div></section>
 <section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="trust">Declared trust ties</option><option value="communication">Communication events</option><option value="conflict">Explicit conflict events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
@@ -145,14 +145,14 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
  "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes","norm_organization_diffusion_changes","cross_layer_evolution"];
+function caseJournalPath(){return comparison?'"path/to/selected-scenario-journal.json"':'"path/to/public-journal.json"'}
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
- if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
  if(!choice){link.hidden=true;$("case-command").textContent="Select an observed change to retain its evidence.";return}
  const [kind,item]=choice.split(":");
  const query=new URLSearchParams({tick:String(frame.tick),kind,index:item,anchor:frame.journal_hash});
  link.href="/case?"+query;link.hidden=!live;
- $("case-command").textContent="python -m sociolab society case <public-journal.json> --tick "+frame.tick+
+ $("case-command").textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+frame.tick+
   " --kind "+kind+" --index "+item+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 let caseSelectionTick=null;
@@ -162,7 +162,7 @@ function caseOptions(frame){
  select.replaceChildren();
  const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Select observed phenomenon";select.append(placeholder);
  const changes=frame.phenomena.transitions;
- if(changes)for(const kind of caseKinds){
+ if(changes&&(!comparison||frame.tick>data.start_tick))for(const kind of caseKinds){
   const value=kind==="actor_coevolution"?changes.actor_evolution.filter(s=>s.dimensions.length>=2):changes[kind];
   const items=kind==="behavior_dispersion_direction"?(value==="UNCHANGED"?[]:[value]):value;
   for(const [i,item] of items.entries()){
@@ -380,11 +380,11 @@ function showSequence(frame){
  $("sequence-status").textContent=focus+" · T"+start+"–T"+end+" · "+steps+" changed ticks · "+
   (Array.from(dimensions).join(" + ")||"No observed change")+
   (continuous?"":" · Actor not continuously present");
- if(!continuous||end-start<2||steps<2||dimensions.size<2||comparison)return;
+ if(!continuous||end-start<2||steps<2||dimensions.size<2)return;
  const item=baseline.personal.findIndex(p=>p.actor===focus);
  const query=new URLSearchParams({tick:String(end),kind:"actor_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
  link.href="/case?"+query;link.hidden=!live;
- command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+ command.textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+end+
   " --kind actor_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 function showOrganizationSequence(frame){
@@ -401,7 +401,7 @@ function showOrganizationSequence(frame){
  for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
   const pair=[nodes[i].id,nodes[j].id];pairs.push(pair);
   const option=document.createElement("option");option.value=JSON.stringify(pair);
-  option.textContent=nodes[i].name+" / "+nodes[j].name;select.append(option);
+  option.textContent=nodes[i].name+" ("+nodes[i].id+") / "+nodes[j].name+" ("+nodes[j].id+")";select.append(option);
  }
  if(Array.from(select.options).some(o=>o.value===prior))select.value=prior;
  body.replaceChildren();link.hidden=true;command.textContent="";
@@ -471,10 +471,9 @@ function showOrganizationSequence(frame){
   previousAgreements=new Map(agreements.map(a=>[a.offer_record_id,a]));
  }
  $("organization-sequence-status").textContent="T"+start+"–T"+end+" · "+interval.length+" committed observations · No causal attribution";
- if(comparison)return;
  const item=select.selectedIndex, query=new URLSearchParams({tick:String(end),kind:"organization_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
  link.href="/case?"+query;link.hidden=!live;
- command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+ command.textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+end+
   " --kind organization_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 function showNormSequence(frame){
@@ -551,10 +550,9 @@ function showNormSequence(frame){
    communication,[...authorities,...phases].join(" · ")||"No norm-linked authority",linked.join(" / ")||"No directly linked alternative",context]);
  }
  status.textContent="T"+start+"–T"+end+" · "+(end-start+1)+" committed observations · Silence is not expiration";
- if(comparison)return;
  const item=select.selectedIndex,query=new URLSearchParams({tick:String(end),kind:"norm_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
  link.href="/case?"+query;link.hidden=!live;
- command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+ command.textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+end+
   " --kind norm_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 function showCrossLayerSequence(frame){
@@ -603,10 +601,9 @@ function showCrossLayerSequence(frame){
    change?JSON.stringify({actorChanges,relationshipChanges,otherIncidentChanges:incident,structures:structures.map(r=>r.kind),linkedActivity:activity.map(r=>r.phase)}):"Baseline state"]);
  }
  status.textContent="T"+start+"–T"+end+" · seed T"+seed.tick+" · "+(end-seed.tick)+" subsequent committed rounds · no causal attribution";
- if(comparison)return;
  const item=select.selectedIndex,query=new URLSearchParams({tick:String(end),kind:"cross_layer_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
  link.href="/case?"+query;link.hidden=!live;
- command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+ command.textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+end+
   " --kind cross_layer_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 function showStructureSequence(frame){
@@ -670,10 +667,9 @@ function showStructureSequence(frame){
     " · Member changes: "+JSON.stringify(personChanges)]);
  }
  status.textContent="T"+start+"–T"+end+" · seed T"+origin+(ended===null?" · tracked structures remain":" · ended T"+ended)+" · overlap, not identity";
- if(comparison)return;
  const item=select.selectedIndex,query=new URLSearchParams({tick:String(end),kind:"structure_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
  link.href="/case?"+query;link.hidden=!live;
- command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+ command.textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+end+
   " --kind structure_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 function showEnvironmentSequence(frame){
@@ -740,10 +736,9 @@ function showEnvironmentSequence(frame){
   }
  }
  status.textContent="T"+start+"–T"+end+" · "+organizer+" · "+interval.length+" observations · independent opportunities, no causal claim";
- if(comparison)return;
  const item=select.selectedIndex,query=new URLSearchParams({tick:String(end),kind:"environment_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
  link.href="/case?"+query;link.hidden=!live;
- command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+ command.textContent="python -m sociolab society case "+caseJournalPath()+" --tick "+end+
   " --kind environment_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 function showInstitutions(frame){
