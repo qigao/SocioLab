@@ -983,3 +983,29 @@ trust, activity and population boundaries. Conflicting simultaneous facts
 must still fail rather than silently select the last writer. Full prefix
 hashes, provenance serialization/validation and immutable journal ingestion
 still have history-dependent costs. Horizon and schemas remain unchanged.
+
+
+### S2b.6d.3d.1 — incremental private evidence publication
+
+The runner's publication callback now receives only the immutable journal and
+a private commit delta (tick, initialization header at T0, one round of
+evidence, newly introduced content-addressed message bodies). A resumed
+runner publishes only newly closed ticks. Complete canonical run evidence
+and its existing SHA-256 are materialized once for the explicit return value,
+not on every storage publication. The store decodes only the appended public
+receipt suffix and inserts it with the latest evidence in one transaction.
+
+SQLite schema v2 replaces the old per-commit complete evidence hash with
+`evidence_chain_hash`. The domain-separated canonical digest binds the
+previous commit digest, tick, receipt cutoff, journal hash, initialization
+header (T0 only), latest round and newly introduced bodies. Restart checks
+every commit anchor, the content-addressed bodies, the full journal and
+the existing independent society replay before new provider calls.
+The public run evidence format and its canonical complete hash are unchanged;
+the internal chain is not a second state authority or a signature.
+No schema v1 migration or compatibility path is retained. Existing v1
+databases cannot be resumed by this version.
+
+Full historical in-memory evidence, body lookups, recall, public journal and
+observer frame materialization are still retained. This step does not claim
+bounded memory, history pagination, indefinite horizons or a wall-clock speedup.

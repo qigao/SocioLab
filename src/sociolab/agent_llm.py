@@ -757,9 +757,12 @@ def _restore(config,provider,journal,evidence):
 def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint=None,steps=None):
     """Execute explicit LLM decisions, publish only fully committed rounds.
 
-    The callback receives an immutable journal and copied private run
-    evidence. A checkpoint is (journal, evidence); steps limits this invocation
-    to closed rounds, without changing the immutable configured horizon.
+    The callback receives an immutable journal and a private commit delta:
+    tick, initialization header (only at tick zero), latest round (or None),
+    and newly encountered bodies. A resumed run publishes only new ticks.
+    The final result and checkpoint retain the complete canonical evidence
+    format. Steps limits this invocation to closed rounds without changing
+    the immutable configured horizon.
     No policy is silently substituted after an inference error.
     """
     config=_configuration(config)
@@ -785,11 +788,13 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
     first_tick=len(rounds)+1
     index=recall.RecallIndex()
     budget=config["memory_recall"]
+    header={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),
+        "initial_journal_hash":initial_hash,"model_evaluation_required":False,
+        "causal_effect_identified":False}
+    published_bodies=set(bodies)
     def evidence():
-        result={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),
-            "initial_journal_hash":initial_hash,"journal_hash":journal.content_hash,
-            "rounds":deepcopy(rounds),"bodies":dict(bodies),
-            "model_evaluation_required":False,"causal_effect_identified":False}
+        result={**deepcopy(header),"journal_hash":journal.content_hash,
+            "rounds":deepcopy(rounds),"bodies":dict(bodies)}
         result["evidence_hash"]=content_hash(result)
         return result
     def retain_round(tick,audit,traces,population_decision):
@@ -799,9 +804,12 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         round_evidence["round_evidence_hash"]=content_hash(round_evidence)
         rounds.append(round_evidence)
         if publish is not None:
-            publish(journal,evidence())
-    if publish is not None:
-        publish(journal,evidence())
+            new_bodies={key:body for key,body in bodies.items() if key not in published_bodies}
+            publish(journal,{"tick":tick,"header":None,"round":deepcopy(round_evidence),
+                "bodies":new_bodies})
+            published_bodies.update(new_bodies)
+    if publish is not None and checkpoint is None:
+        publish(journal,{"tick":0,"header":deepcopy(header),"round":None,"bodies":{}})
     for tick in range(first_tick,first_tick+steps):
         traces=[]
         start=max(0,tick-config["memory_ticks"])

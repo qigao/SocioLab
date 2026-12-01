@@ -2394,7 +2394,9 @@ class AgentSocietyTest(unittest.TestCase):
             "social_agents":{"discussion":{"charter":"voluntary founding discussion","resource_limit":5,"capacity_limit":5}}}
         policies={a:policy for a in actors}
 
+        published_bodies={}
         def publish(journal,private):
+            published_bodies.update(private["bodies"])
             frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
@@ -2405,7 +2407,7 @@ class AgentSocietyTest(unittest.TestCase):
                     return result
                 with self.assertRaisesRegex(ValueError,"exact current eligible advice"):
                     society.advance_society(journal,{}, {**policies,"A":changed_advice},
-                        bodies=private["bodies"],received_at=LATER)
+                        bodies=published_bodies,received_at=LATER)
             if tick==10:
                 def pledge(view):
                     result=policy(view)
@@ -2413,7 +2415,7 @@ class AgentSocietyTest(unittest.TestCase):
                     return result
                 with self.assertRaisesRegex(ValueError,"strategy votes cannot pledge"):
                     society.advance_society(journal,{}, {**policies,"A":pledge},
-                        bodies=private["bodies"],received_at=LATER)
+                        bodies=published_bodies,received_at=LATER)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
         report=observer.refresh(journal)
@@ -2604,7 +2606,9 @@ class AgentSocietyTest(unittest.TestCase):
                     "resource_limit":4,"capacity_limit":4}}}
         policies={a:personal for a in actors}
 
+        published_bodies={}
         def publish(journal,private):
+            published_bodies.update(private["bodies"])
             frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
@@ -2614,14 +2618,14 @@ class AgentSocietyTest(unittest.TestCase):
                     return {"recommendation":None,"delegated_negotiation":None,"delegated_activity":action(allowed,
                         budget=5 if tick==9 else 3)}
                 with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
-                    society.advance_society(journal,{},policies,bodies=private["bodies"],
+                    society.advance_society(journal,{},policies,bodies=published_bodies,
                         received_at=LATER,organization_policy=denied)
             if tick==9:
                 for kwargs in ({"budget":2,"invited":("A","D")},{"budget":2,"activity_type":"different activity"}):
                     def denied(view):
                         return {"recommendation":None,"delegated_negotiation":None,"delegated_activity":action(view["delegation"],**kwargs)}
                     with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
-                        society.advance_society(journal,{},policies,bodies=private["bodies"],
+                        society.advance_society(journal,{},policies,bodies=published_bodies,
                             received_at=LATER,organization_policy=denied)
             if tick in (12,16,19,22,26,30):
                 previous=[m for m in frame["collectives"][0]["motions"] if m["kind"]=="mandate_grant"][-1]
@@ -2631,7 +2635,7 @@ class AgentSocietyTest(unittest.TestCase):
                         "mandate_record_id":previous["motion_record_id"],
                         "activity_type":previous["terms"]["activity_type"]},budget=0,invited=("A",))}
                 with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
-                    society.advance_society(journal,{},policies,bodies=private["bodies"],
+                    society.advance_society(journal,{},policies,bodies=published_bodies,
                         received_at=LATER,organization_policy=stale)
             if tick==8:
                 def pledge(view):
@@ -2640,7 +2644,7 @@ class AgentSocietyTest(unittest.TestCase):
                     return result
                 with self.assertRaisesRegex(ValueError,"mandate votes cannot pledge"):
                     society.advance_society(journal,{}, {**policies,"A":pledge},
-                        bodies=private["bodies"],received_at=LATER)
+                        bodies=published_bodies,received_at=LATER)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
         report=observer.refresh(journal)
@@ -2829,7 +2833,9 @@ class AgentSocietyTest(unittest.TestCase):
                     "resource_limit":4,"capacity_limit":4}}}
         policies={a:personal for a in actors}
 
+        published_bodies={}
         def publish(journal,private):
+            published_bodies.update(private["bodies"])
             frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
@@ -2845,7 +2851,7 @@ class AgentSocietyTest(unittest.TestCase):
                                 "terms":{"counterparty":counterparty,"purpose":"out of scope","resource_units":units}}
                         return {"recommendation":None,"delegated_activity":None,"delegated_negotiation":action}
                     with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
-                        society.advance_society(journal,{},policies,bodies=private["bodies"],
+                        society.advance_society(journal,{},policies,bodies=published_bodies,
                             received_at=LATER,organization_policy=invalid)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
@@ -3075,7 +3081,9 @@ class AgentSocietyTest(unittest.TestCase):
                     "resource_limit":8,"capacity_limit":8}}}
         policies={a:personal for a in actors}
 
+        published_bodies={}
         def publish(journal,private):
+            published_bodies.update(private["bodies"])
             frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
@@ -3097,7 +3105,7 @@ class AgentSocietyTest(unittest.TestCase):
                     return value
                 before=journal.content_hash
                 with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
-                    society.advance_society(journal,{},policies,bodies=private["bodies"],
+                    society.advance_society(journal,{},policies,bodies=published_bodies,
                         received_at=LATER,organization_policy=invalid)
                 self.assertEqual(journal.content_hash,before)
 
@@ -3307,7 +3315,7 @@ class AgentSocietyTest(unittest.TestCase):
             published=[]
             with self.assertRaisesRegex(ValueError,pattern):
                 llm.run_local_society(config,ScriptedProvider(fault),received_at=LATER,
-                    publish=lambda j,p:published.append((j.content_hash,len(p["rounds"]))))
+                    publish=lambda j,p:published.append((j.content_hash,p["tick"])))
             self.assertEqual(published,[(frames[0]["journal_hash"],0),(frames[1]["journal_hash"],1)])
         forged=journal.to_dict()
         condition=next(r for r in forged["records"] if r["kind"]=="society.environment.observed")
@@ -3679,24 +3687,26 @@ class AgentSocietyTest(unittest.TestCase):
                 for a in actors},"social_agents":{"workshop":{"charter":"shared learning",
                     "resource_limit":4,"capacity_limit":4}}}
 
+        published_bodies={}
         def publish(journal,private):
+            published_bodies.update(private["bodies"])
             frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
             if tick==4:
                 with self.assertRaisesRegex(ValueError,"settlement of previously approved activities"):
                     society.advance_population(journal,arrivals={"F":{"behavior":0,"goal":"new arrival"}},
-                        departures=[],bodies=private["bodies"],received_at=LATER)
+                        departures=[],bodies=published_bodies,received_at=LATER)
             if tick==10:
                 with self.assertRaisesRegex(ValueError,"fresh identities"):
                     society.advance_population(journal,arrivals={"B":{"behavior":0,"goal":"recycled"}},
-                        departures=[],bodies=private["bodies"],received_at=LATER)
+                        departures=[],bodies=published_bodies,received_at=LATER)
                 with self.assertRaisesRegex(ValueError,"minimum active population"):
                     society.advance_population(journal,arrivals={},departures=["A","C"],
-                        bodies=private["bodies"],received_at=LATER)
+                        bodies=published_bodies,received_at=LATER)
                 with self.assertRaisesRegex(ValueError,"one explicit personal policy per active"):
                     society.advance_society(journal,{}, {a:personal for a in actors},
-                        bodies=private["bodies"],received_at=LATER)
+                        bodies=published_bodies,received_at=LATER)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
         report=observer.refresh(journal)
@@ -3936,7 +3946,7 @@ class AgentSocietyTest(unittest.TestCase):
             published=[]
             with self.assertRaisesRegex(ValueError,pattern):
                 llm.run_local_society(config,ReactiveProvider(fault),received_at=LATER,
-                    publish=lambda j,p:published.append((j.content_hash,len(p["rounds"]))))
+                    publish=lambda j,p:published.append((j.content_hash,p["tick"])))
             self.assertEqual(published,[(frames[0]["journal_hash"],0),(frames[1]["journal_hash"],1)])
         html=render_society_html(report)
         self.assertIn("Population boundary:",html)
@@ -4089,7 +4099,18 @@ class AgentSocietyTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             directory=Path(tmp)/"run"
             first=Provider()
-            paused=llm.run_local_society_directory(config,first,directory,steps=33,received_at=LATER)
+            with (patch.object(storage,"_evidence_anchor",wraps=storage._evidence_anchor) as anchors,
+                    patch.object(llm,"content_hash",wraps=llm.content_hash) as run_hashes,
+                    patch.object(EventDataset,"_receipts_after",autospec=True,
+                        side_effect=EventDataset._receipts_after) as written_tails):
+                paused=llm.run_local_society_directory(config,first,directory,steps=33,received_at=LATER)
+                self.assertEqual([call.args[1] for call in anchors.call_args_list],list(range(34)))
+                self.assertEqual(written_tails.call_count,33)
+                full_run_hashes=[call for call in run_hashes.call_args_list
+                    if isinstance(call.args[0],dict) and call.args[0].get("schema")==llm.RUN]
+                self.assertEqual(len(full_run_hashes),1)
+                self.assertTrue(all(call.args[4] is None and call.args[5]["tick"]==call.args[1]
+                    for call in anchors.call_args_list[1:]))
             self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",33))
             head33,evidence33=storage.load(directory)
             path=directory/storage.DATABASE
@@ -4173,15 +4194,17 @@ class AgentSocietyTest(unittest.TestCase):
             # Reject inconsistent private evidence before a new policy call.
             with closing(sqlite3.connect(path)) as db:
                 db.execute("DROP TRIGGER reject_update_commits")
-                digest=db.execute("SELECT evidence_hash FROM commits WHERE tick=35").fetchone()[0]
-                db.execute("UPDATE commits SET evidence_hash='corrupt' WHERE tick=35")
+                # Even an old commit digest is independently checked, not
+                # merely the final complete evidence hash.
+                digest=db.execute("SELECT evidence_chain_hash FROM commits WHERE tick=12").fetchone()[0]
+                db.execute("UPDATE commits SET evidence_chain_hash='corrupt' WHERE tick=12")
                 db.commit()
             invalid=Provider()
             with self.assertRaisesRegex(ValueError,"private evidence hash mismatch"):
                 llm.run_local_society_directory(None,invalid,directory,resume=True,received_at=LATER)
             self.assertEqual(invalid.calls,[])
             with closing(sqlite3.connect(path)) as db:
-                db.execute("UPDATE commits SET evidence_hash=? WHERE tick=35",(digest,))
+                db.execute("UPDATE commits SET evidence_chain_hash=? WHERE tick=12",(digest,))
                 db.execute("CREATE TRIGGER reject_update_commits BEFORE UPDATE ON commits "
                     "BEGIN SELECT RAISE(ABORT, 'history is immutable'); END")
                 db.commit()
@@ -4203,6 +4226,25 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM events").fetchone()[0],len(actual.records))
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM commits").fetchone()[0],37)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM message_bodies").fetchone()[0],1)
+                # Independently derive all 37 chained commit digests from
+                # canonical evidence, body introduction ticks and exact receipts.
+                from hashlib import sha256
+                header={k:v for k,v in evidence.items()
+                    if k not in {"journal_hash","rounds","bodies","evidence_hash"}}
+                introduced={}
+                for key,at,body in db.execute("SELECT content_hash,first_tick,body FROM message_bodies"):
+                    introduced.setdefault(at,{})[key]=body
+                chain=None
+                for tick,cutoff,digest,stored in db.execute(
+                        "SELECT tick,receipt_cutoff,journal_hash,evidence_chain_hash FROM commits ORDER BY tick"):
+                    value={"schema":"sociolab.society-store-evidence.v2","previous":chain,
+                        "tick":tick,"receipt_cutoff":cutoff,"journal_hash":digest,
+                        "header":header if tick==0 else None,
+                        "round":None if tick==0 else evidence["rounds"][tick-1],
+                        "bodies":introduced.get(tick,{})}
+                    chain="sha256:"+sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                        separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
+                    self.assertEqual(stored,chain)
             # A completed checkpoint is a no-op, without another provider call.
             completed=Provider()
             self.assertEqual(llm.run_local_society_directory(None,completed,directory,resume=True,
@@ -4306,6 +4348,8 @@ class AgentSocietyTest(unittest.TestCase):
             "runner_organization_round_resolutions":runner_resolutions,
             "runner_personal_state_round_resolutions":state_resolutions,
             "runner_receipt_admissions":receipt_admission.call_count,
+            "private_commit_chain_matches_independent_hash":True,
+            "one_full_evidence_hash_per_invocation":True,
             "runner_full_journal_admissions":full_admission.call_count,
             "observer_prefix_receipt_admissions":replay_receipts.call_count,
             "canonical_sha256_all_frames_match":True,
