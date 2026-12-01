@@ -285,3 +285,19 @@ A restated message remains a separate information root. Tests check
 exact scope partitions, no false convergence from changed rosters,
 quiet-tick stability, exact historical case selection and HTML output.
 No empirical or real-model claim is made by this fixture.
+
+## S3c.1: Cooperation circle lifecycle cases
+
+The v24 observation reports structural cooperation circles and
+`cooperation_circle_changes` candidates. Selection retains exact adjacent
+observations and the existing journal anchor. Independent alternatives
+fork immediately before the selected transition, using the existing
+experiment mechanism, without inheriting later records.
+
+A deterministic nine-round exercise uses actual mutual cooperation and
+withdrawal decisions to build two internally biconnected circles joined
+by a bridge, retain them, merge them, split them, reorganize them, and
+rewire internal ties. It also exercises population departure, an actor
+shared between two circles, disappearance of a circle, replay and
+historical case selection. These are structural observations of a
+fictional society, not empirical claims or forced agent affiliations.
