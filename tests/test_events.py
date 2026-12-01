@@ -3135,5 +3135,151 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_adaptive_environment_feedback_and_observed_phenomenon_catalog(self):
+        from sociolab import agent_llm as llm, agent_observer as observation, agent_experiments as experiments
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+        from sociolab.cli import main
+        from contextlib import redirect_stdout
+        from io import StringIO
+        actors=("A","B","C")
+        observer=observation.SocietyObserver()
+        frames=[]
+
+        class ScriptedProvider:
+            # Decisions depend on observed state, not a table of future
+            # actions or target trajectories. This is not model inference.
+            identity={"scope":"REACTIVE_DETERMINISTIC_FIXTURE_NOT_MODEL_INFERENCE"}
+            def __init__(self,failure=None):
+                self.failure=failure
+
+            def decide(self,role,subject,tick,context,schema):
+                if role=="environment":
+                    self.assert_public(context)
+                    prior=context["prior_environment"]
+                    occupied=any(a["attendee_count"]>0 for a in context["prior_external_activities"])
+                    capacity=0 if occupied else (2 if context["formed_organizations"] else 3)
+                    value={"public_context":"Shared room closed for maintenance" if occupied else "Shared room available",
+                        "institution_limits":{"workshop":{"resource_limit":capacity,"capacity_limit":capacity}}}
+                    if self.failure=="environment" and prior is not None:
+                        value["institution_limits"]["workshop"]["resource_limit"]=4
+                elif role=="social":
+                    cap=context["capacity_limit"]
+                    budget=context["resource_limit"]
+                    opportunity=None if cap==0 else {"activity_type":"shared learning",
+                        "invitation":{"first":"A","additional":{"B":True,"C":True}},
+                        "capacity":cap,"resource_budget":budget,"resource_per_attendee":1}
+                    if self.failure=="institution" and cap==0:
+                        opportunity={"activity_type":"unauthorized offer",
+                            "invitation":{"first":"A","additional":{"B":True,"C":False}},
+                            "capacity":1,"resource_budget":1,"resource_per_attendee":1}
+                    value={"opportunity":opportunity}
+                elif role=="personal":
+                    view=context["perception"]
+                    a=view["actor"]
+                    groups=view["collectives"]
+                    opportunities=view["opportunities"]
+                    willing=a in ("A","B") and bool(opportunities)
+                    proposal=None
+                    if a=="A" and willing and not groups:
+                        proposal={"name":"studio","charter":"Voluntary learning","invitees":["B"]}
+                    responses={g["proposal_record_id"]:"accept" for g in groups
+                        if a=="B" and "accept" in g["allowed_responses"]}
+                    value={"activity":opportunities[0]["activity"] if willing else None,
+                        "behavior":2 if responses else view["behavior"],"goal":view["goal"],
+                        "collaborate_with":[("B" if a=="A" else "A")] if willing else [],
+                        "withdraw_from":[],"messages":[],"trust_updates":{},
+                        "collective_proposal":proposal,"collective_responses":responses,
+                        "collective_motion":None,"collective_votes":{}}
+                elif role=="organization":
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+            @staticmethod
+            def assert_public(view):
+                if {"personal_agents","persona","member_goals","messages","future_agenda"}&set(view):
+                    raise AssertionError("environment saw private or future agent inputs")
+
+        config={"schema":llm.CONFIG,"run_id":"reactive-environment-discovery","rounds":6,
+            "organization_advisor":True,"memory_ticks":2,
+            "environment":{"mode":"adaptive","charter":"Open shared space when prior attendance permits"},
+            "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
+                for a in actors},"social_agents":{"workshop":{"charter":"offer voluntary learning",
+                    "resource_limit":3,"capacity_limit":3}}}
+
+        def publish(journal,private):
+            frames.append(observer.refresh(journal)["frames"][-1])
+
+        journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(frames),7)
+        self.assertIsNone(frames[0]["environment"])
+        self.assertEqual([f["environment"]["institution_limits"]["workshop"]["capacity_limit"]
+            for f in frames[1:]],[3,0,2,0,2,0])
+        self.assertEqual([sum(len(a["attended"]) for a in f["institutional"]) for f in frames],[0,2,0,2,0,2,0])
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0,1,1,1,1,1,1])
+        self.assertEqual([sum(g["status"]=="formed" for g in f["collectives"]) for f in frames],[0,0,1,1,1,1,1])
+        self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
+            for f in frames],[0,0,2,2,2,2,2])
+        for f in frames:
+            self.assertTrue(all(g["treasury"]["balance"]==0 for g in f["collectives"]))
+        self.assertEqual([r["inference_traces"][0]["role"] for r in private["rounds"]],["environment"]*6)
+        catalog=experiments.discover_phenomena(journal)
+        self.assertEqual(catalog["catalog_hash"],content_hash({k:v for k,v in catalog.items() if k!="catalog_hash"}))
+        found=catalog["candidates"]
+        self.assertEqual([p["tick"] for p in found if p["kind"]=="environment_changes"],[1,2,3,4,5,6])
+        joined=next(p for p in found if p["kind"]=="simultaneous_membership_behavior_changes")
+        self.assertEqual(joined["tick"],2)
+        self.assertEqual(joined["observation"]["actor"],"B")
+        formation=next(p for p in found if p["kind"]=="organization_changes"
+            and p["observation"]["kind"]=="organization_status" and p["observation"]["after"]=="formed")
+        selector={k:formation[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selector)
+        self.assertEqual(case["observation"],formation["observation"])
+        self.assertEqual(case["before"],frames[1])
+        self.assertEqual(case["after"],frames[2])
+        self.assertFalse(case["causal_effect_identified"])
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        html=render_society_html(report)
+        self.assertIn("environment-limits",html)
+        self.assertIn("simultaneous_membership_behavior_changes",html)
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"society.json"
+            source.write_text(json.dumps(journal.to_dict()),encoding="utf-8")
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["society","discover",str(source)]),0)
+            self.assertEqual(json.loads(output.getvalue()),catalog)
+        # Invalid environment decisions or external offers must not publish
+        # any part of a failed round. No silent replacement policy.
+        for fault,pattern in (("environment","exceeded configured institution ceilings"),
+                ("institution","exceeded declared institutional limits")):
+            published=[]
+            with self.assertRaisesRegex(ValueError,pattern):
+                llm.run_local_society(config,ScriptedProvider(fault),received_at=LATER,
+                    publish=lambda j,p:published.append((j.content_hash,len(p["rounds"]))))
+            self.assertEqual(published,[(frames[0]["journal_hash"],0),(frames[1]["journal_hash"],1)])
+        forged=journal.to_dict()
+        condition=next(r for r in forged["records"] if r["kind"]=="society.environment.observed")
+        condition["payload"]["institution_limits"]["workshop"]["capacity_limit"]=1
+        with self.assertRaisesRegex(ValueError,"exceeded committed environmental limits"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(forged))
+        print("AGENT_ADAPTIVE_ENVIRONMENT_JSON="+json.dumps({"actual_model_inference":False,
+            "capacities":[f["environment"]["institution_limits"]["workshop"]["capacity_limit"] for f in frames[1:]],
+            "catalog_count":len(found),"case_hash":case["case_hash"],
+            "journal_hash":journal.content_hash,"report_hash":report["report_hash"]},sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"adaptive-environment"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("society.json",journal.to_dict()),("observation.json",report),
+                    ("phenomena.json",catalog),("phenomenon.json",case),("fixture-private-evidence.json",private)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
