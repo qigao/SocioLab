@@ -167,7 +167,7 @@ class SocietyState:
         return result
 
     def actor_history(self,actor):
-        return list(self.history.get(actor,())),list(self.attributes.get(actor,()))
+        return deepcopy(list(self.history.get(actor,()))),deepcopy(list(self.attributes.get(actor,())))
 
     def recent(self,start):
         return [r for at in range(max(0,start),self.tick+1) for r in self.by_tick[at]]
