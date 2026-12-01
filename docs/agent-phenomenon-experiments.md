@@ -255,3 +255,33 @@ first expression, disagreement, changed and simultaneous stances,
 repeated unchanged stance, silence, a distinct restatement and its
 later relay, blocked delivery, and independent trust/behavior updates.
 These are observed fictional acts, not empirical belief measurements.
+
+
+## S3b.3 — Actual group expression changes
+
+Observation v23 adds root-specific information_profiles and the
+selectable information_group_changes transition. Each profile retains
+the first observed reception evidence for each currently active
+recipient and partitions the complete society roster and every formed
+organization with an actual recipient. No hypothetical exposure,
+semantic similarity, or group inferred from matching opinions is used.
+The scope reports shared and unanimous definite expressed stance
+separately. Uncertain, mixed and silent actors are never counted as
+definite agreement. A scope starts when it becomes relevant to the
+information, so its first profile is not proof of a newly formed
+organization. Scope changes distinguish roster changes from a
+continuing pair's observed switch between opposing and matching
+definite expressions. Original exact adjacent frames retain all stance
+and membership evidence. No causal attribution, model ranking or
+additional persistence is introduced.
+
+The extended deterministic stance experiment forms an actual voluntary
+two-member reading organization whose members initially disagree,
+then express the same definite position while other society members
+have no observed receipt. A mixed-expression round breaks unanimity;
+a later definite revision restores alignment, followed by renewed
+opposition and a population departure that dissolves the organization.
+A restated message remains a separate information root. Tests check
+exact scope partitions, no false convergence from changed rosters,
+quiet-tick stability, exact historical case selection and HTML output.
+No empirical or real-model claim is made by this fixture.

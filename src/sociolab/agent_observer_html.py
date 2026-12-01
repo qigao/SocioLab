@@ -47,6 +47,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
+<section class="panel wide"><h2>Information and expressed group opinions</h2><p class="muted">Each row concerns an exact information root and an actual society or organization roster. No observed receipt does not mean ignorance; silence is not assent. Unanimous expression does not establish common knowledge, private belief or an authorized collective decision.</p><div class="scroll"><table><thead><tr><th>Information / scope</th><th>Roster</th><th>Endorse</th><th>Disagree</th><th>Uncertain / mixed</th><th>Received, no expression</th><th>No observed receipt</th><th>Agreement among expressers / all members</th></tr></thead><tbody id="information-profiles"></tbody></table></div></section>
 <section class="panel wide"><h2>Actor evolution sequence</h2><p class="muted">Select the baseline and use the current time as the end. The selected actor's actual changes are shown in order, without a causal claim.</p><div class="row"><label for="sequence-start">Baseline tick</label><input id="sequence-start" type="number" min="0" max="0" value="0" step="1"><a id="sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Dimensions</th><th>Realized changes</th></tr></thead><tbody id="sequence-steps"></tbody></table></div><pre id="sequence-command"></pre></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><p id="environment-limits" class="muted"></p><p id="population-transition" class="muted"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter / rule</th><th>State</th><th>Consents</th><th>Current members</th><th>Resource account</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
@@ -132,7 +133,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction",
  "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
- "information_restatements","information_stance_changes"];
+ "information_restatements","information_stance_changes","information_group_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -199,9 +200,34 @@ function showPhenomena(frame){
    item.actor+" → "+item.target+" · "+item.reference_record_id+" → "+item.speech_act_record_id+" · new wording"]);
   for(const item of change.information_stance_changes)tableRow(body,["Expressed stance change: "+item.actor,
    (item.before?item.before.stances.join(" + "):"Not previously expressed")+" → "+item.after.stances.join(" + ")+" · "+item.information_record_id]);
+  for(const item of change.information_group_changes){
+   const pairs=rows=>rows.map(p=>p.join(" / ")).join(", ")||"None";
+   tableRow(body,["Group expression change · "+item.information_record_id+" · "+(item.organization??"Society"),
+    "Converged: "+pairs(item.converged_pairs)+" · Diverged: "+pairs(item.diverged_pairs)+
+    " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
+    " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
+    " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
   for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);
  }
+}
+function showInformationProfiles(frame){
+ const body=$("information-profiles");body.replaceChildren();
+ const names=new Map(frame.organization_network.nodes.map(n=>[n.id,n.name]));
+ for(const p of frame.phenomena.state.information_profiles){
+  for(const s of p.scopes){
+   const g=s.groups;
+   tableRow(body,[(p.topic??"Unspecified topic")+" · "+p.information_record_id+" · "+
+    (s.scope==="society"?"Society":names.get(s.organization)+" ("+s.organization+")"),
+    s.members.join(", "),g.endorse.join(", ")||"—",g.disagree.join(", ")||"—",
+    (g.uncertain.join(", ")||"—")+" / "+(g.mixed.join(", ")||"—"),
+    g.received_without_expression.join(", ")||"—",g.no_observed_receipt.join(", ")||"—",
+    (s.shared_expressed_stance??"None")+" / "+(s.unanimous_expressed_stance??"None")]);
+  }
+ }
+ if(!frame.phenomena.state.information_profiles.length)
+  tableRow(body,["No explicitly discussed or relayed information yet","—","—","—","—","—","—","—"]);
 }
 function showSequence(frame){
  const input=$("sequence-start"), body=$("sequence-steps"), link=$("sequence-link"), command=$("sequence-command");
@@ -373,7 +399,7 @@ function drawScenarios(){
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
-function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showSequence(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
+function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInformationProfiles(f);showSequence(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}

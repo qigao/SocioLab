@@ -1448,7 +1448,7 @@ class AgentSocietyTest(unittest.TestCase):
                 value["activity"]=view["opportunities"][0]["activity"]
             if tick==1 and actor=="A":
                 value["messages"]=[message("B",text,"statement")]
-            elif actor=="B" and tick in (2,4,5):
+            elif actor=="B" and tick in (2,4,5,7,8):
                 original=next(m for m in view["messages"] if m["target"]=="B" and m["sender"]=="A")
                 key=original["speech_act_record_id"]
                 self.assertIn(key,json.dumps(schema))
@@ -1456,8 +1456,12 @@ class AgentSocietyTest(unittest.TestCase):
                     value["messages"]=[message("A","I support this idea.","endorse",key),
                         message("C",original["text"],"forward",key),
                         message("D","I disagree.","disagree",key)]
-                elif tick==4:
+                    value["collective_proposal"]={"name":"reading circle",
+                        "charter":"Voluntary discussion without a required opinion","invitees":["C"]}
+                elif tick in (4,7):
                     value["messages"]=[message("A","I disagree now.","disagree",key)]
+                elif tick==8:
+                    value["messages"]=[message("A","I support it again.","endorse",key)]
                 else:
                     value["messages"]=[message("A","I support part of this.","endorse",key),
                         message("A","I am not sure.","uncertain",key),
@@ -1470,6 +1474,8 @@ class AgentSocietyTest(unittest.TestCase):
                 if tick==3:
                     value["messages"].append(message("D",new_text,"restate",key))
                     value["trust_updates"]={"B":1}
+                    proposal=next(g for g in view["collectives"] if "accept" in g["allowed_responses"])
+                    value["collective_responses"]={proposal["proposal_record_id"]:"accept"}
             elif actor=="D" and tick in (4,5):
                 original=next(m for m in view["messages"] if m["target"]=="D" and m["act"]=="restate")
                 key=original["speech_act_record_id"]
@@ -1486,7 +1492,7 @@ class AgentSocietyTest(unittest.TestCase):
 
             def decide(self,role,subject,tick,context,schema):
                 if role=="social":
-                    invited={1:"AB",2:"BCD",3:"CD",4:"",5:"AD",6:""}[tick]
+                    invited={1:"AB",2:"BCD",3:"CD",4:"",5:"AD",6:"",7:"",8:""}[tick]
                     value={"opportunity":None if not invited else {"activity_type":"reading",
                         "invitation":{"first":invited[0],"additional":{a:a in invited[1:]
                             for a in actors if a!=invited[0]}},
@@ -1497,10 +1503,10 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"run_id":"fictional-information-stances","rounds":6,
-            "memory_ticks":6,"memory_recall":{"max_items":0,"max_bytes":0},
-            "organization_advisor":False,"environment":{"mode":"scheduled","agenda":[None]*6},
-            "population":{"mode":"scheduled","schedule":{}},
+        config={"schema":llm.CONFIG,"run_id":"fictional-information-stances","rounds":9,
+            "memory_ticks":9,"memory_recall":{"max_items":0,"max_bytes":0},
+            "organization_advisor":False,"environment":{"mode":"scheduled","agenda":[None]*9},
+            "population":{"mode":"scheduled","schedule":{"9":{"arrivals":{},"departures":["B"]}}},
             "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"} for a in actors},
             "social_agents":{"reading":{"charter":"voluntary contact","resource_limit":2,"capacity_limit":2}}}
         prefixes=[]
@@ -1533,7 +1539,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(reformulations[0]["speech_act_record_id"],restated["speech_act_record_id"])
         self.assertNotEqual(reformulations[0]["content_hash"],reformulations[0]["source_content_hash"])
         step=next(s for s in frames[3]["phenomena"]["transitions"]["actor_evolution"] if s["actor"]=="C")
-        self.assertEqual(step["dimensions"],["behavior","relationships"])
+        self.assertEqual(step["dimensions"],["behavior","relationships","organization"])
         self.assertEqual(step["personal_changes"],{})
         self.assertEqual(step["stance_changes"],[c])
         self.assertEqual([(r["source"],r["target"],r["after"]) for r in step["relationship_changes"]],
@@ -1553,10 +1559,69 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(frames[5]["phenomena"]["transitions"]["information_relays"][0]["root_speech_act_record_id"],
             restated["speech_act_record_id"])
         self.assertTrue(all(not f["graphs"]["relation"]["edges"] and not f["graphs"]["conflict"]["edges"] for f in frames))
-        self.assertEqual([p["behavior"] for p in frames[-1]["personal"]],[0,0,0,1])
+        self.assertEqual([p["behavior"] for p in frames[6]["personal"]],[0,0,0,1])
+        self.assertEqual([p["actor"] for p in frames[9]["personal"]],["A","C","D"])
+        self.assertEqual([p["behavior"] for p in frames[9]["personal"]],[0,0,1])
         self.assertNotIn(text,json.dumps(report))
         self.assertNotIn(new_text,json.dumps(report))
         self.assertEqual(SocietyObserver().refresh(EventDataset.from_mapping(journal.to_dict())),report)
+
+        # Root-specific reception and expression partitions keep silence,
+        # uncertain/mixed expressions and non-reception distinct.
+        profiles=lambda tick:frames[tick]["phenomena"]["state"]["information_profiles"]
+        def profile(tick,identity=root):
+            return next(p for p in profiles(tick) if p["information_record_id"]==identity)
+        def scope(tick,organization=None,identity=root):
+            return next(s for s in profile(tick,identity)["scopes"] if s["organization"]==organization)
+        group=next(g["proposal_record_id"] for g in frames[3]["collectives"] if g["name"]=="reading circle")
+        self.assertEqual(profiles(1),[])
+        self.assertEqual(profile(2)["receptions"],[
+            {"actor":"B","tick":1,"speech_act_record_id":root},
+            {"actor":"C","tick":2,"speech_act_record_id":relay["speech_act_record_id"]}])
+        self.assertEqual(scope(2)["groups"],{"endorse":["B"],"disagree":[],"uncertain":[],
+            "mixed":[],"received_without_expression":["C"],"no_observed_receipt":["A","D"]})
+        self.assertIsNone(scope(2)["shared_expressed_stance"])
+        self.assertEqual(scope(3,group)["members"],["B","C"])
+        self.assertEqual(scope(3,group)["groups"]["endorse"],["B"])
+        self.assertEqual(scope(3,group)["groups"]["disagree"],["C"])
+        self.assertIsNone(scope(3,group)["unanimous_expressed_stance"])
+        self.assertEqual(scope(4,group)["unanimous_expressed_stance"],"disagree")
+        self.assertEqual(scope(4)["shared_expressed_stance"],"disagree")
+        self.assertIsNone(scope(4)["unanimous_expressed_stance"])
+        self.assertEqual(scope(5,group)["groups"]["mixed"],["B"])
+        self.assertIsNone(scope(5,group)["unanimous_expressed_stance"])
+        self.assertEqual(profiles(6),profiles(5))
+        self.assertEqual(scope(5,identity=restated["speech_act_record_id"])["groups"]["received_without_expression"],["A"])
+        self.assertEqual(scope(5,identity=restated["speech_act_record_id"])["groups"]["endorse"],["D"])
+        self.assertEqual(scope(7,group)["unanimous_expressed_stance"],"disagree")
+        self.assertIsNone(scope(8,group)["unanimous_expressed_stance"])
+        changes=lambda tick:frames[tick]["phenomena"]["transitions"]["information_group_changes"]
+        def group_change(tick,organization=None):
+            return next(c for c in changes(tick) if c["information_record_id"]==root
+                and c["organization"]==organization)
+        self.assertEqual(group_change(4,group)["converged_pairs"],[["B","C"]])
+        self.assertEqual(group_change(4,group)["members_added"],[])
+        self.assertEqual(group_change(4,group)["members_removed"],[])
+        self.assertEqual(group_change(8,group)["diverged_pairs"],[["B","C"]])
+        self.assertEqual(changes(6),[])
+        self.assertEqual(group_change(9)["members_removed"],["B"])
+        self.assertEqual(group_change(9)["converged_pairs"],[])
+        self.assertEqual(group_change(9)["diverged_pairs"],[])
+        self.assertIsNone(group_change(9,group)["after"])
+        self.assertEqual(group_change(9,group)["members_removed"],["B","C"])
+        self.assertEqual(scope(9)["groups"]["disagree"],["C"])
+        self.assertIsNone(scope(9)["shared_expressed_stance"])
+        self.assertTrue(all(set(s["members"])==set().union(*map(set,s["groups"].values()))
+            and sum(map(len,s["groups"].values()))==len(s["members"])
+            for tick in range(10) for p in profiles(tick) for s in p["scopes"]))
+        group_candidate=next(p for p in experiments.discover_phenomena(journal)["candidates"]
+            if p["kind"]=="information_group_changes" and p["tick"]==4
+            and p["observation"]["organization"]==group)
+        group_selector={k:group_candidate[k] for k in ("tick","kind","index","anchor")}
+        group_case=experiments.select_phenomenon(journal,**group_selector)
+        self.assertEqual(group_case["observation"],group_change(4,group))
+        self.assertEqual(group_case,experiments.select_phenomenon(prefixes[4],**group_selector))
+        self.assertFalse(group_case["causal_effect_identified"])
 
         candidate=next(p for p in experiments.discover_phenomena(journal)["candidates"]
             if p["kind"]=="information_stance_changes" and p["tick"]==4 and p["observation"]["actor"]=="B")
@@ -1568,6 +1633,8 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("Expressed stance change:",html)
         self.assertIn("Information restatement",html)
         self.assertIn("Latest delivered stance:",html)
+        self.assertIn('id="information-profiles"',html)
+        self.assertIn("Group expression change",html)
 
         # Same content or topic is not sufficient to claim reception.
         forged=journal.to_dict()
@@ -1600,8 +1667,9 @@ class AgentSocietyTest(unittest.TestCase):
                 bodies=prior_bodies,received_at=LATER)
         print("AGENT_INFORMATION_STANCE_JSON="+json.dumps({"actual_model_inference":False,
             "original_information":root,"restated_information":restated["speech_act_record_id"],
-            "stance_changes":[{"tick":tick,"changes":changed(tick)} for tick in range(1,7)],
-            "final_stances":state(6),"final_behavior":[p["behavior"] for p in frames[-1]["personal"]],
+            "stance_changes":[{"tick":tick,"changes":changed(tick)} for tick in range(1,10)],
+            "group_changes":[{"tick":tick,"changes":changes(tick)} for tick in range(1,10)],
+            "final_stances":state(9),"final_behavior":[p["behavior"] for p in frames[-1]["personal"]],
             "journal_hash":journal.content_hash},sort_keys=True),flush=True)
 
 
