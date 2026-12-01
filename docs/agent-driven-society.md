@@ -276,3 +276,22 @@ many-to-many reorganization, membership changes, and internal rewiring.
 Unchanged rosters and ties produce no change event. Population arrivals
 and departures among the involved people are recorded separately. No
 permanent group identity or causal explanation is asserted.
+
+## S3c.2: Observed antecedents of voluntary organization formation
+
+A newly formed organization exposes a formation context only at its
+committed formation tick. The observation retains the original proposal,
+independent accepting records, actual founding roster, and anchored
+cooperation snapshots immediately before proposal, immediately before
+formation, and at formation. Each associated circle shares at least two
+founders; exact overlaps and both outside-member sets are retained.
+No circle is necessary or sufficient for organization formation.
+
+Observed founder coattendance (at least two founders attending the same
+activity) and declared founder goal changes are listed chronologically,
+with exact record references and journal anchors. Earlier rounds,
+the proposal round, pending commitments and the formation round remain
+distinct; coattendance is not an inferred cooperation tie or cause.
+The existing organization resolver remains solely responsible for
+proposal and consent. An organization may form without prior ties,
+or after a previously observed circle has disappeared.

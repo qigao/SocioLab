@@ -1865,6 +1865,107 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertFalse(lineage["future_source_records_inherited"])
         self.assertIn("Cooperation circle",render_society_html(report))
 
+    def test_organization_formation_context_and_preproposal_experiment(self):
+        from sociolab import agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        actors="ABCDE"
+        journal=society.initialize_society("fictional-organization-formation-context",
+            {a:{"behavior":0,"goal":"explore cooperation"} for a in actors},received_at=RECEIPT)
+        bodies={}
+        observer=SocietyObserver()
+        journals=[journal]
+        report=observer.refresh(journal)
+        def institution(dataset,tick,context):
+            return {"activity_type":"shared work","invited":list(actors),
+                "capacity":5,"resource_budget":5,"resource_per_attendee":1}
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            neighbors=set("ABC")-{actor} if actor in "ABC" else set()
+            if tick>=3:
+                if actor=="B":
+                    neighbors.discard("C")
+                elif actor=="C":
+                    neighbors.discard("B")
+            value={"activity":view["opportunities"][0]["activity"],
+                "behavior":view["behavior"],"goal":view["goal"],
+                "collaborate_with":sorted(neighbors),"withdraw_from":sorted(set(view["neighbors"])-neighbors),
+                "messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==2 and actor=="A":
+                value["collective_proposal"]={"name":"studio","charter":"Voluntary shared work","invitees":["B","C"]}
+            if tick==2 and actor=="D":
+                value["collective_proposal"]={"name":"pair","charter":"Independent cooperation agreement","invitees":["E"]}
+            if tick==2 and actor=="C":
+                value["goal"]="consider a studio"
+            if (tick,actor) in ((3,"B"),(3,"E"),(4,"C")):
+                group=next(g for g in view["collectives"] if "accept" in g["allowed_responses"])
+                value["collective_responses"]={group["proposal_record_id"]:"accept"}
+                if actor=="B":
+                    value["goal"]="join voluntarily"
+            return value
+        policies={a:personal for a in actors}
+        for tick in range(1,6):
+            journal,audit,bodies=society.advance_society(journal,{"work":institution},policies,
+                bodies=bodies,received_at=LATER)
+            journals.append(journal)
+            report=observer.refresh(journal)
+        frames=report["frames"]
+        formations=lambda t:frames[t]["phenomena"]["transitions"]["organization_formations"]
+        self.assertEqual([len(formations(t)) for t in range(1,6)],[0,0,1,1,0])
+        pair=formations(3)[0]
+        studio=formations(4)[0]
+        self.assertEqual(pair["founders"],["D","E"])
+        self.assertEqual(pair["before_proposal"]["circles"],[])
+        self.assertEqual(pair["before_proposal"]["founder_ties"],[])
+        self.assertEqual(studio["founders"],["A","B","C"])
+        self.assertEqual((studio["proposal_tick"],studio["formation_tick"]),(2,4))
+        context=studio["before_proposal"]
+        self.assertEqual(context["anchor"],frames[1]["journal_hash"])
+        self.assertEqual(context["circles"][0]["shared_members"],["A","B","C"])
+        self.assertEqual(context["circles"][0]["founders_outside_circle"],[])
+        self.assertEqual(len(context["founder_ties"]),3)
+        self.assertEqual(studio["before_formation"]["circles"],[])
+        self.assertEqual(studio["at_formation"]["circles"],[])
+        self.assertEqual(len(studio["before_formation"]["founder_ties"]),2)
+        self.assertEqual([(a["tick"],a["actor"]) for a in studio["acceptances"]],[(3,"B"),(4,"C")])
+        self.assertEqual([a["phase"] for a in studio["coattendance"]],
+            ["before_proposal","proposal_round","pending_commitment","formation_round"])
+        self.assertTrue(all(a["founders_attending"]==["A","B","C"] for a in studio["coattendance"]))
+        self.assertEqual([(g["tick"],g["actor"]) for g in studio["founder_goal_changes"]],[(2,"C"),(3,"B")])
+        for a in studio["coattendance"]:
+            by_id={e["record_id"]:e for e in frames[a["tick"]]["events"]}
+            self.assertEqual(by_id[a["opportunity_record_id"]]["kind"],"activity.opportunity.observed")
+            self.assertEqual([by_id[key]["payload"]["actor"] for key in a["attendance_record_ids"]],a["founders_attending"])
+            self.assertTrue(all(by_id[key]["payload"]["status"]=="attended" for key in a["attendance_record_ids"]))
+        for a in studio["acceptances"]:
+            by_id={e["record_id"]:e for e in frames[a["tick"]]["events"]}
+            self.assertEqual(by_id[a["record_id"]]["payload"]["proposal_record_id"],studio["proposal_record_id"])
+            self.assertEqual(by_id[a["record_id"]]["payload"]["response"],"accept")
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        candidate=next(c for c in experiments.discover_phenomena(journal)["candidates"]
+            if c["kind"]=="organization_formations" and c["tick"]==4)
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(case,experiments.select_phenomenon(journals[4],**selection))
+        self.assertEqual(case["before"],frames[1])
+        self.assertEqual(case["intermediate_frames"],frames[2:4])
+        self.assertEqual(case["after"],frames[4])
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-preproposal-formation-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[1].records)
+        self.assertEqual(inherited,{})
+        self.assertEqual(lineage["start_tick"],1)
+        self.assertFalse(lineage["future_source_records_inherited"])
+        # An alternative round can choose not to propose either organization.
+        def decline(view):
+            return {**personal(view),"collective_proposal":None}
+        alternative,_,_=society.advance_society(fork,{"work":institution},
+            {a:decline for a in actors},bodies=inherited,received_at=LATER)
+        self.assertEqual(SocietyObserver().refresh(alternative)["frames"][-1]["collectives"],[])
+        self.assertIn("Voluntary organization formation",render_society_html(report))
+
     def test_collective_formation_requires_independent_commitments(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html
@@ -1966,6 +2067,9 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(len(groups[2]["meeting"]["response_records"]),2)
         self.assertEqual(groups[2]["meeting"]["members"],[])
         self.assertEqual(groups[3]["studio"]["formed_tick"],3)
+        formations=[f for frame in frames[1:] for f in frame["phenomena"]["transitions"]["organization_formations"]]
+        self.assertEqual([f["name"] for f in formations],["studio"])
+        self.assertEqual(formations[0]["before_proposal"]["circles"],[])
         self.assertEqual(groups[5]["studio"]["closed_tick"],5)
         self.assertEqual(len(groups[5]["studio"]["response_records"]),4)
         self.assertEqual(bodies,{})

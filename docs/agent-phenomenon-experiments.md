@@ -301,3 +301,22 @@ rewire internal ties. It also exercises population departure, an actor
 shared between two circles, disappearance of a circle, replay and
 historical case selection. These are structural observations of a
 fictional society, not empirical claims or forced agent affiliations.
+
+## S3c.2: Organization formation context cases
+
+Observation v25 adds organization_formations candidates for actual
+formed organizations only. A case begins immediately before its original
+proposal, not just before its final acceptance, and retains every
+intermediate observed frame. An independent experiment forks that exact
+preproposal prefix so alternative agents can choose whether to propose,
+consent, or pursue other actions. Existing case and fork contracts are
+reused. No future records, storage engine, or causal score are added.
+
+The deterministic fixture forms a three-member cooperation circle,
+proposes an organization, loses the circle before all invitees consent,
+and forms the organization only after separate commitments. A second
+organization forms without an antecedent cooperation tie or circle.
+Tests verify source participation and acceptance records, goal changes,
+proposal/formation anchors, exact replay, historical selection, and an
+alternative that declines to propose. Cancelled proposals are not reported
+as formations. No real-model or empirical causality claim is made.

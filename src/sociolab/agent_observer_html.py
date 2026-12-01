@@ -134,7 +134,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
-    "cooperation_circle_changes"];
+    "cooperation_circle_changes","organization_formations"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -213,6 +213,15 @@ function showPhenomena(frame){
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
     " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
+  for(const item of change.organization_formations){
+   const context=item.before_proposal;
+   tableRow(body,["Voluntary organization formation · "+item.name,
+    "Proposal T"+item.proposal_tick+" → formed T"+item.formation_tick+" · Founders: "+item.founders.join(", ")+
+    " · Prior circles: "+(groups(context.circles.map(c=>c.circle.members))||"None")+
+    " · Prior founder ties: "+context.founder_ties.length+
+    " · Acceptance records: "+item.acceptances.map(a=>a.actor+" T"+a.tick).join(", ")+
+    " · Coattendance: "+item.coattendance.length+" · Goal changes: "+item.founder_goal_changes.length]);
   }
   for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);
