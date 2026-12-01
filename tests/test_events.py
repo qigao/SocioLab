@@ -205,6 +205,86 @@ def _expressed_pair_trajectories(frames,root):
     return {"information_record_id":root,"pairs":result,"group_steps":group_steps}
 
 
+def _social_structure_intervals(frames, configurations):
+    """Retain consecutive observations of each exact configuration."""
+    from itertools import groupby
+    from operator import itemgetter
+
+    intervals = []
+    for configuration, group in groupby(zip(frames, configurations, strict=True), key=itemgetter(1)):
+        first, *following = (frame for frame, _ in group)
+        last = following[-1] if following else first
+        intervals.append({
+            "start_tick": first["tick"], "start_anchor": first["journal_hash"],
+            "end_tick": last["tick"], "end_anchor": last["journal_hash"],
+            "starts_at_baseline": first is frames[0],
+            "ends_at_final_observation": last is frames[-1],
+            "configuration": configuration,
+        })
+    return intervals
+
+
+def _longitudinal_social_order(frames):
+    """Study sustained structures and enacted governance in one fictional branch."""
+    states = [frame["phenomena"]["state"] for frame in frames]
+    configurations = {
+        "personal_cooperation_components": [state["components"] for state in states],
+        "organization_rosters": [sorted(
+            (group["proposal_record_id"], sorted(group["members"]))
+            for group in frame["collectives"] if group["status"] == "formed"
+        ) for frame in frames],
+        "governing_norms": [sorted(
+            (row["organization"], row["norm"]["record_id"], row["motion_record_id"])
+            for row in state["norm_institutionalizations"] if row["governing"]
+        ) for state in states],
+    }
+    for layer in states[0]["organization_structure"]:
+        configurations[layer] = [
+            {"components": sorted(sorted(row["members"]) for row in structure["components"]),
+             "ties": sorted(sorted(tie) for row in structure["components"] for tie in row["ties"]),
+             "isolated_organizations": structure["isolated_organizations"]}
+            for structure in (state["organization_structure"][layer] for state in states)
+        ]
+
+    histories = {}
+    for frame in frames[1:]:
+        changes = frame["phenomena"]["transitions"]
+        tick = frame["tick"]
+        point = {"tick": tick, "anchor": frame["journal_hash"]}
+        for index, row in enumerate(changes["organization_formations"]):
+            histories[row["organization"]] = {
+                "organization": row["organization"], "founders": row["founders"],
+                "proposal_tick": row["proposal_tick"], "formation": {**point, "index": index},
+                "dissolution": None, "norm_adoptions": [], "authorized_activities": [],
+            }
+        for index, row in enumerate(changes["organization_changes"]):
+            if row["kind"] == "organization_status" and row["after"] == "dissolved" and row["identity"] in histories:
+                histories[row["identity"]]["dissolution"] = {**point, "index": index}
+        for index, row in enumerate(changes["norm_institutionalization_changes"]):
+            status = row["after"]
+            if (row["phase"] == "institutional_state" and status["approved_tick"] == tick
+                    and status["governing"] and status["organization"] in histories):
+                histories[status["organization"]]["norm_adoptions"].append({
+                    **point, "index": index, "norm_record_id": row["norm"]["record_id"],
+                    "motion_record_id": status["motion_record_id"],
+                })
+        for index, row in enumerate(changes["organization_activity_feedback"]):
+            if row["phase"] != "execution":
+                continue
+            execution = row["execution"]
+            for organization in execution["organizations"]:
+                if organization in histories:
+                    histories[organization]["authorized_activities"].append({**point, "index": index,
+                        **{key: execution[key] for key in ("execution_record_id", "authority_record_id",
+                            "status", "attended", "resource_used")}})
+
+    return {
+        "structure_intervals": {layer: _social_structure_intervals(frames, values)
+                                for layer, values in configurations.items()},
+        "new_organizations": list(histories.values()),
+    }
+
+
 class _ExternalRun:
     """Test-only external commit receiver; no production storage backend."""
     def __init__(self):
@@ -6916,7 +6996,7 @@ class AgentSocietyTest(unittest.TestCase):
             return scenario("workspace-autonomous-"+str(seed),
                 "Open state-reactive continuation with independent seed "+str(seed),react,seed=seed)
         autonomous_seeds=(27,71)
-        autonomous_rounds=16
+        autonomous_rounds=32
         autonomous_artifacts,autonomous_comparison=experiments.run_phenomenon_scenarios(
             autonomous_source,autonomous_case,bodies=diffusion_artifacts[0]["bodies"],
             scenarios=[autonomous_scenario(seed) for seed in autonomous_seeds],
@@ -6934,7 +7014,8 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(artifact["journal"].records[:baseline["receipt_cutoff"]],
                 autonomous_source.records[:baseline["receipt_cutoff"]])
             self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
-            self.assertEqual([f["tick"] for f in branch["frames"]],list(range(54,71)))
+            self.assertEqual([f["tick"] for f in branch["frames"]],
+                list(range(baseline["tick"],baseline["tick"]+autonomous_rounds+1)))
             # Describe actual realized histories only. No minimum number of
             # relays, formations, amendments or cooperation ties is required.
             rows=[]
@@ -7425,6 +7506,43 @@ class AgentSocietyTest(unittest.TestCase):
                         for row in state["norm_institutionalizations"]
                         if row["norm"]["record_id"]==carried_root and row["governing"]],
                     "deliveries":deliveries})
+            longitudinal_order = _longitudinal_social_order(branch_frames)
+            by_tick = {frame["tick"]: frame for frame in branch_frames}
+            for intervals in longitudinal_order["structure_intervals"].values():
+                covered_ticks = []
+                for interval in intervals:
+                    start, end_tick = interval["start_tick"], interval["end_tick"]
+                    covered_ticks.extend(range(start, end_tick + 1))
+                    self.assertEqual(interval["start_anchor"], by_tick[start]["journal_hash"])
+                    self.assertEqual(interval["end_anchor"], by_tick[end_tick]["journal_hash"])
+                    self.assertEqual(interval["starts_at_baseline"], start == baseline["tick"])
+                    self.assertEqual(interval["ends_at_final_observation"], end_tick == end["tick"])
+                self.assertEqual(covered_ticks, list(by_tick))
+                for left, right in zip(intervals, intervals[1:]):
+                    self.assertNotEqual(left["configuration"], right["configuration"])
+            component_intervals = longitudinal_order["structure_intervals"]["personal_cooperation_components"]
+            self.assertEqual([interval["configuration"] for interval in component_intervals
+                for _ in range(interval["start_tick"], interval["end_tick"] + 1)],
+                [row["components"] for row in network_trajectory])
+
+            terminal_groups = {group["proposal_record_id"]: group for group in end["collectives"]}
+            self.assertEqual({row["organization"] for row in longitudinal_order["new_organizations"]},
+                {key for key, group in terminal_groups.items()
+                 if group["formed_tick"] is not None and group["formed_tick"] > baseline["tick"]})
+            for history in longitudinal_order["new_organizations"]:
+                group = terminal_groups[history["organization"]]
+                self.assertEqual(history["formation"]["tick"], group["formed_tick"])
+                closed = history["dissolution"]
+                self.assertEqual(None if closed is None else closed["tick"], group["closed_tick"])
+                for adoption in history["norm_adoptions"]:
+                    observed = by_tick[adoption["tick"]]
+                    self.assertTrue(any(row["governing"] and row["organization"] == history["organization"]
+                        and row["motion_record_id"] == adoption["motion_record_id"]
+                        for row in observed["phenomena"]["state"]["norm_institutionalizations"]))
+                for activity in history["authorized_activities"]:
+                    observed = by_tick[activity["tick"]]
+                    self.assertTrue(any(event["kind"] == "collective.motion.executed"
+                        and event["record_id"] == activity["execution_record_id"] for event in observed["events"]))
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
@@ -7432,7 +7550,8 @@ class AgentSocietyTest(unittest.TestCase):
                 "multi_affiliation_study":multi_affiliation_study,
                 "cooperation_restructuring":cooperation_restructuring,
                 "cooperation_network_trajectory":network_trajectory,
-                "information_network_trajectory":information_network_trajectory})
+                "information_network_trajectory":information_network_trajectory,
+                "longitudinal_social_order":longitudinal_order})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
