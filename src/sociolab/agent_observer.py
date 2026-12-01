@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v28"
+SCHEMA="sociolab.agent-society-observation.v29"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -138,36 +138,27 @@ def _actor_evolution(personal,previous,records,cooperation,trust,member_changes,
     return {"goal_changes":goals,"relationship_changes":relationships,"actor_evolution":steps}
 
 
-def _cooperation_circles(graph,tick,previous):
-    """Maximal vertex-biconnected cooperation blocks of at least three people.
-
-    A shared articulation actor can occur in several circles. Continuity is
-    descriptive overlap, not inferred identity, membership, or authorization.
-    """
-    old=[] if previous is None else previous["phenomena"]["state"]["cooperation_circles"]
-    prior={tuple(circle["members"]):circle for circle in old}
-    current=[]
-    for members in sorted(sorted(block) for block in nx.biconnected_components(graph) if len(block)>=3):
+def _structural_rows(graph,blocks,tick,old):
+    prior={tuple(row["members"]):row for row in old}
+    rows=[]
+    for members in sorted(sorted(block) for block in blocks):
         key=tuple(members)
-        since=prior[key]["same_roster_since_tick"] if key in prior else tick
-        current.append({"members":members,
+        rows.append({"members":members,
             "ties":sorted(sorted(edge) for edge in graph.subgraph(members).edges),
-            "same_roster_since_tick":since})
-    if previous is None:
-        return current,[]
+            "same_roster_since_tick":prior[key]["same_roster_since_tick"] if key in prior else tick})
+    return rows
 
-    # The bipartite overlap graph retains every qualifying association.
-    # A single shared articulation actor alone does not link two circles.
+
+def _structural_changes(old,current,minimum_shared):
+    """Associate adjacent structures by observed overlap, not persistent identity."""
     association=nx.Graph()
     association.add_nodes_from((0,i) for i in range(len(old)))
     association.add_nodes_from((1,j) for j in range(len(current)))
     for i,before in enumerate(old):
         for j,after in enumerate(current):
             shared=sorted(set(before["members"])&set(after["members"]))
-            if len(shared)>=2:
+            if len(shared)>=minimum_shared:
                 association.add_edge((0,i),(1,j),shared=shared)
-    entered=set(graph.nodes)-{p["actor"] for p in previous["personal"]}
-    departed={p["actor"] for p in previous["personal"]}-set(graph.nodes)
     changes=[]
     for component in sorted(nx.connected_components(association),key=lambda c:sorted(c)):
         left=sorted(i for side,i in component if side==0)
@@ -190,13 +181,30 @@ def _cooperation_circles(graph,tick,previous):
             kind="rewired"
         else:
             continue
-        members={actor for circle in before+after for actor in circle["members"]}
         changes.append({"kind":kind,"before":before,"after":after,
             "overlaps":[{"before_members":old[i]["members"],"after_members":current[j]["members"],
-                "shared_members":association[(0,i)][(1,j)]["shared"]}
-                for i in left for j in right if association.has_edge((0,i),(1,j))],
-            "population_arrivals":sorted(entered&members),"population_departures":sorted(departed&members),
-            "meaning":"STRUCTURAL_COOPERATION_OVERLAP_NOT_SOCIAL_IDENTITY"})
+                "shared_members":association.edges[(0,i),(1,j)]["shared"]}
+                for i in left for j in right if association.has_edge((0,i),(1,j))]})
+    return changes
+
+
+def _cooperation_circles(graph,tick,previous):
+    """Maximal vertex-biconnected cooperation blocks of at least three people.
+
+    One shared articulation actor alone does not associate two circles.
+    """
+    old=[] if previous is None else previous["phenomena"]["state"]["cooperation_circles"]
+    current=_structural_rows(graph,(block for block in nx.biconnected_components(graph)
+        if len(block)>=3),tick,old)
+    if previous is None:
+        return current,[]
+    entered=set(graph.nodes)-{p["actor"] for p in previous["personal"]}
+    departed={p["actor"] for p in previous["personal"]}-set(graph.nodes)
+    changes=_structural_changes(old,current,2)
+    for change in changes:
+        members={actor for circle in change["before"]+change["after"] for actor in circle["members"]}
+        change.update(population_arrivals=sorted(entered&members),population_departures=sorted(departed&members),
+            meaning="STRUCTURAL_COOPERATION_OVERLAP_NOT_SOCIAL_IDENTITY")
     return current,changes
 
 
@@ -687,6 +695,54 @@ def _organization_pair_changes(previous,frame):
     return result
 
 
+def _organization_structure(frame,previous):
+    """Independent connected-component projections of formed organizations."""
+    active={n["id"] for n in frame["organization_network"]["nodes"] if n["status"]=="formed"}
+    old_active=set() if previous is None else {n["id"] for n in previous["organization_network"]["nodes"]
+        if n["status"]=="formed"}
+    graphs={layer:nx.Graph() for layer in ("formal_cooperation","member_cooperation","shared_membership")}
+    for graph in graphs.values():
+        graph.add_nodes_from(sorted(active))
+    for row in frame["phenomena"]["state"]["organization_pair_contexts"]:
+        a,b=row["organizations"]
+        if not {a,b}<=active:
+            continue
+        context=row["context"]
+        if context["agreements"] or context["alliances"]:
+            graphs["formal_cooperation"].add_edge(a,b)
+        if any(edge["layer"]=="cooperation" for edge in context["personal_connections"]):
+            graphs["member_cooperation"].add_edge(a,b)
+        if context["shared_members"]:
+            graphs["shared_membership"].add_edge(a,b)
+    state={}
+    changes=[]
+    for layer,graph in graphs.items():
+        old=[] if previous is None else previous["phenomena"]["state"]["organization_structure"][layer]["components"]
+        current=_structural_rows(graph,(block for block in nx.connected_components(graph)
+            if len(block)>=2),frame["tick"],old)
+        state[layer]={"components":current,"isolated_organizations":sorted(nx.isolates(graph)),
+            "bridge_pairs":sorted(sorted(edge) for edge in nx.bridges(graph)),
+            "articulation_organizations":sorted(nx.articulation_points(graph))}
+        if previous is None:
+            continue
+        # Nontrivial connected components are disjoint: even one shared
+        # organization associates adjacent groups. Singletons are retained
+        # separately, not counted as a connected group.
+        for change in _structural_changes(old,current,1):
+            before_ties={tuple(edge) for row in change["before"] for edge in row["ties"]}
+            after_ties={tuple(edge) for row in change["after"] for edge in row["ties"]}
+            touched=before_ties^after_ties
+            members={org for row in change["before"]+change["after"] for org in row["members"]}
+            change.update(layer=layer,
+                organizations_formed=sorted(members&(active-old_active)),
+                organizations_dissolved=sorted(members&(old_active-active)),
+                pair_changes=[row for row in frame["phenomena"]["transitions"]["organization_pair_changes"]
+                    if tuple(row["organizations"]) in touched],
+                meaning="OBSERVED_ORGANIZATION_CONNECTIVITY_NOT_NEW_ALLIANCE_OR_CAUSAL_EFFECT")
+            changes.append(change)
+    return state,changes
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -740,6 +796,10 @@ def _frame(dataset,tick,records,history,replay):
         phenomena["transitions"]["organization_formations"]=_formation_contexts(history,frame)
         phenomena["transitions"]["organization_activity_feedback"]=_activity_feedback(previous,frame)
         phenomena["transitions"]["organization_pair_changes"]=_organization_pair_changes(previous,frame)
+    structures,structure_changes=_organization_structure(frame,previous)
+    phenomena["state"]["organization_structure"]=structures
+    if previous is not None:
+        phenomena["transitions"]["organization_structure_changes"]=structure_changes
     return frame
 
 

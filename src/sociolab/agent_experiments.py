@@ -21,7 +21,7 @@ KINDS=("component_splits","component_merges","articulation_gained",
     "goal_changes","relationship_changes","actor_coevolution","information_relays",
     "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
-    "organization_pair_changes")
+    "organization_pair_changes","organization_structure_changes")
 
 
 def _values(frame,kind):
