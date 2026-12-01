@@ -183,7 +183,7 @@ def _structural_changes(old,current,minimum_shared):
             continue
         changes.append({"kind":kind,"before":before,"after":after,
             "overlaps":[{"before_members":old[i]["members"],"after_members":current[j]["members"],
-                "shared_members":association[(0,i),(1,j)]["shared"]}
+                "shared_members":association.edges[(0,i),(1,j)]["shared"]}
                 for i in left for j in right if association.has_edge((0,i),(1,j))]})
     return changes
 
