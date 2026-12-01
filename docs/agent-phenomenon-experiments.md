@@ -1503,3 +1503,63 @@ checks remain. No new state owner, storage, report cache, parallel
 case API, dependency, CI workflow, timeout extension or additional
 long-run experiment. Exact-head native CI must confirm output and
 performance; no speedup is claimed until measured.
+
+## S3f.21: Formal cooperation, resource flows and personal networks
+
+Source: [CI #261](https://github.com/qigao/SocioLab/actions/runs/46660528765)
+at HEAD `ddb66d6c9efb1a14e7a3807c31d0db9f54ea3b85`,
+[artifact 15494672420](https://github.com/qigao/SocioLab/actions/runs/46660528765/artifacts/15494672420).
+All 53 event tests passed in 319.706 seconds; CI #257 took 400.196
+seconds. These are different runner conditions, not an isolated benchmark.
+
+Three existing realized fixture histories distinguish actual layers:
+
+- Bilateral agreements journal
+  `sha256:604b04efdb9f9e7f09069644ac0c3dad3b095eea6e500b9e01f43abe5475f95b`:
+  studio transfers three units to library at T10 after both
+  authorizations; the agreement ends at T12. Cumulative transferred
+  resources remain three. The later unfunded, rejected and
+  membership-cancelled agreements transfer nothing. No personal
+  cooperation edge occurs. Studio dissolves with seven units frozen.
+- Organization relations journal
+  `sha256:37aa3a56e5f5e988e3f4eb9209da506d00fea20fa6321191725ba818048c9ebd`:
+  three organizations authorize an alliance at T8, while formal
+  competition and conflict coexist. Guild exits at T10; library
+  dissolves at T17 and the alliance terminates. No personal
+  cooperation or actual resource transfer occurs. The T10 alliance
+  remains active for the other parties; the removed pair does not
+  retain current alliance membership.
+- Joint activities journal
+  `sha256:0ecac67fd43e9a0dba2a82b98c761cf25271cf2edd654b7a0089ffdd77c8b8b8`:
+  the T14 bilateral workshop (agent:10:0) consumes four units,
+  charged three to studio and one to library, with A and C
+  attending and forming a personal cooperation tie. The later
+  three-party forum at T19 consumes zero of six reserved units;
+  subsequent unfunded, declined and relation-cancelled offers
+  do not execute. The observed A-C tie persists through T32.
+  Joint activity charges are expenditure, not a bilateral
+  transfer or a charge to the attendees' personal accounts.
+
+These are realized scripted fictional fixtures, not autonomous
+emergence, actual LLM inference or empirical causal findings.
+
+Migrate the existing organization_sequence to case v26. Keep
+canonical stances, alliances, joint activity and cumulative
+resource-flow records concerning the selected pair in
+formal_cooperation; preserve all original parties, authorizations,
+allocations, actual charges and historical outcomes. A multilateral
+record involving both selected parties is not a bilateral record,
+and a former party's presence in historical evidence is not current
+membership. formal_cooperation_changes records actual changes
+relative to the previous observation, with no transition at baseline.
+The existing agreements and agreement_changes remain the
+canonical bilateral settlement observations. Preserve independent
+formal, member-cooperation and shared-membership components
+in organization_network_context, including isolated endpoints,
+without treating personal ties as formal agreements.
+
+Migrate the existing HTML timeline and extend existing bilateral,
+alliance and joint-activity tests to inspect these same committed
+observations. Retain the selected joint-activity pair case in its
+existing artifact directory. No new simulation, state owner,
+storage, dependency, evaluation model or CI workflow.
