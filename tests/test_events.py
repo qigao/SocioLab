@@ -109,7 +109,47 @@ def _expressed_pair_trajectories(frames,root):
                     for layer,graph in (("cooperation","relation"),("trust","trust"))},
                 "transition_indices":refs})
         result.append({"actors":list(pair),"steps":trajectory})
-    return {"information_record_id":root,"pairs":result}
+    # The same expressions may span disconnected components, and an
+    # actual organization need not share either a position or a graph edge.
+    group_steps=[]
+    for frame,scope,profile in zip(frames,scopes,profiles):
+        state=frame["phenomena"]["state"]
+        changes=frame["phenomena"]["transitions"] if group_steps else None
+        components=state["components"]
+        def partition(members):
+            return None if scope is None else {position:sorted(set(members).intersection(actors))
+                for position,actors in scope["groups"].items()}
+        org_scopes={} if profile is None else {row["organization"]:row
+            for row in profile["scopes"] if row["scope"]=="organization"}
+        organizations=[]
+        for group in frame["collectives"]:
+            if group["status"]!="formed":
+                continue
+            key=group["proposal_record_id"]
+            members=sorted(m["person"] for m in frame["organization_network"]["memberships"]
+                if m["organization"]==key)
+            organizations.append({"organization":key,"members":members,"positions":partition(members),
+                "observed_expression_scope":org_scopes.get(key),
+                "component_memberships":[{"component_index":i,"members":sorted(set(members).intersection(c))}
+                    for i,c in enumerate(components) if set(members).intersection(c)]})
+        refs={} if changes is None else {
+            "information_group_changes":[i for i,row in enumerate(changes["information_group_changes"])
+                if row["information_record_id"]==root],
+            "component_splits":list(range(len(changes["component_splits"]))),
+            "component_merges":list(range(len(changes["component_merges"]))),
+            "cooperation_circle_changes":list(range(len(changes["cooperation_circle_changes"]))),
+            "organization_formations":list(range(len(changes["organization_formations"]))),
+            "organization_membership_changes":list(range(len(changes["organization_membership_changes"]))),
+            "organization_status_changes":[i for i,row in enumerate(changes["organization_changes"])
+                if row["kind"]=="organization_status"]}
+        group_steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+            "society_positions":None if scope is None else scope["groups"],
+            "cooperation_components":[{"members":members,"positions":partition(members)}
+                for members in components],
+            "cooperation_circles":[{"circle":circle,"positions":partition(circle["members"])}
+                for circle in state["cooperation_circles"]],
+            "organizations":organizations,"transition_indices":refs})
+    return {"information_record_id":root,"pairs":result,"group_steps":group_steps}
 
 
 class _ExternalRun:
@@ -1901,6 +1941,21 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(bd[5]["relationships"],{"cooperation":[],"trust":[]})
         self.assertEqual(len(bd[5]["transition_indices"]["relationship_changes"]),2)
         self.assertEqual(bd[7]["comparison"],"outside_population")
+        group_steps=original_study["group_steps"]
+        self.assertEqual(group_steps[0]["transition_indices"],{})
+        self.assertIsNone(group_steps[0]["society_positions"])
+        def component(tick,members):
+            return next(row for row in group_steps[tick]["cooperation_components"] if row["members"]==members)
+        self.assertEqual(component(3,["B","C"])["positions"]["endorse"],["B","C"])
+        joined=component(4,["B","C","D"])
+        self.assertEqual(joined["positions"]["endorse"],["B","C"])
+        self.assertEqual(joined["positions"]["disagree"],["D"])
+        self.assertEqual(component(5,["B","C"])["positions"]["endorse"],["B"])
+        self.assertEqual(component(5,["B","C"])["positions"]["disagree"],["C"])
+        self.assertEqual(component(5,["D"])["positions"]["disagree"],["D"])
+        self.assertTrue(group_steps[4]["transition_indices"]["component_merges"])
+        self.assertTrue(group_steps[5]["transition_indices"]["component_splits"])
+        self.assertEqual(group_steps[5]["organizations"],[])
         study={"actual_model_inference":False,"journal_hash":journal.content_hash,
             "original":original_study,"alternative":alternative_study,"selected_case_hash":case["case_hash"]}
         print("AGENT_NORM_EXPRESSION_RELATIONSHIP_JSON="+json.dumps(study,sort_keys=True),flush=True)
@@ -2162,6 +2217,22 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertTrue(all(not row["relationships"]["cooperation"] for row in bc))
         self.assertEqual(bc[3]["relationships"]["trust"],bc[8]["relationships"]["trust"])
         self.assertTrue(bc[3]["relationships"]["trust"])
+        group_steps=pair_study["group_steps"]
+        self.assertEqual(group_steps[0]["transition_indices"],{})
+        def formed_scope(tick):
+            row,=group_steps[tick]["organizations"]
+            self.assertEqual(row["organization"],group)
+            self.assertEqual(row["members"],["B","C"])
+            self.assertEqual(row["observed_expression_scope"],scope(tick,group))
+            self.assertEqual(sorted(c["members"] for c in row["component_memberships"]),[["B"],["C"]])
+            return row
+        self.assertEqual(formed_scope(3)["positions"]["endorse"],["B"])
+        self.assertEqual(formed_scope(4)["positions"]["disagree"],["B","C"])
+        self.assertEqual(formed_scope(5)["positions"]["mixed"],["B"])
+        self.assertEqual(formed_scope(8)["positions"]["endorse"],["B"])
+        self.assertEqual(group_steps[9]["organizations"],[])
+        self.assertEqual(group_steps[9]["society_positions"]["disagree"],["C"])
+        self.assertTrue(group_steps[9]["transition_indices"]["organization_status_changes"])
         study={"actual_model_inference":False,"journal_hash":journal.content_hash,
             "original":pair_study,"restated":_expressed_pair_trajectories(frames,restated["speech_act_record_id"]),
             "group_case_hash":group_case["case_hash"],"stance_case_hash":case["case_hash"]}
