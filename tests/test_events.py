@@ -7119,13 +7119,70 @@ class AgentSocietyTest(unittest.TestCase):
                     "isolated_actors":state["isolated_actors"],
                     "cooperation_circles":state["cooperation_circles"],
                     "organization_component_context":org_context,"transition_refs":refs})
+            # Observe the same inherited information identity in both
+            # continuations, independently of cooperation connectivity.
+            information_network_trajectory=[]
+            def delivery_context(offset,sender,target):
+                observation=branch_frames[offset]
+                components=observation["phenomena"]["state"]["components"]
+                source_component=next((c for c in components if sender in c),None)
+                target_component=next((c for c in components if target in c),None)
+                return {"tick":observation["tick"],"anchor":observation["journal_hash"],
+                    "source_component":source_component,"target_component":target_component,
+                    "same_component":None if source_component is None or target_component is None else
+                        source_component==target_component,
+                    "cooperation_edge":next((e for e in observation["graphs"]["relation"]["edges"]
+                        if {e["source"],e["target"]}=={sender,target}),None),
+                    "trust_edges":[e for e in observation["graphs"]["trust"]["edges"]
+                        if {e["source"],e["target"]}=={sender,target}],
+                    "source_affiliations":affiliation_frames[offset].get(sender,[]),
+                    "target_affiliations":affiliation_frames[offset].get(target,[])}
+            for offset,observed in enumerate(branch_frames):
+                state=observed["phenomena"]["state"]
+                profile=next(p for p in state["information_profiles"]
+                    if p["information_record_id"]==carried_root)
+                receipts={r["actor"]:r for r in profile["receptions"]}
+                components=state["components"]
+                distribution=[{"component_index":i,"recipients":[receipts[a] for a in component if a in receipts]}
+                    for i,component in enumerate(components)]
+                self.assertEqual(sorted(r["actor"] for c in distribution for r in c["recipients"]),
+                    sorted(receipts))
+                changes=observed["phenomena"]["transitions"] if offset else None
+                deliveries=[]
+                if changes is not None:
+                    for i,row in enumerate(changes["information_relays"]):
+                        if row["root_speech_act_record_id"]!=carried_root:
+                            continue
+                        hop=row["path"][-1]
+                        self.assertEqual(hop["tick"],observed["tick"])
+                        item=next((case for case in selected if case["kind"]=="information_relays"
+                            and case["tick"]==observed["tick"] and case["index"]==i),None)
+                        if item is None:
+                            item=retain(observed,"information_relays",i)
+                        self.assertEqual(item["observation"],row)
+                        self.assertEqual(item["before"],branch_frames[offset-1])
+                        sender,target=hop["sender"],hop["target"]
+                        deliveries.append({"index":i,"case_hash":item["case_hash"],
+                            "speech_act_record_id":hop["speech_act_record_id"],
+                            "sender":sender,"target":target,"path":row["path"],
+                            "prior_network":delivery_context(offset-1,sender,target),
+                            "committed_network":delivery_context(offset,sender,target)})
+                information_network_trajectory.append({"tick":observed["tick"],"anchor":observed["journal_hash"],
+                    "norm_record_id":carried_root,"receptions_by_component":distribution,
+                    "expression_scopes":profile["scopes"],
+                    "governing_organizations":[{"organization":row["organization"],
+                        "motion_record_id":row["motion_record_id"]}
+                        for row in state["norm_institutionalizations"]
+                        if row["norm"]["record_id"]==carried_root and row["governing"]],
+                    "deliveries":deliveries})
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
                 "baseline_pair_cases":baseline_pair_cases,"post_dissolution_formation_cases":regrouping_cases,
                 "multi_affiliation_study":multi_affiliation_study,
                 "cooperation_restructuring":cooperation_restructuring,
-                "cooperation_network_trajectory":network_trajectory})
+                "cooperation_network_trajectory":network_trajectory,
+                "information_network_trajectory":information_network_trajectory})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
