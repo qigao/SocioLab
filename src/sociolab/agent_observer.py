@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v22"
+SCHEMA="sociolab.agent-society-observation.v23"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -151,7 +151,8 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes,in
         "isolated_actors":isolates,
         "behavior_distribution":[{"level":level,"count":values.count(level)} for level in range(5)],
         "behavior_pairwise_absolute_distance":{"sum":distance,"pair_count":pairs},
-        "expressed_information_stances":information["state"]}
+        "expressed_information_stances":information["state"],
+        "information_profiles":information["profiles"]}
     transitions=None
     if previous is not None:
         old=previous["phenomena"]["state"]
@@ -215,17 +216,117 @@ def _relay_path(by_id,key):
     return path
 
 
-def _information_observations(dataset,speech,previous,actors):
+def _information_scope(members,receptions,stances):
+    """Partition the actual roster; silence is not agreement or rejection."""
+    groups={name:[] for name in ("endorse","disagree","uncertain","mixed",
+        "received_without_expression","no_observed_receipt")}
+    for actor in sorted(members):
+        if actor in stances:
+            acts=stances[actor]["stances"]
+            bucket=acts[0] if len(acts)==1 else "mixed"
+        elif actor in receptions:
+            bucket="received_without_expression"
+        else:
+            bucket="no_observed_receipt"
+        groups[bucket].append(actor)
+    expressed=sum(len(groups[k]) for k in ("endorse","disagree","uncertain","mixed"))
+    shared=next((k for k in ("endorse","disagree")
+        if expressed>=2 and len(groups[k])==expressed),None)
+    return {"members":sorted(members),"groups":groups,"shared_expressed_stance":shared,
+        "unanimous_expressed_stance":shared if expressed==len(members) else None}
+
+
+def _information_group_changes(before,after):
+    """Compare definite opinions of the same people, separately from roster changes."""
+    def index(profiles):
+        return {(p["information_record_id"],s["scope"],s["organization"] or ""):s
+            for p in profiles for s in p["scopes"]}
+    old,new=index(before),index(after)
+    def definite(scope):
+        if scope is None:
+            return {}
+        return {actor:k for k in ("endorse","disagree") for actor in scope["groups"][k]}
+    result=[]
+    for key in sorted(old.keys()|new.keys()):
+        prior,current=old.get(key),new.get(key)
+        if prior==current:
+            continue
+        a,b=definite(prior),definite(current)
+        converged,diverged=[],[]
+        for first,second in combinations(sorted(a.keys()&b.keys()),2):
+            was_same=a[first]==a[second]
+            is_same=b[first]==b[second]
+            if was_same!=is_same:
+                (converged if is_same else diverged).append([first,second])
+        old_members=set(prior["members"]) if prior else set()
+        new_members=set(current["members"]) if current else set()
+        result.append({"information_record_id":key[0],"scope":key[1],
+            "organization":key[2] or None,"before":prior,"after":current,
+            "members_added":sorted(new_members-old_members),
+            "members_removed":sorted(old_members-new_members),
+            "converged_pairs":converged,"diverged_pairs":diverged,
+            "meaning":"OBSERVED_EXPRESSIONS_NOT_COLLECTIVE_AUTHORIZATION_OR_PRIVATE_CONSENSUS"})
+    return result
+
+
+def _information_profiles(roots,latest,actors,network):
+    by_organization={}
+    for member in network["memberships"]:
+        by_organization.setdefault(member["organization"],set()).add(member["person"])
+    profiles=[]
+    for key,root in sorted(roots.items()):
+        receptions={r["actor"]:r for r in root["receptions"]}
+        stances={actor:row for (actor,info),row in latest.items() if info==key}
+        scopes=[{"scope":"society","organization":None,
+            **_information_scope(actors,receptions,stances)}]
+        # An organization becomes relevant when at least one member has
+        # actually received this exact information. Use its actual roster,
+        # never a group inferred from similar words or matching opinions.
+        for organization,members in sorted(by_organization.items()):
+            if members&receptions.keys():
+                scopes.append({"scope":"organization","organization":organization,
+                    **_information_scope(members,receptions,stances)})
+        profiles.append({**root,"scopes":scopes})
+    return profiles
+
+
+def _information_observations(dataset,speech,previous,actors,network):
     """Derive delivered expressions, not private beliefs or semantic equivalence."""
     active=set(actors)
     latest={} if previous is None else {
         (row["actor"],row["information_record_id"]):row
         for row in previous["phenomena"]["state"]["expressed_information_stances"]
         if row["actor"] in active}
+    prior_profiles=[] if previous is None else previous["phenomena"]["state"]["information_profiles"]
+    roots={p["information_record_id"]:{"information_record_id":p["information_record_id"],
+        "content_hash":p["content_hash"],"topic":p["topic"],
+        "receptions":[r for r in p["receptions"] if r["actor"] in active]}
+        for p in prior_profiles}
     relays=[]
     restatements=[]
     changes=[]
     grouped={}
+    def received(path):
+        # An explicitly referenced root is relevant from this observation
+        # onward; the earlier actual delivery is evidence, not hindsight.
+        key=path[0]["speech_act_record_id"]
+        record=by_id[key]
+        content=by_id[record["payload"]["content_record_id"]]["payload"]
+        interaction=by_id[content["interaction_record_id"]]["payload"]
+        root=roots.setdefault(key,{"information_record_id":key,
+            "content_hash":content["content_hash"],"topic":interaction["topic"],
+            "receptions":[]})
+        first={r["actor"]:r for r in root["receptions"]}
+        for hop in path:
+            actor=hop["target"]
+            if actor not in active:
+                continue
+            candidate={"actor":actor,"tick":hop["tick"],"speech_act_record_id":hop["speech_act_record_id"]}
+            prior=first.get(actor)
+            if prior is None or candidate["tick"]<prior["tick"]:
+                first[actor]=candidate
+        root["receptions"]=[first[a] for a in sorted(first)]
+        return key,content
     relevant=[m for m in speech if m["act"] in society.INFORMATION_ACTS]
     if relevant:
         by_id={r["record_id"]:r for r in dataset.records}
@@ -233,15 +334,16 @@ def _information_observations(dataset,speech,previous,actors):
             act=message["act"]
             if act=="forward":
                 path=_relay_path(by_id,message["speech_act_record_id"])
+                received(path)
                 relays.append({"root_speech_act_record_id":path[0]["speech_act_record_id"],
                     "content_hash":message["content_hash"],"topic":message["topic"],
                     "language":message["language"],"forward_count":len(path)-1,
                     "path":path,"meaning":"EXPLICIT_DELIVERED_RETRANSMISSION_NOT_BELIEF_ADOPTION"})
                 continue
             path=_relay_path(by_id,message["reference_record_id"])
-            root=path[0]["speech_act_record_id"]
-            original=by_id[by_id[root]["payload"]["content_record_id"]]["payload"]
+            root,original=received(path)
             if act=="restate":
+                received(_relay_path(by_id,message["speech_act_record_id"]))
                 restatements.append({"actor":message["sender"],"target":message["target"],
                     "speech_act_record_id":message["speech_act_record_id"],
                     "reference_record_id":message["reference_record_id"],
@@ -266,9 +368,11 @@ def _information_observations(dataset,speech,previous,actors):
                 "before":before,"after":row,
                 "meaning":"DELIVERED_STANCE_EXPRESSIONS_NOT_PRIVATE_BELIEF"})
         latest[key]=row
-    return {"state":[latest[key] for key in sorted(latest)],"transitions":{
+    profiles=_information_profiles(roots,latest,active,network)
+    return {"state":[latest[key] for key in sorted(latest)],"profiles":profiles,"transitions":{
         "information_relays":relays,"information_restatements":restatements,
-        "information_stance_changes":changes}}
+        "information_stance_changes":changes,
+        "information_group_changes":_information_group_changes(prior_profiles,profiles)}}
 
 
 def _frame(dataset,tick,records,previous,replay):
@@ -304,7 +408,8 @@ def _frame(dataset,tick,records,previous,replay):
         degree[edge["target"]]+=1
     personal=[{"actor":a,"behavior":observed["behavior"][a],"goal":observed["goals"][a],
         "cooperation_degree":degree[a]} for a in actors]
-    information=_information_observations(dataset,observed["speech_acts"],previous,actors)
+    information=_information_observations(dataset,observed["speech_acts"],previous,actors,
+        observed["organization_network"])
     phenomena=_phenomena(observed["relation"].to_graph(),personal,previous,observed,
         records,changes,trust_changes,information)
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),

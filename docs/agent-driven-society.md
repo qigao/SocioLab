@@ -230,3 +230,30 @@ new expression to its source without assuming semantic identity. An
 actor's declared behavior, relationship and organization decisions
 remain independent. The researcher can select and investigate actual
 stance changes and restatements through the existing phenomenon cases.
+
+
+### S3b.3 — Expressed group alignment and divergence
+
+The observer derives profiles of actual information reception and
+expressed opinions for the society roster and relevant formed
+organizations, not inferred opinion clusters. A profile becomes
+observable when an information root is explicitly referenced by a
+delivered information act or is itself a delivered restatement. Its
+earlier original delivery and exact forwarding paths supply reception
+evidence. Independent equal-content messages and restatements remain
+distinct information roots. The original speaker need not have
+received a message about its own expression; no observed receipt
+does not establish ignorance.
+
+The scope partitions each active member into endorsement, disagreement,
+uncertainty, mixed expressions, reception without expression, or no
+observed receipt. Shared definite expression requires at least two
+expressers with the same single definite stance; unanimous expressed
+stance additionally requires every member to have expressed it. These
+are observations of delivered expressions, not shared private beliefs,
+common knowledge, collective authorization, or a normative goal.
+Convergence and divergence compare the same pair's definite expressions
+at adjacent observations; membership additions/removals and unobserved
+or mixed opinions cannot manufacture a pairwise reversal. The observer
+does not cause opinion changes, prescribe consensus, or update any
+agent's decision rules.
