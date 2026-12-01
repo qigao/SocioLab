@@ -1329,3 +1329,33 @@ links disabled for comparison, and do not present the shared
 baseline as a new post-fork transition. Pair choices show exact
 organization IDs as well as names. No new storage, dependency,
 decision policy or CI workflow.
+
+### Native CI #253: remove redundant history materialization
+
+[CI #253](https://github.com/qigao/SocioLab/actions/runs/46649712763)
+at HEAD `62e6f3f2d10a5cb80eb8dd4770423ffcc4fb713c`
+was cancelled during the long open-workspace study, before the
+autonomous continuation finished. No failing assertion was reported.
+The prior CI #251 ran the 53 event tests in 486.134 seconds. The
+cancelled attempt reached the post-dissolution study after more
+than eight minutes. Do not infer a behavioral failure or merge
+an unverified HEAD.
+
+The offline scenario runner never publishes intermediate reports;
+its personal and social policies receive committed journal/perception
+rather than the observer report. Maintain one branch-local
+SocietyReplay for the decision resolver and build the full read-only
+SocietyObserver report once from the final committed journal. This
+avoids repeatedly hashing, copying and rebuilding discarded reports.
+Keep the public API, historical records, comparison schema, validation,
+and separate live observer unchanged. The existing independent replay
+comparison still checks the output against the committed journals.
+
+The seeded open-workspace fixture also had two social policies replaying
+the same prior journal independently each round. Use one branch-local
+incremental public SocietyReplay for those reads. It remains separate
+from the decision resolver and is never shared across runs. Preserve
+the same actual observed cooperation graph, resource ceilings and
+matched seeds. No historical test, selected-case verification, artifact,
+or CI timeout is removed or relaxed. Exact-head CI must verify
+the change; no measured speedup is claimed before validation.
