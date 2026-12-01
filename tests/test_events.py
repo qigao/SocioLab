@@ -5154,6 +5154,9 @@ class AgentSocietyTest(unittest.TestCase):
         first_tick=baseline["tick"]+1
         def scenario(run_id,description,intervention,*,seed=27):
             provider=ReactiveProvider()
+            # Both external institutions read the same immutable prior
+            # journal. Keep one local incremental public replay per run.
+            public_replay=society.SocietyReplay()
             def decide(role,subject,tick,context):
                 provider.random=Random("workspace-case-"+str(seed)+":"+role+":"+subject+":"+str(tick))
                 return provider.decide(role,subject,tick,context,None)[0]
@@ -5164,7 +5167,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value
             def social(name):
                 def offer(dataset,tick,context):
-                    observed=society.observe_society(dataset,tick-1)
+                    observed=public_replay.observe(dataset,tick-1)
                     actors=sorted(observed["behavior"])
                     limits=ceilings[name]
                     value=decide("social",name,tick,{"actors":actors,
