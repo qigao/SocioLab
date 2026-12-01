@@ -1196,3 +1196,28 @@ or full observer/evidence output. The number of live organizations,
 active obligations, full observation provenance and complete checkpoint
 restoration still have history-dependent costs. The 255-round horizon
 is unchanged.
+
+
+### S2b.6d.3e.1 — incremental disk frames and anchored observer pages
+
+The observer admits a journal suffix into a disposable SQLite frame table.
+It retains only its replay state, frame count and copyable canonical report
+hash context. Frame insertion is transactional across a complete catch-up:
+a later invalid round rolls back every frame in the attempted suffix.
+The original complete report hash is computed incrementally for every
+closed prefix, and remains exactly compatible with the full canonical
+report. Frame and metadata access are separate: refresh admits the suffix,
+page and iter_frames consume bounded pages, head returns prefix anchors,
+and report explicitly materializes the requested complete export.
+
+The live HTTP root bootstraps one page (16 frames); anchored /updates
+returns at most 16 subsequent frames and the report hash of that returned
+prefix. It does not serialize or hash the complete history on polling.
+Phenomenon cases read the exact adjacent two frames, catalog discovery
+and private execution restore iterate frame pages, and scenario execution
+exports only after its rounds complete. The browser still accumulates
+received frames for its existing trajectory UI; browser-side bounded
+history and lazy snapshot provenance remain separate work. Full explicit
+report export intentionally remains available. The durable journal/evidence
+schema, complete observation and update schemas, and 255-round limit are
+unchanged.

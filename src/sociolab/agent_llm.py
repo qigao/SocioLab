@@ -701,20 +701,19 @@ def _restore(config,provider,journal,evidence):
             evidence["causal_effect_identified"] is not False):
         raise ValueError("checkpoint evidence, configuration or provider identity mismatch")
     observer=SocietyObserver()
-    report=observer.refresh(journal)
-    frames=report["frames"]
+    observer.refresh(journal)
     rounds=evidence["rounds"]
-    if (type(rounds) is not list or len(rounds)!=len(frames)-1 or len(rounds)>config["rounds"] or
-            evidence["initial_journal_hash"]!=frames[0]["journal_hash"]):
+    if (type(rounds) is not list or len(rounds)!=observer.frame_count-1 or len(rounds)>config["rounds"] or
+            evidence["initial_journal_hash"]!=observer.head(1)["journal_hash"]):
         raise ValueError("checkpoint rounds do not identify the closed journal")
     people=deepcopy(config["personal_agents"])
     initial=society.initialize_society(config["run_id"],
         {a:{k:p[k] for k in ("behavior","goal")} for a,p in people.items()},
-        received_at=journal.records[0]["recorded_at"])
+        received_at=journal._receipt_at(1)["recorded_at"])
     if initial.content_hash!=evidence["initial_journal_hash"]:
         raise ValueError("checkpoint initialization does not match configuration")
     previous=initial.content_hash
-    for tick,(round_,frame) in enumerate(zip(rounds,frames[1:]),1):
+    for tick,(round_,frame) in enumerate(zip(rounds,observer.iter_frames(1),strict=True),1):
         if (type(round_) is not dict or set(round_)!={"tick","journal_hash","decision_audit",
                 "inference_traces","population_decision","round_evidence_hash"} or
                 round_["tick"]!=tick or round_["journal_hash"]!=frame["journal_hash"] or

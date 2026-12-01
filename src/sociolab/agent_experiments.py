@@ -26,9 +26,10 @@ def _values(frame,kind):
 
 def discover_phenomena(dataset):
     """Enumerate actual observed changes across the trace, without ranking."""
-    report=SocietyObserver().refresh(dataset)
+    observer=SocietyObserver().refresh(dataset)
+    report=observer.head()
     candidates=[]
-    for frame in report["frames"][1:]:
+    for frame in observer.iter_frames(1):
         for kind in KINDS:
             for index,value in enumerate(_values(frame,kind)):
                 candidates.append({"tick":frame["tick"],"kind":kind,"index":index,
@@ -41,13 +42,12 @@ def discover_phenomena(dataset):
     return result
 
 
-def _case(report,tick,kind,index,anchor):
-    frames=report["frames"]
-    if type(tick) is not int or not 1<=tick<len(frames):
+def _case(observer,tick,kind,index,anchor):
+    if type(tick) is not int or not 1<=tick<observer.frame_count:
         raise ValueError("phenomenon case requires an observed noninitial tick")
     if kind not in KINDS or type(index) is not int or index<0:
         raise ValueError("unknown phenomenon selection")
-    before,after=frames[tick-1:tick+1]
+    before,after=observer.page(tick-1,2)
     if anchor!=after["journal_hash"]:
         raise ValueError("phenomenon anchor does not identify its committed tick")
     values=_values(after,kind)
@@ -56,7 +56,7 @@ def _case(report,tick,kind,index,anchor):
     # Context includes both complete observed frames and the actual interval
     # event evidence. Do not filter away unselected actors or infer causes.
     result={"schema":CASE,"profile":"PRIVATE_FICTIONAL_PHENOMENON_CASE",
-        "dataset_id":report["dataset_id"],"tick":tick,"kind":kind,"index":index,
+        "dataset_id":observer.head()["dataset_id"],"tick":tick,"kind":kind,"index":index,
         "anchor":anchor,"observation":deepcopy(values[index]),
         "before":deepcopy(before),"after":deepcopy(after),
         "context_meaning":"ADJACENT_COMPLETE_OBSERVATION_NOT_CAUSAL_EXPLANATION",
@@ -72,8 +72,8 @@ def select_phenomenon(dataset,*,tick,kind,index,anchor):
 
 
 def _case_prefix(dataset,case):
-    report=SocietyObserver().refresh(dataset)
-    if case!=_case(report,case["tick"],case["kind"],case["index"],case["anchor"]):
+    observer=SocietyObserver().refresh(dataset)
+    if case!=_case(observer,case["tick"],case["kind"],case["index"],case["anchor"]):
         raise ValueError("phenomenon case does not replay exactly")
     cutoff=case["before"]["receipt_cutoff"]
     value=dataset.to_dict()
@@ -194,9 +194,9 @@ def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=
             journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],
                 scenario["personal_policies"],bodies=inherited,received_at=received_at,
                 organization_policy=scenario["organization_policy"],_replay=replay)
-            report=observer.refresh(journal)
+            observer.refresh(journal)
             audits.append(audit)
-        observed.append(_scenario_observation(scenario["description"],lineage,report,rounds))
+        observed.append(_scenario_observation(scenario["description"],lineage,observer.report(),rounds))
         artifacts.append({"run_id":run_id,"description":scenario["description"],
             "journal":journal,"bodies":inherited,"lineage":lineage,"audits":audits})
     return artifacts,_comparison(dataset,case,rounds,observed)
@@ -222,6 +222,6 @@ def compare_phenomenon_scenarios(dataset,case,*,scenarios,rounds):
         retained=actual.pop("records")
         if scenario["lineage"]!=lineage or actual!=expected or retained[:len(records)]!=records:
             raise ValueError("scenario lineage or committed fork prefix does not replay exactly")
-        report=SocietyObserver().refresh(journal)
+        report=SocietyObserver().refresh(journal).report()
         observed.append(_scenario_observation(scenario["description"],lineage,report,rounds))
     return _comparison(dataset,case,rounds,observed)

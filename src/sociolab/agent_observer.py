@@ -3,18 +3,23 @@
 A consumer caches only derived observation frames. The EventDataset is the
 single source of truth; no policies, model fitting or forecast scores run.
 """
-from copy import deepcopy
+from hashlib import sha256
 from itertools import combinations,groupby
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from weakref import finalize
 
 import networkx as nx
 
 from . import agent_society as society
 from .changes import _edge_changes
-from .events import EventDataset
-from .snapshots import content_hash
+from .events import EventDataset,_canonical_json
 
 SCHEMA="sociolab.agent-society-observation.v18"
 MAX_TICKS=256
+FRAME_PAGE_SIZE=16
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
 
@@ -176,12 +181,91 @@ def _frame(dataset,tick,records,previous,replay):
             for r in records]}
 
 
+def _close_frames(db,directory):
+    try:
+        db.close()
+    finally:
+        directory.cleanup()
+
+
+def _metadata(dataset_id,journal_hash):
+    return {"schema":SCHEMA,"profile":"PRIVATE_FICTIONAL_SOCIETY_OBSERVATION",
+        "dataset_id":dataset_id,"journal_hash":journal_hash,
+        "message_bodies_exported":False,"future_prediction":False,
+        "causal_effect_identified":False}
+
+
+def _report_prefix(dataset_id):
+    # Sorted canonical report JSON puts frames after these two fields.
+    header={"causal_effect_identified":False,"dataset_id":dataset_id}
+    return sha256((_canonical_json(header)[:-1]+',"frames":[').encode("utf-8"))
+
+
+def _report_digest(prefix,dataset_id,journal_hash):
+    suffix=_metadata(dataset_id,journal_hash)
+    del suffix["causal_effect_identified"],suffix["dataset_id"]
+    digest=prefix.copy()
+    digest.update(('],'+_canonical_json(suffix)[1:]).encode("utf-8"))
+    return "sha256:"+digest.hexdigest()
+
+
 class SocietyObserver:
-    """Caller-driven append-only observation; catch up only newly closed ticks."""
+    """Append-only frame admission and bounded read-only observation access.
+
+    Only the public event journal is authoritative. The private temporary
+    frame file is a disposable derived index, never a policy input authority.
+    A refresh commits its entire newly admitted suffix or none of it.
+    """
     def __init__(self):
         self._dataset=None
-        self._frames=[]
+        self._count=0
+        self._hash_prefix=None
         self._replay=society.SocietyReplay()
+        directory=TemporaryDirectory(prefix="sociolab-frames-")
+        self._db=sqlite3.connect(str(Path(directory.name)/"frames.sqlite3"),check_same_thread=False)
+        self._cleanup=finalize(self,_close_frames,self._db,directory)
+        self._db.execute("PRAGMA cache_size=-2048")
+        self._db.execute("""CREATE TABLE frames (
+            tick INTEGER PRIMARY KEY,
+            journal_hash TEXT NOT NULL,
+            report_hash TEXT NOT NULL,
+            value TEXT NOT NULL
+        )""")
+
+    @property
+    def frame_count(self):
+        return self._count
+
+    def page(self,start,limit=FRAME_PAGE_SIZE):
+        """Read at most one page of detached committed frame values."""
+        if (type(start) is not int or not 0<=start<=self._count or
+                type(limit) is not int or not 1<=limit<=FRAME_PAGE_SIZE):
+            raise ValueError("frame page requires a committed start and bounded limit")
+        return [json.loads(raw) for raw, in self._db.execute(
+            "SELECT value FROM frames WHERE tick>=? AND tick<? ORDER BY tick LIMIT ?",
+            (start,self._count,limit))]
+
+    def iter_frames(self,start=0,stop=None):
+        end=self._count if stop is None else stop
+        if (type(start) is not int or type(end) is not int or
+                not 0<=start<=end<=self._count):
+            raise ValueError("frame range must identify committed ticks")
+        for first in range(start,end,FRAME_PAGE_SIZE):
+            yield from self.page(first,min(FRAME_PAGE_SIZE,end-first))
+
+    def head(self,count=None):
+        """Return exact prefix metadata without loading any frame payload."""
+        count=self._count if count is None else count
+        if type(count) is not int or not 1<=count<=self._count:
+            raise ValueError("report head must identify an initialized frame prefix")
+        journal_hash,report_hash=self._db.execute(
+            "SELECT journal_hash,report_hash FROM frames WHERE tick=?",(count-1,)).fetchone()
+        return {**_metadata(self._dataset.dataset_id,journal_hash),"report_hash":report_hash}
+
+    def report(self,count=None):
+        """Explicit full (or prefix) observation export; not a live polling path."""
+        count=self._count if count is None else count
+        return {**self.head(count),"frames":list(self.iter_frames(0,count))}
 
     def refresh(self,dataset):
         if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
@@ -194,35 +278,40 @@ class SocietyObserver:
             prior_count=self._dataset._receipt_count
             if not dataset._extends(self._dataset):
                 raise ValueError("previously observed journal prefix cannot change")
-        # A future tick cannot retroactively change the already exposed frame.
-        expected=len(self._frames)
-        additions=[]
+            if dataset._receipt_count==prior_count:
+                return self
+        expected=self._count
+        prior=self.page(expected-1,1)[0] if expected else None
         replay=self._replay.fork()
         cutoff=prior_count
         prefix=self._dataset
         if prefix is None and dataset._receipt_at(dataset._receipt_count)["occurred_at"]!=0:
             prefix=EventDataset.from_mapping({**dataset._header(),"records":[]})
-        for tick,items in groupby(dataset._iter_receipt_range(prior_count,dataset._receipt_count),
-                key=lambda r:r["occurred_at"]):
-            batch=list(items)
-            if tick!=expected or tick>=MAX_TICKS:
-                raise ValueError("society observer requires consecutive closed ticks within the replay budget")
-            if any(r["operation"]!="assert" or r["supersedes"] is not None for r in batch):
-                raise ValueError("fictional society rounds require append-only realized assertions")
-            cutoff+=len(batch)
-            # Catch-up builds each intermediate prefix from the preceding
-            # admitted prefix, rather than revalidating every historical receipt.
-            prefix=dataset if cutoff==dataset._receipt_count else prefix._extend_receipts(batch)
-            prior=additions[-1] if additions else self._frames[-1] if self._frames else None
-            additions.append(_frame(prefix,tick,batch,prior,replay))
-            expected+=1
-        # Publish only after all newly supplied rounds have materialized.
-        self._frames.extend(additions)
+        hash_prefix=self._hash_prefix.copy() if self._hash_prefix is not None else _report_prefix(dataset.dataset_id)
+        # Keep only one previous frame and one new frame. SQLite stages
+        # every new row until all closed rounds have passed admission.
+        with self._db:
+            for tick,items in groupby(dataset._iter_receipt_range(prior_count,dataset._receipt_count),
+                    key=lambda r:r["occurred_at"]):
+                batch=list(items)
+                if tick!=expected or tick>=MAX_TICKS:
+                    raise ValueError("society observer requires consecutive closed ticks within the replay budget")
+                if any(r["operation"]!="assert" or r["supersedes"] is not None for r in batch):
+                    raise ValueError("fictional society rounds require append-only realized assertions")
+                cutoff+=len(batch)
+                prefix=dataset if cutoff==dataset._receipt_count else prefix._extend_receipts(batch)
+                frame=_frame(prefix,tick,batch,prior,replay)
+                raw=_canonical_json(frame)
+                if expected:
+                    hash_prefix.update(b",")
+                hash_prefix.update(raw.encode("utf-8"))
+                digest=_report_digest(hash_prefix,dataset.dataset_id,frame["journal_hash"])
+                self._db.execute("INSERT INTO frames VALUES(?,?,?,?)",
+                    (tick,frame["journal_hash"],digest,raw))
+                prior=frame
+                expected+=1
+        self._count=expected
+        self._hash_prefix=hash_prefix
         self._dataset=dataset
         self._replay=replay
-        result={"schema":SCHEMA,"profile":"PRIVATE_FICTIONAL_SOCIETY_OBSERVATION",
-            "dataset_id":dataset.dataset_id,"journal_hash":dataset.content_hash,
-            "frames":self._frames,"message_bodies_exported":False,
-            "future_prediction":False,"causal_effect_identified":False}
-        result["report_hash"]=content_hash(result)
-        return deepcopy(result)
+        return self
