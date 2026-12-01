@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v22"
+CASE="sociolab.society-phenomenon-case.v23"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -279,6 +279,19 @@ def _norm_sequence(frames,start,tick,index):
                 "institutional_change_indices":[] if change is None else [
                     i for i,r in enumerate(change["norm_institutionalization_changes"])
                     if r["norm"]["record_id"] in roots]})
+        # Current institutional exposure and actual authority are not
+        # inferred from the network of personal receipts. Preserve the
+        # canonical diffusion row even when all its organizations dissolve.
+        organization_diffusion=next((r for r in state["norm_organization_diffusion"]
+            if r["norm"]["record_id"]==key),None)
+        recipients=set() if profile is None else {r["actor"] for r in profile["receptions"]}
+        recipient_context={"personal":[p for p in frame["personal"] if p["actor"] in recipients],
+            "affiliations":[m for m in frame["organization_network"]["memberships"]
+                if m["person"] in recipients],
+            "cooperation":[r for r in frame["graphs"]["relation"]["edges"]
+                if recipients.intersection((r["source"],r["target"]))],
+            "trust":[r for r in frame["graphs"]["trust"]["edges"]
+                if recipients.intersection((r["source"],r["target"]))]}
         communication_quiet=None if change is None or profile is None else not (
             delivered or expressions or reformulations or alternatives or
             any(r["phase"] in ("report","feedback") for r in conduct))
@@ -287,6 +300,7 @@ def _norm_sequence(frames,start,tick,index):
             "restatements":reformulations,"alternative_record_ids":alternatives,
             "conduct_feedback":conduct,"group_changes":group_changes,
             "diffusion_changes":diffusion_changes,"institutional_changes":institutional_changes,
+            "organization_diffusion":organization_diffusion,"recipient_context":recipient_context,
             "governing_motion_record_ids":sorted(governing),
             "linked_norm_pairs":linked_pairs,
             "communication_quiet":communication_quiet})
