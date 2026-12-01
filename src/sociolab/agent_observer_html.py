@@ -137,7 +137,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
- "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes","norm_organization_diffusion_changes"];
+ "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes","norm_organization_diffusion_changes","cross_layer_evolution"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -242,6 +242,15 @@ function showPhenomena(frame){
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
     " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
+  for(const item of change.cross_layer_evolution){
+   const e=item.relationship,refs=item.transition_indices;
+   const evidence=Object.entries(refs).filter(([k,v])=>v.length).map(([k,v])=>k.replaceAll("_"," ")+": "+v.length).join(" · ");
+   tableRow(body,["Cross-layer evolution · "+e.layer+" · "+e.source+" / "+e.target,
+    "Observed dimensions: "+item.dimensions.join(" + ")+" · Organizations: "+item.organizations.join(", ")+
+    " · Norm roots: "+(item.norm_record_ids.join(", ")||"None")+
+    " · Evidence: "+e.evidence_record_ids.join(", ")+" · "+evidence+
+    " · Shared evidence, not a causal chain"]);
   }
   for(const item of change.norm_organization_diffusion_changes){
    tableRow(body,["Cross-organization norm evolution",item.norm.record_id+
