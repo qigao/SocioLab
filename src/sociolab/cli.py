@@ -599,7 +599,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 report=compare_phenomenon_scenarios(dataset,read_json(args.case),
                     scenarios=scenarios,rounds=manifest["rounds"])
             else:
-                report = SocietyObserver().refresh(dataset)
+                report = SocietyObserver().refresh(dataset).report()
             if args.action in {"observe","compare"} and args.format == "html":
                 from .agent_observer_html import render_society_html
                 sys.stdout.write(render_society_html(report))
