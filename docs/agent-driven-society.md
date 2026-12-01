@@ -505,3 +505,20 @@ or dissolution; an interval already active at the baseline is marked,
 and an interval still active at the end is open, not predicted. The
 observer schema and society owner remain unchanged. No new persistence,
 model, expiration threshold, or normative scoring is introduced.
+
+## S3e.1: Evidence-linked cross-layer evolution
+
+Observation v35 selects cross-layer cases around an actual changed
+personal cooperation or trust tie. At least one endpoint must have
+an actual personal state or expressed stance change. Organizational
+context requires an observed endpoint membership change, pair projection
+with the exact changed relationship, or realized collective activity
+context containing the same relationship change. Organization structural
+changes and personal circle changes are connected only through the
+specific changed tie. An unrelated actor changing behavior in the same
+round cannot create a case. Norm-linked authority is retained through
+the exact existing activity provenance, and norm stance roots through
+the endpoint's delivered expression changes. The references index the
+canonical transitions in the same committed frame; no additional state
+owner or duplicated evidence history is required. Co-observation is
+not a causal path, and affiliation projection is not a new personal tie.

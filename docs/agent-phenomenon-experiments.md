@@ -456,3 +456,16 @@ fixture to distinguish repeated endorsement, subsequent disagreement by
 all prior endorsers, continued formal authority and activity under that
 constitution, and eventual independent replacement. Validate historical
 selection, baseline clipping, exact fork and invalid norm index.
+
+## S3e.1: Cross-layer evolution cases
+
+Select cross_layer_evolution through the ordinary anchored case selector.
+The baseline precedes the observed change, or the exact linked execution
+or norm proposal if present. Its transition_indices refer to arrays in
+the case's after frame. The existing constitution fixture links actual
+behavior change and cooperation under a norm-derived constitution. The
+four-organization fixture links a specific new personal cooperation tie
+to a merge of organization cooperation components, excluding an unrelated
+same-tick behavior change. Structural-only changes do not qualify for
+this selector. Historical replay and workbench integration reuse existing
+mechanisms. No ranking, prediction, or inferred causal attribution.

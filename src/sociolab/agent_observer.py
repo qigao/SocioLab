@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v34"
+SCHEMA="sociolab.agent-society-observation.v35"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -1056,6 +1056,76 @@ def _norm_organization_diffusion(frame,previous):
     return current,changes
 
 
+def _cross_layer_evolution(frame):
+    """Join actual changes by exact changed ties and endpoint identities.
+
+    Return references to this frame's canonical transitions rather than
+    a second copy of the observed social history.
+    """
+    transitions=frame["phenomena"]["transitions"]
+    result=[]
+    for index,edge in enumerate(transitions["relationship_changes"]):
+        endpoints={edge["source"],edge["target"]}
+        actors=[i for i,row in enumerate(transitions["actor_evolution"])
+            if row["actor"] in endpoints and (row["personal_changes"] or row["stance_changes"])]
+        if not actors:
+            continue
+        membership=[i for i,row in enumerate(transitions["organization_membership_changes"])
+            if row["person"] in endpoints]
+        pairs=[i for i,row in enumerate(transitions["organization_pair_changes"])
+            if edge in row["relationship_changes"]]
+        # Match the particular observed edge, not any pair involving the
+        # same organizations. Only the member-cooperation projection
+        # can be connected to a changed individual cooperation tie.
+        structures=[i for i,row in enumerate(transitions["organization_structure_changes"])
+            if row["layer"]=="member_cooperation" and edge["layer"]=="cooperation"
+            and any(edge in p["relationship_changes"] for p in row["pair_changes"])]
+        activities=[i for i,row in enumerate(transitions["organization_activity_feedback"])
+            if row["execution"]["status"]=="held" and any(
+                all(r[k]==edge[k] for k in ("layer","source","target","before","after","evidence_record_ids"))
+                for r in row["relationship_changes"])]
+        if not (membership or pairs or structures or activities):
+            continue
+        activity_rows=[transitions["organization_activity_feedback"][i] for i in activities]
+        institutions=[i for i,row in enumerate(transitions["norm_institutionalization_changes"])
+            if row["activity_feedback"] is not None and row["activity_feedback"] in activity_rows]
+        # Personal circle evidence is related only when its observed
+        # edge set changes at the exact cooperation tie.
+        circles=[]
+        if edge["layer"]=="cooperation":
+            tie=tuple(sorted(endpoints))
+            for i,row in enumerate(transitions["cooperation_circle_changes"]):
+                before={tuple(t) for c in row["before"] for t in c["ties"]}
+                after={tuple(t) for c in row["after"] for t in c["ties"]}
+                if tie in before^after:
+                    circles.append(i)
+        references={"relationship_changes":[index],"actor_evolution":actors,
+            "organization_membership_changes":membership,"organization_pair_changes":pairs,
+            "organization_structure_changes":structures,"cooperation_circle_changes":circles,
+            "organization_activity_feedback":activities,"norm_institutionalization_changes":institutions}
+        organizations={transitions["organization_membership_changes"][i]["organization"] for i in membership}
+        for i in pairs:
+            organizations.update(transitions["organization_pair_changes"][i]["organizations"])
+        for row in activity_rows:
+            organizations.update(row["execution"]["organizations"])
+        norm_ids={c["information_record_id"]
+            for i in actors for c in transitions["actor_evolution"][i]["stance_changes"]}
+        norms=[p["information_record_id"] for p in frame["phenomena"]["state"]["information_profiles"]
+            if p["root_act"] in society.NORM_PROPOSAL_ACTS and p["information_record_id"] in norm_ids]
+        norms=sorted(set(norms)|{transitions["norm_institutionalization_changes"][i]["norm"]["record_id"]
+            for i in institutions})
+        start=min([frame["tick"]-1,*(r["execution"]["tick"]-1 for r in activity_rows),
+            *(transitions["norm_institutionalization_changes"][i]["norm"]["tick"]-1 for i in institutions)])
+        result.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+            "relationship":{"layer":edge["layer"],"source":edge["source"],"target":edge["target"],
+                "evidence_record_ids":edge["evidence_record_ids"]},
+            "dimensions":["behavior","relationships","organization"],
+            "actors":sorted(endpoints),"organizations":sorted(organizations),
+            "norm_record_ids":norms,"transition_indices":references,"context_start_tick":start,
+            "meaning":"OBSERVED_CROSS_LAYER_CHANGES_WITH_SHARED_EVIDENCE_NOT_CAUSAL_ATTRIBUTION"})
+    return result
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -1126,6 +1196,7 @@ def _frame(dataset,tick,records,history,replay):
     phenomena["state"]["organization_structure"]=structures
     if previous is not None:
         phenomena["transitions"]["organization_structure_changes"]=structure_changes
+        phenomena["transitions"]["cross_layer_evolution"]=_cross_layer_evolution(frame)
     return frame
 
 
