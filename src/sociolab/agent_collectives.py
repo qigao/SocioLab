@@ -6,6 +6,7 @@ existing society resolver. Ratified contributions and actual attendance
 derive a persistent fictional treasury; no membership creates authority
 over another person.
 """
+from copy import deepcopy
 from itertools import groupby
 from . import agent_organization_relations as organization_relations
 from . import agent_joint_activities as joint_activities
@@ -481,98 +482,100 @@ def _resolve_governance(groups,motions,votes,proposals,at):
             "executed_tick":None,"execution_record_id":None,"activity":None,"resource_used":None})
 
 
-def collective_state(records,tick):
-    """Replay simultaneous responses against the prior tick's group state."""
-    groups={}
-    source=(r for r in records if r["occurred_at"]<=tick)
-    for at,batch in groupby(source,key=lambda r:r["occurred_at"]):
-        rows=list(batch)
-        # Validate new decisions against the prior state, even if an approved
-        # motion will be executed and membership changes in this same tick.
-        advice=organization_strategy.advice_intents(groups,rows)
-        motions,votes,proposals,delegated=_governance_intents(groups,rows,advice,at)
-        _execute_approved(groups,rows,at,advice)
-        responses={}
-        for record in rows:
-            if record["kind"]!=RESPONSE:
+def _apply_round(groups,at,rows):
+    """The single organization resolver for one committed event batch."""
+    # Validate new decisions against the prior state, even if an approved
+    # motion will be executed and membership changes in this same tick.
+    advice=organization_strategy.advice_intents(groups,rows)
+    motions,votes,proposals,delegated=_governance_intents(groups,rows,advice,at)
+    _execute_approved(groups,rows,at,advice)
+    responses={}
+    for record in rows:
+        if record["kind"]!=RESPONSE:
+            continue
+        p=record["payload"]
+        key,actor,action=p["proposal_record_id"],p["actor"],p["response"]
+        if key not in groups or action not in allowed_responses(groups[key],actor):
+            raise ValueError("collective response is not eligible at the prior committed tick")
+        if p["reference_record_id"]!=membership.reference(groups[key],actor,action):
+            raise ValueError("collective response must bind exact prior membership evidence")
+        by_actor=responses.setdefault(key,{})
+        if actor in by_actor:
+            raise ValueError("one collective response per actor per tick required")
+        by_actor[actor]=(action,record["record_id"])
+    for key,by_actor in responses.items():
+        group=groups[key]
+        for actor,(action,record_id) in sorted(by_actor.items()):
+            if action not in ("accept","reject","withdraw"):
                 continue
-            p=record["payload"]
-            key,actor,action=p["proposal_record_id"],p["actor"],p["response"]
-            if key not in groups or action not in allowed_responses(groups[key],actor):
-                raise ValueError("collective response is not eligible at the prior committed tick")
-            if p["reference_record_id"]!=membership.reference(groups[key],actor,action):
-                raise ValueError("collective response must bind exact prior membership evidence")
-            by_actor=responses.setdefault(key,{})
-            if actor in by_actor:
-                raise ValueError("one collective response per actor per tick required")
-            by_actor[actor]=(action,record["record_id"])
-        for key,by_actor in responses.items():
-            group=groups[key]
-            for actor,(action,record_id) in sorted(by_actor.items()):
-                if action not in ("accept","reject","withdraw"):
-                    continue
-                group["consents"][actor]={"accept":"accepted","reject":"rejected","withdraw":"withdrawn"}[action]
-                group["response_records"].append(record_id)
-                group["last_change_tick"]=at
-                if action=="withdraw":
-                    group["member_admissions"].pop(actor,None)
-            if group["status"]=="pending":
-                if any(v in {"rejected","withdrawn"} for v in group["consents"].values()):
-                    group["status"]="cancelled"
-                    group["closed_tick"]=at
-                elif all(v=="accepted" for v in group["consents"].values()):
-                    group["status"]="formed"
-                    group["formed_tick"]=at
-            if group["status"]=="formed":
-                group["members"]=sorted(a for a,v in group["consents"].items() if v=="accepted")
-                if len(group["members"])<2:
-                    group["status"]="dissolved"
-                    group["closed_tick"]=at
-                    group["members"]=[]
-            membership.apply_responses(group,by_actor,at)
-        departures={r["payload"]["actor"]:r["record_id"] for r in rows
-            if r["kind"]=="membership.changed" and r["payload"]["population"]=="society"
-            and r["payload"]["status"]=="absent"}
-        for group in groups.values():
-            membership.depart_population(group,departures,at)
-        _resolve_governance(groups,motions,votes,proposals,at)
-        for group in groups.values():
-            membership.invalidate(group,at)
-        organization_negotiation.resolve_authorities(groups,at)
-        for row,units in delegated:
-            p=row["payload"]
-            group=groups[p["proposal_record_id"]]
-            motion={**p,"motion_record_id":row["record_id"],"status":"cancelled_authority",
-                "votes":{},"proposed_tick":at,"approved_tick":None,"credited_units":0,
-                "executed_tick":None,"execution_record_id":None,"activity":None,"resource_used":None}
-            group["motions"].append(motion)
-            organization_negotiation.admit(group,motion,at,units)
-        _resolve_agreements(groups,at)
-        organization_relations.resolve(groups,at)
-        joint_activities.resolve(groups,at,_available)
-        organization_delegation.resolve(groups,at)
-        organization_negotiation.finish_tick(groups,at)
-        admitted={row["payload"]["proposal_record_id"]:row["record_id"] for row,_ in delegated}
-        for key,item in advice.items():
-            item["negotiation_motion_record_id"]=admitted.get(key)
-        organization_strategy.commit_advice(groups,advice)
-        for record in rows:
-            if record["kind"]!=PROPOSAL:
-                continue
-            p=record["payload"]
-            key=record["record_id"]
-            groups[key]={"proposal_record_id":key,"proposer":p["proposer"],"name":p["name"],
-                "charter":p["charter"],"activity_rule":"unanimous",
-                "constitution_record_id":key,
-                "constitution_history":[{"record_id":key,"effective_tick":at,
-                    "charter":p["charter"],"activity_rule":"unanimous"}],
-                "strategy_history":[],"strategy_advice":None,
-                "admission_requests":[],"member_admissions":{},
-                "invitees":list(p["invitees"]),
-                "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
-                "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
-                "closed_tick":None,"last_change_tick":at,"response_records":[],"motions":[],
-                "treasury":{"contributed":0,"spent":0,"reserved":0,"transferred_in":0,"transferred_out":0}}
+            group["consents"][actor]={"accept":"accepted","reject":"rejected","withdraw":"withdrawn"}[action]
+            group["response_records"].append(record_id)
+            group["last_change_tick"]=at
+            if action=="withdraw":
+                group["member_admissions"].pop(actor,None)
+        if group["status"]=="pending":
+            if any(v in {"rejected","withdrawn"} for v in group["consents"].values()):
+                group["status"]="cancelled"
+                group["closed_tick"]=at
+            elif all(v=="accepted" for v in group["consents"].values()):
+                group["status"]="formed"
+                group["formed_tick"]=at
+        if group["status"]=="formed":
+            group["members"]=sorted(a for a,v in group["consents"].items() if v=="accepted")
+            if len(group["members"])<2:
+                group["status"]="dissolved"
+                group["closed_tick"]=at
+                group["members"]=[]
+        membership.apply_responses(group,by_actor,at)
+    departures={r["payload"]["actor"]:r["record_id"] for r in rows
+        if r["kind"]=="membership.changed" and r["payload"]["population"]=="society"
+        and r["payload"]["status"]=="absent"}
+    for group in groups.values():
+        membership.depart_population(group,departures,at)
+    _resolve_governance(groups,motions,votes,proposals,at)
+    for group in groups.values():
+        membership.invalidate(group,at)
+    organization_negotiation.resolve_authorities(groups,at)
+    for row,units in delegated:
+        p=row["payload"]
+        group=groups[p["proposal_record_id"]]
+        motion={**p,"motion_record_id":row["record_id"],"status":"cancelled_authority",
+            "votes":{},"proposed_tick":at,"approved_tick":None,"credited_units":0,
+            "executed_tick":None,"execution_record_id":None,"activity":None,"resource_used":None}
+        group["motions"].append(motion)
+        organization_negotiation.admit(group,motion,at,units)
+    _resolve_agreements(groups,at)
+    organization_relations.resolve(groups,at)
+    joint_activities.resolve(groups,at,_available)
+    organization_delegation.resolve(groups,at)
+    organization_negotiation.finish_tick(groups,at)
+    admitted={row["payload"]["proposal_record_id"]:row["record_id"] for row,_ in delegated}
+    for key,item in advice.items():
+        item["negotiation_motion_record_id"]=admitted.get(key)
+    organization_strategy.commit_advice(groups,advice)
+    for record in rows:
+        if record["kind"]!=PROPOSAL:
+            continue
+        p=record["payload"]
+        key=record["record_id"]
+        groups[key]={"proposal_record_id":key,"proposer":p["proposer"],"name":p["name"],
+            "charter":p["charter"],"activity_rule":"unanimous",
+            "constitution_record_id":key,
+            "constitution_history":[{"record_id":key,"effective_tick":at,
+                "charter":p["charter"],"activity_rule":"unanimous"}],
+            "strategy_history":[],"strategy_advice":None,
+            "admission_requests":[],"member_admissions":{},
+            "invitees":list(p["invitees"]),
+            "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
+            "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
+            "closed_tick":None,"last_change_tick":at,"response_records":[],"motions":[],
+            "treasury":{"contributed":0,"spent":0,"reserved":0,"transferred_in":0,"transferred_out":0}}
+
+
+def _materialize(groups):
+    # Derived account fields belong to the returned observation, not the
+    # carried resolver state. Never alias an earlier published frame.
+    groups=deepcopy(groups)
     for group in groups.values():
         treasury=group["treasury"]
         balance=_available(treasury)+treasury["reserved"]
@@ -580,6 +583,59 @@ def collective_state(records,tick):
             frozen=group["status"]=="dissolved")
     return list(groups.values())
 
+
+
+def collective_state(records,tick):
+    """Rebuild organization state through the same per-round resolver."""
+    groups={}
+    source=(r for r in records if r["occurred_at"]<=tick)
+    for at,batch in groupby(source,key=lambda r:r["occurred_at"]):
+        _apply_round(groups,at,list(batch))
+    return _materialize(groups)
+
+
+class CollectiveReplay:
+    """Private derived state for the exact append-only receipt prefix.
+
+    A caller may stage a new replay instance for an atomic multi-round
+    observation. State snapshots never expose the carried mutable groups.
+    """
+    def __init__(self):
+        self._records=()
+        self._groups={}
+        self._tick=-1
+
+    def fork(self):
+        other=CollectiveReplay()
+        other._records=self._records
+        # refresh uses copy-on-write; no resolver mutates this retained state.
+        other._groups=self._groups
+        other._tick=self._tick
+        return other
+
+    def refresh(self,records,tick):
+        records=tuple(records)
+        if records[:len(self._records)]!=self._records or tick<self._tick:
+            raise ValueError("collective replay requires the exact append-only receipt prefix")
+        if not records or records[-1]["occurred_at"]!=tick:
+            raise ValueError("collective replay requires a closed current tick")
+        tail=records[len(self._records):]
+        if not tail:
+            return _materialize(self._groups)
+        groups=deepcopy(self._groups)
+        expected=self._tick+1
+        for at,batch in groupby(tail,key=lambda r:r["occurred_at"]):
+            rows=list(batch)
+            if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
+                raise ValueError("collective replay requires consecutive append-only rounds")
+            _apply_round(groups,at,deepcopy(rows))
+            expected+=1
+        if expected!=tick+1:
+            raise ValueError("collective replay tick does not match its event suffix")
+        self._groups=groups
+        self._records=(*self._records,*deepcopy(tail))
+        self._tick=tick
+        return _materialize(groups)
 
 def personal_collectives(groups,actor,actors):
     """Expose only actionable groups and the actor's own allowed responses."""

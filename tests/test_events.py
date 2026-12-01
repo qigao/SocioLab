@@ -3926,6 +3926,7 @@ class AgentSocietyTest(unittest.TestCase):
         from sociolab.agent_observer_live import _JournalObserver
         from tempfile import TemporaryDirectory
         from contextlib import closing
+        from copy import deepcopy
         from pathlib import Path
         import sqlite3
 
@@ -4023,8 +4024,14 @@ class AgentSocietyTest(unittest.TestCase):
             "personal_agents":{a:{"behavior":0,"goal":"learn","persona":"fictional participant"}
                 for a in "ABC"},
             "social_agents":{"workshop":{"charter":"voluntary learning","resource_limit":3,"capacity_limit":3}}}
+        from unittest.mock import patch
         uninterrupted=Provider()
-        expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as runner_round:
+            expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+            # All decisions share one prior observation; each closed prior
+            # organizational round is applied once, even with multiple roles.
+            self.assertEqual([call.args[1] for call in runner_round.call_args_list],list(range(36)))
+        runner_resolutions=runner_round.call_count
         with TemporaryDirectory() as tmp:
             directory=Path(tmp)/"run"
             first=Provider()
@@ -4033,9 +4040,12 @@ class AgentSocietyTest(unittest.TestCase):
             head33,evidence33=storage.load(directory)
             path=directory/storage.DATABASE
             source=_JournalObserver(path)
-            observed33=source.refresh()
-            self.assertEqual(len(observed33["frames"]),34)
-            self.assertIs(source.refresh(),observed33)
+            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as initial_round:
+                observed33=source.refresh()
+                self.assertEqual([call.args[1] for call in initial_round.call_args_list],list(range(34)))
+                self.assertEqual(len(observed33["frames"]),34)
+                self.assertIs(source.refresh(),observed33)
+                self.assertEqual(initial_round.call_count,34)
             with closing(sqlite3.connect(path)) as db:
                 prefix_rows=db.execute("SELECT receipt,tick,record FROM events ORDER BY receipt").fetchall()
                 # Prohibit accidental UPDATE/DELETE of previously committed rows.
@@ -4055,7 +4065,10 @@ class AgentSocietyTest(unittest.TestCase):
                 llm.run_local_society_directory(None,wrong,directory,resume=True,received_at=LATER)
             self.assertEqual(wrong.calls,[])
             second=Provider()
-            paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
+            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as restored_round:
+                paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
+                # Resume admission and subsequent execution share one replay.
+                self.assertEqual([call.args[1] for call in restored_round.call_args_list],list(range(36)))
             self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",35))
             self.assertEqual({t for _,_,t in second.calls},{34})
             head35,evidence35=storage.load(directory)
@@ -4068,7 +4081,9 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(head35.records[:len(head33.records)],head33.records)
             self.assertEqual(storage.read_journal(path,head33).to_dict(),head35.to_dict())
             self.assertIs(storage.read_journal(path,head35),head35)
-            observed35=source.refresh()
+            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as catchup:
+                observed35=source.refresh()
+                self.assertEqual([call.args[1] for call in catchup.call_args_list],[34,35])
             self.assertEqual(observed35["frames"][:34],observed33["frames"])
             self.assertEqual(len(observed35["frames"]),36)
             with closing(sqlite3.connect(path)) as db:
@@ -4135,14 +4150,43 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(llm.run_local_society_directory(None,completed,directory,resume=True,
                 received_at=LATER)["journal_hash"],actual.content_hash)
             self.assertEqual(completed.calls,[])
-        report=SocietyObserver().refresh(expected)
+        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as rebuild:
+            report=SocietyObserver().refresh(expected)
+            self.assertEqual([call.args[1] for call in rebuild.call_args_list],list(range(37)))
         self.assertEqual(len(report["frames"]),37)
+        for frame in report["frames"]:
+            state=society.collectives.collective_state(expected.as_known(frame["receipt_cutoff"]),frame["tick"])
+            self.assertEqual(state,frame["collectives"])
+            self.assertEqual(society.collectives.organization_network(state),frame["organization_network"])
+        # Staged replay must neither expose mutable state nor advance after
+        # an invalid suffix. Use the original admitted journal plus a forged
+        # partial T36 that still passes event admission but lacks personal state.
+        replay=SocietyObserver()
+        earlier=replay.refresh(head35)
+        partial=expected.to_dict()
+        partial["records"].pop()
+        with self.assertRaisesRegex(ValueError,"complete committed personal state"):
+            replay.refresh(EventDataset.from_mapping(partial))
+        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as recovered:
+            self.assertEqual(replay.refresh(head35),earlier)
+            self.assertEqual(replay.refresh(expected),report)
+            self.assertEqual([call.args[1] for call in recovered.call_args_list],[36])
+        owner=society.SocietyReplay()
+        view=owner.observe(head35,35)
+        pristine=deepcopy(view["collectives"])
+        view["collectives"][0]["treasury"]["balance"]=-100
+        self.assertEqual(owner.observe(head35,35)["collectives"],pristine)
+        with self.assertRaisesRegex(ValueError,"exact append-only journal prefix"):
+            owner.observe(head33,33)
         self.assertEqual([p["actor"] for p in report["frames"][-1]["personal"]],["A","C","E"])
         self.assertEqual(report["frames"][35]["population_transition"]["departures"],["B"])
         print("AGENT_RESUMABLE_SOCIETY_JSON="+json.dumps({"actual_model_inference":False,
             "committed_rounds":36,"pause_ticks":[33,35],"final_active":["A","C","E"],
             "exact_uninterrupted_journal":True,"exact_uninterrupted_evidence":True,
             "append_only_sql":True,"failed_transaction_rolled_back":True,"uncommitted_head_hidden":True,
+            "runner_organization_round_resolutions":runner_resolutions,
+            "observer_organization_round_resolutions":rebuild.call_count,
+            "incremental_organization_state_matches_full_replay":True,
             "journal_hash":expected.content_hash,"observer_report_hash":report["report_hash"]},
             sort_keys=True),flush=True)
 

@@ -701,7 +701,8 @@ def _restore(config,provider,journal,evidence):
             evidence["journal_hash"]!=journal.content_hash or evidence["model_evaluation_required"] is not False or
             evidence["causal_effect_identified"] is not False):
         raise ValueError("checkpoint evidence, configuration or provider identity mismatch")
-    report=SocietyObserver().refresh(journal)
+    observer=SocietyObserver()
+    report=observer.refresh(journal)
     frames=report["frames"]
     rounds=evidence["rounds"]
     if (type(rounds) is not list or len(rounds)!=len(frames)-1 or len(rounds)>config["rounds"] or
@@ -752,7 +753,7 @@ def _restore(config,provider,journal,evidence):
             raise ValueError("checkpoint active profiles do not match committed population")
         previous=frame["journal_hash"]
     society._message_memory(journal,evidence["bodies"],people)
-    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash
+    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash,observer._replay.fork()
 
 
 def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint=None,steps=None):
@@ -774,9 +775,10 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         bodies={}
         rounds=[]
         initial_hash=journal.content_hash
+        replay=society.SocietyReplay()
     else:
         journal,retained=checkpoint
-        people,bodies,rounds,initial_hash=_restore(config,provider,journal,retained)
+        people,bodies,rounds,initial_hash,replay=_restore(config,provider,journal,retained)
     remaining=config["rounds"]-len(rounds)
     if steps is None:
         steps=remaining
@@ -809,10 +811,9 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
             index.refresh(journal,bodies)
         active_ceilings={a:{**p,"capacity_limit":min(p["capacity_limit"],len(people))}
             for a,p in ceilings.items()}
-        observed=None
+        observed=replay.observe(journal,tick-1)
         change=None
         if pop["mode"]=="adaptive":
-            observed=society.observe_society(journal,tick-1)
             population_decision=_adaptive_population_decision(pop,provider,journal,observed,
                 people,bodies,active_ceilings,tick,start,traces,index,budget)
             if population_decision["status"]=="decided":
@@ -826,15 +827,13 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         if change is not None:
             journal,audit,bodies=society.advance_population(journal,
                 arrivals={a:{k:p[k] for k in ("behavior","goal")} for a,p in change["arrivals"].items()},
-                departures=change["departures"],bodies=bodies,received_at=received_at)
+                departures=change["departures"],bodies=bodies,received_at=received_at,_replay=replay)
             for a in change["departures"]:
                 del people[a]
             people.update(change["arrivals"])
             retain_round(tick,audit,traces,population_decision)
             continue
         if env["mode"]=="adaptive":
-            if observed is None:
-                observed=society.observe_society(journal,tick-1)
             view=environment.perception(observed,active_ceilings,env["charter"],tick)
             value,trace=provider.decide("environment","environment",tick,view,_environment_schema(active_ceilings))
             environment.validate_decision(value,active_ceilings)
@@ -863,7 +862,6 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
             return choose
         def social(organizer,profile):
             def choose(dataset,at,public_context):
-                observed=society.observe_society(dataset,at-1)
                 graph=observed["relation"].to_dict()
                 records=[r for r in dataset.as_known() if start<=r["occurred_at"]<at]
                 outcomes={r["payload"]["activity"]:r["payload"]["status"] for r in records
@@ -906,7 +904,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
             {a:personal(a,p) for a,p in people.items()},
             bodies=bodies,public_context=context,received_at=received_at,
             organization_policy=organization if config["organization_advisor"] else None,
-            institution_limits=limits)
+            institution_limits=limits,_replay=replay)
         retain_round(tick,audit,traces,population_decision)
     return journal,evidence()
 

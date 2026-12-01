@@ -932,3 +932,29 @@ the original message and action. Population and environment admission
 roles continue to see aggregate observations, never private memory.
 The existing journal and SQLite store remain authoritative, with no
 separate persistent memory database or inference-backed summary.
+
+
+### S2b.6d.3a — incrementally resolved organizational state
+
+The single organization round resolver now serves both exact historical
+reconstruction and a process-local, append-only replay owner. The owner
+retains resolved membership, governance, strategies, treasuries, alliances,
+joint activities and mandates. It applies only the new tick batches rather
+than replaying all earlier organization events for each observation. The
+runner shares one prior observation across population/environment roles,
+external institutions and the existing society resolver. Scenario runs use
+independent lineage-local owners. The owner is reconstructed from the journal
+on resume; no independent persisted organization state is introduced.
+A fork stages changes with copy-on-write organization state, and returned
+views are copies, not writable aliases. Receipt-prefix mutation and gaps
+are rejected. The observer publishes its new frames and retained replay
+only after the complete requested suffix materializes successfully.
+The existing schema/hash/evidence contracts remain unchanged.
+
+The 36-round resume fixture counts actual organization resolver invocations
+and compares each retained organization state/network with exact historical
+reconstruction. This improves organization replay and removes duplicate
+current observations per runner tick; general temporal graph snapshots,
+journal prefix verification, state copying, and private memory processing
+still have history-dependent cost. This stage does not raise the 255-round
+execution ceiling or claim constant-time total ticks.
