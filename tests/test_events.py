@@ -3259,6 +3259,26 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in accounts))
             self.assertEqual(frame["graphs"]["relation"]["edges"],[])
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        from sociolab import agent_experiments as experiments
+        interval=experiments.select_phenomenon(journal,tick=22,kind="organization_sequence",
+            index=0,anchor=frames[22]["journal_hash"],start_tick=5)
+        steps={s["tick"]:s for s in interval["observation"]["steps"]}
+        self.assertEqual(steps[5]["agreement_changes"],[])
+        self.assertEqual(steps[7]["agreements"][0]["status"],"offered")
+        self.assertEqual(steps[7]["agreement_changes"][0]["resource_transferred_delta"],0)
+        acceptance=next(m for g in steps[8]["governance"] for m in g["motions"] if m["kind"]=="agreement_accept")
+        self.assertEqual(acceptance["terms"]["offer_record_id"],steps[7]["agreements"][0]["offer_record_id"])
+        self.assertEqual(steps[10]["agreement_changes"][0]["resource_transferred_delta"],3)
+        self.assertEqual(steps[11]["agreement_changes"],[])
+        self.assertEqual(steps[12]["agreement_changes"][0]["after_status"],"terminated")
+        self.assertEqual(steps[12]["agreement_changes"][0]["resource_transferred_delta"],0)
+        self.assertEqual(sum(r["resource_transferred_delta"] for s in steps.values()
+            for r in s["agreement_changes"]),3)
+        self.assertEqual([a["status"] for a in steps[22]["agreements"]],
+            ["terminated","unfunded","rejected","cancelled_membership"])
+        self.assertEqual(steps[22]["historical_members"],list(actors))
+        self.assertEqual(steps[22]["former_members"],["A","B"])
+        self.assertEqual([p["actor"] for p in steps[22]["personal"]],list(actors))
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["kind"]=="agreement_accept")
@@ -5426,6 +5446,31 @@ class AgentSocietyTest(unittest.TestCase):
             if propose:
                 self.assertEqual(first_motions[0]["payload"]["proposal_record_id"],other_group)
                 self.assertEqual(first_motions[0]["payload"]["terms"],agreement_terms)
+            baseline_groups=sorted(g["proposal_record_id"] for g in branch["frames"][0]["collectives"]
+                if g["status"]=="formed")
+            negotiation_interval=experiments.select_phenomenon(artifact["journal"],tick=22,
+                kind="organization_sequence",index=list(combinations(baseline_groups,2)).index(tuple(memberships)),
+                anchor=branch["frames"][-1]["journal_hash"],start_tick=15)
+            observed_steps={s["tick"]:s for s in negotiation_interval["observation"]["steps"]}
+            self.assertEqual(observed_steps[15]["agreement_changes"],[])
+            self.assertEqual(observed_steps[15]["historical_members"],["A","C","D"])
+            if propose:
+                # Verify the previously observed CI #229 trajectory, not
+                # a target imposed on the simulated agents.
+                self.assertEqual([observed_steps[t]["agreements"][0]["status"] for t in range(16,23)],
+                    ["pending","offered","offered","active","active","terminated_dissolution","terminated_dissolution"])
+                self.assertEqual(observed_steps[19]["agreement_changes"][0]["resource_transferred_delta"],1)
+                self.assertEqual(observed_steps[21]["agreement_changes"][0]["resource_transferred_delta"],0)
+                self.assertEqual(observed_steps[22]["agreements"][0]["resource_transferred"],1)
+                self.assertEqual(observed_steps[22]["agreement_changes"],[])
+            else:
+                self.assertTrue(all(not step["agreements"] for step in observed_steps.values()))
+            self.assertEqual(observed_steps[22]["former_members"],["A","C","D"])
+            self.assertEqual([p["actor"] for p in observed_steps[22]["personal"]],["A","C","D"])
+            self.assertTrue(any(r["source"]=="D" and r["target"]=="C" and r["strength"]==2
+                for r in observed_steps[22]["member_relationships"]["trust"]))
+            self.assertFalse(any("D" in (r["source"],r["target"])
+                for r in observed_steps[22]["member_relationships"]["cooperation"]))
             rows=[]
             for frame in branch["frames"]:
                 network=frame["organization_network"]

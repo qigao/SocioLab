@@ -49,7 +49,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
 <section class="panel wide"><h2>Information and expressed group opinions</h2><p class="muted">Each row concerns an exact information root and an actual society or organization roster. No observed receipt does not mean ignorance; silence is not assent. Unanimous expression does not establish common knowledge, private belief or an authorized collective decision.</p><div class="scroll"><table><thead><tr><th>Information / scope</th><th>Roster</th><th>Endorse</th><th>Disagree</th><th>Uncertain / mixed</th><th>Received, no expression</th><th>No observed receipt</th><th>Agreement among expressers / all members</th></tr></thead><tbody id="information-profiles"></tbody></table></div></section>
 <section class="panel wide"><h2>Actor evolution sequence</h2><p class="muted">Select the baseline and use the current time as the end. The selected actor's actual changes are shown in order, without a causal claim.</p><div class="row"><label for="sequence-start">Baseline tick</label><input id="sequence-start" type="number" min="0" max="0" value="0" step="1"><a id="sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Dimensions</th><th>Realized changes</th></tr></thead><tbody id="sequence-steps"></tbody></table></div><pre id="sequence-command"></pre></section>
-<section class="panel wide"><h2>Organization pair evolution sequence</h2><p class="muted">Choose two organizations formed at the baseline. Follow the committed pair layers, membership, governance, credited resources, realized activities and individual changes through quiet rounds and dissolution; no cause is inferred.</p><div class="row"><label for="organization-sequence-start">Baseline tick</label><input id="organization-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="organization-sequence-pair">Organization pair</label><select id="organization-sequence-pair"></select><a id="organization-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="organization-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Organizations and members</th><th>Observed pair layers</th><th>Member state and changes</th><th>Governance and resource commitments</th></tr></thead><tbody id="organization-sequence-steps"></tbody></table></div><pre id="organization-sequence-command"></pre></section>
+<section class="panel wide"><h2>Organization pair evolution sequence</h2><p class="muted">Choose two organizations formed at the baseline. Follow actual agreement authorization, credited resources, realized activities and historical members through quiet rounds and dissolution; no cause is inferred.</p><div class="row"><label for="organization-sequence-start">Baseline tick</label><input id="organization-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="organization-sequence-pair">Organization pair</label><select id="organization-sequence-pair"></select><a id="organization-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="organization-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Organizations and members</th><th>Observed pair layers</th><th>Member state and changes</th><th>Governance and resource commitments</th></tr></thead><tbody id="organization-sequence-steps"></tbody></table></div><pre id="organization-sequence-command"></pre></section>
 <section class="panel wide"><h2>Norm persistence and institutional evolution</h2><p class="muted">Choose a norm observed by the selected end tick and a baseline. Silence, expressed support and governing authority are independent observations. Quiet rounds do not expire a norm.</p><div class="row"><label for="norm-sequence-start">Baseline tick</label><input id="norm-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="norm-sequence-root">Norm</label><select id="norm-sequence-root"></select><a id="norm-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="norm-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Reception / latest expressed positions</th><th>New communication</th><th>Governing authority / realized feedback</th></tr></thead><tbody id="norm-sequence-steps"></tbody></table></div><pre id="norm-sequence-command"></pre></section>
 <section class="panel wide"><h2>Cross-layer evolution sequence</h2><p class="muted">Select a realized cross-layer change and a historical interval with at least one later observation. Follow its exact relationship endpoints, organization context and linked institutional feedback. Other incident changes are context, not evidence of a causal loop.</p><div class="row"><label for="cross-sequence-start">Baseline tick</label><input id="cross-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="cross-sequence-seed">Observed change</label><select id="cross-sequence-seed"></select><a id="cross-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="cross-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Endpoint behavior / relationship</th><th>Organization / authority context</th><th>Actual changes</th></tr></thead><tbody id="cross-sequence-steps"></tbody></table></div><pre id="cross-sequence-command"></pre></section>
 <section class="panel wide"><h2>Macro structure evolution</h2><p class="muted">Select a realized structural change. Follow actual overlap through mergers, splits and reorganization. Disappearance ends the tracked structure; later similar structures are not automatically its descendants.</p><div class="row"><label for="structure-sequence-start">Baseline tick</label><input id="structure-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="structure-sequence-seed">Structural seed</label><select id="structure-sequence-seed"></select><a id="structure-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="structure-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Observed structures</th><th>Structural change</th><th>Member context</th></tr></thead><tbody id="structure-sequence-steps"></tbody></table></div><pre id="structure-sequence-command"></pre></section>
@@ -410,18 +410,31 @@ function showOrganizationSequence(frame){
   $("organization-sequence-status").textContent="Select a baseline with two formed organizations and at least two subsequent rounds.";return;
  }
  const pair=pairs[select.selectedIndex], key=JSON.stringify(pair), match=row=>JSON.stringify(row.organizations)===key;
- let previousMembers=new Set();
+ const historicalMembers=new Set();
+ let previousAgreements=new Map();
  for(const f of interval){
   const groups=pair.map(id=>{
    const node=f.organization_network.nodes.find(n=>n.id===id);
    return {name:node.name,status:node.status,members:f.organization_network.memberships.filter(m=>m.organization===id).map(m=>m.person).sort()};
   });
-  const members=new Set(groups.flatMap(g=>g.members)), scope=new Set([...members,...previousMembers]);
+  const members=new Set(groups.flatMap(g=>g.members));
+  for(const a of members)historicalMembers.add(a);
+  const scope=historicalMembers;
   const context=f.phenomena.state.organization_pair_contexts.find(match)?.context;
   const change=f.tick===start?null:f.phenomena.transitions;
   const pairChange=change?.organization_pair_changes.find(match);
   const layers=context?Object.entries(context).map(([k,v])=>k.replaceAll("_"," ")+": "+JSON.stringify(v)).join(" · "):"No observed pair connections";
-  const personal=f.personal.filter(p=>members.has(p.actor)).map(p=>p.actor+": behavior "+p.behavior+" · goal "+p.goal).join(" / ");
+  const personal=f.personal.filter(p=>scope.has(p.actor)).map(p=>p.actor+(members.has(p.actor)?"":" (former member)")+": behavior "+p.behavior+" · goal "+p.goal).join(" / ");
+  const memberTies=[["cooperation","relation"],["trust","trust"]].map(([name,graph])=>name+": "+
+    (f.graphs[graph].edges.filter(r=>scope.has(r.source)||scope.has(r.target)).map(r=>r.source+(name==="trust"?" → ":" / ")+r.target+" ("+r.strength+")").join(", ")||"None")).join(" · ");
+  const agreements=f.organization_network.agreements.filter(a=>pair.includes(a.source)&&pair.includes(a.target));
+  const agreementRows=agreements.map(a=>{
+   const old=previousAgreements.get(a.offer_record_id),delta=change?a.resource_transferred-(old?.resource_transferred??0):0;
+   return a.offer_record_id+" · "+a.source+" → "+a.target+" · "+a.status+
+    " · Requested "+a.resource_units+" · Settled "+a.resource_transferred+" · New transfer "+delta+
+    (a.acceptance_record_id?" · Acceptance "+a.acceptance_record_id:"")+
+    (a.ended_tick===null?"":" · End T"+a.ended_tick);
+  });
   const evolution=change?.actor_evolution.filter(s=>scope.has(s.actor))??[];
   const memberships=change?.organization_membership_changes.filter(m=>pair.includes(m.organization))??[];
   const activities=change?.organization_activity_feedback.filter(a=>pair.some(id=>a.execution.organizations.includes(id)))??[];
@@ -431,7 +444,7 @@ function showOrganizationSequence(frame){
     const prior=old.motions.find(p=>p.motion_record_id===m.motion_record_id);
     const credit=m.credited_units-(prior?.credited_units??0);
     const votes=f.events.filter(e=>e.kind==="collective.vote.observed"&&e.payload.motion_record_id===m.motion_record_id);
-    return m.motion_record_id+" · "+(prior?.status??"new")+" → "+m.status+
+    return m.motion_record_id+" · "+m.kind+" · "+JSON.stringify(m.terms)+" · "+(prior?.status??"new")+" → "+m.status+
      " · Votes: "+JSON.stringify(votes.map(e=>({actor:e.payload.actor,approve:e.payload.approve,pledge:e.payload.resource_units,record_id:e.record_id})))+
      " · Credited units: "+credit+(credit>0?" · Credited votes: "+JSON.stringify(Object.entries(m.votes).filter(([a,v])=>v.resource_units>0)):"");
    }):[];
@@ -440,12 +453,12 @@ function showOrganizationSequence(frame){
   });
   tableRow(body,["T"+f.tick,groups.map(g=>g.name+" ("+g.status+"): "+(g.members.join(", ")||"None")).join(" / "),
    layers+(pairChange?" · Changed: "+pairChange.changed_layers.join(", "):f.tick===start?" · Baseline":" · No pair-layer change"),
-   (personal||"No active members")+" · Member changes: "+JSON.stringify(evolution)+
+   (personal||"No active historical members")+" · Actual member ties: "+memberTies+" · Member changes: "+JSON.stringify(evolution)+
    " · Affiliation changes: "+JSON.stringify(memberships),
-   governance.join(" / ")+" · Activities: "+activities.map(a=>a.execution.activity_type+" ("+a.phase+") · "+
+   governance.join(" / ")+" · Agreements: "+(agreementRows.join(" / ")||"None")+" · Activities: "+activities.map(a=>a.execution.activity_type+" ("+a.phase+") · "+
     a.execution.organizations.join(", ")+" · "+a.execution.status+" · attended "+a.execution.attended.join(", ")+
     " · spent "+a.execution.resource_used+" · "+a.execution.execution_record_id).join(" / ")]);
-  previousMembers=members;
+  previousAgreements=new Map(agreements.map(a=>[a.offer_record_id,a]));
  }
  $("organization-sequence-status").textContent="T"+start+"–T"+end+" · "+interval.length+" committed observations · No causal attribution";
  if(comparison)return;
