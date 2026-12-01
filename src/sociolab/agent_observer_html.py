@@ -5,7 +5,7 @@ import json
 def render_society_html(report,*,live=False):
     # The viewer is a private fictional observation artifact. Escape JSON
     # for a script-data context, and render every supplied label as text.
-    if live and report["schema"]=="sociolab.society-scenario-observation.v12":
+    if live and report["schema"]=="sociolab.society-scenario-observation.v13":
         raise ValueError("scenario comparison is an offline observation artifact")
     payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
@@ -42,7 +42,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <label for="tick">Time</label><input id="tick" type="range" min="0" value="0" step="1"><strong id="tick-label"></strong>
 <label for="actor">Focus</label><select id="actor"></select><span id="scenario-control" hidden><label for="scenario-focus">Detail scenario</label> <select id="scenario-focus"></select></span><span id="live-controls" hidden><label><input id="follow" type="checkbox" checked> Follow latest</label> <span id="live-status" role="status"></span></span></section>
 <div class="layout">
-<section class="panel wide" id="scenario-panel" hidden><h2>Aligned scenario observations</h2><p class="muted">Each fictional run starts from the same committed history. No ranking or causal effect estimate.</p><div class="scenario-grid" id="scenario-grid"></div><h3>Observed scenario divergence</h3><p class="muted">Compare shared-prefix actors, organizations and norm roots. Post-fork entities are local to each run, even when their generated IDs match. Connectivity is observed in the full network and projected onto common actors.</p><div class="row"><label for="divergence-pair">Scenario pair</label><select id="divergence-pair"></select></div><p id="divergence-first"></p><div class="scroll"><table><thead><tr><th>Domain</th><th>Observed differences at selected tick</th></tr></thead><tbody id="divergence-rows"></tbody></table></div><h3>Branch-local observations</h3><div class="scroll"><table><thead><tr><th>Run</th><th>Actors / organizations / norms</th></tr></thead><tbody id="divergence-local"></tbody></table></div></section>
+<section class="panel wide" id="scenario-panel" hidden><h2>Aligned scenario observations</h2><p class="muted">Each fictional run starts from the same committed history. No ranking or causal effect estimate.</p><div class="scenario-grid" id="scenario-grid"></div><h3>Observed scenario divergence</h3><p class="muted">Compare shared-prefix actors, organizations and norm roots. Post-fork entities are local to each run, even when their generated IDs match. Connectivity is observed in the full network and projected onto common actors.</p><div class="row"><label for="divergence-pair">Scenario pair</label><select id="divergence-pair"></select></div><p id="divergence-first"></p><div class="scroll"><table><thead><tr><th>Domain</th><th>Observed differences at selected tick</th></tr></thead><tbody id="divergence-rows"></tbody></table></div><h3>Branch-local observations</h3><div class="scroll"><table><thead><tr><th>Run</th><th>Actors / organizations / norms / executed activities</th></tr></thead><tbody id="divergence-local"></tbody></table></div></section>
 <section class="panel"><div class="row"><h2>Network evolution</h2><label for="layer">Layer</label><select id="layer"><option value="relation">Cooperation ties</option><option value="trust">Declared trust ties</option><option value="communication">Communication events</option><option value="conflict">Explicit conflict events</option><option value="interactions">Cooperation events</option><option value="participation">Person–activity incidence</option></select></div>
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
@@ -70,7 +70,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <script>
 "use strict";
 const data=JSON.parse(document.getElementById("society-data").textContent);
-const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v12";
+const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v13";
 let frames=comparison?data.scenarios[0].frames:data.frames;
 let actors=[];const ns="http://www.w3.org/2000/svg";
 const live=__SOCIETY_LIVE__;
@@ -820,7 +820,7 @@ function showDivergence(){
  const local=$("divergence-local");local.replaceChildren();
  for(const row of at.branch_local_observations)tableRow(local,[row.run_id,
   "Actors: "+JSON.stringify(row.actors)+" · Organizations: "+JSON.stringify(row.organizations)+
-  " · Norms: "+JSON.stringify(row.norms)+" · "+row.anchor]);
+  " · Norms: "+JSON.stringify(row.norms)+" · Execution evidence: "+JSON.stringify(row.organization_execution_refs)+" · "+row.anchor]);
 }
 function drawScenarios(){
  const grid=$("scenario-grid");grid.replaceChildren();
