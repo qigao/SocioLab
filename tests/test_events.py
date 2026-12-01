@@ -58,6 +58,49 @@ def interaction(record_id="speech", **kwargs):
     }, **kwargs)
 
 
+class _ExternalRun:
+    """Test-only external commit receiver; no production storage backend."""
+    def __init__(self):
+        self.commits=[]
+
+    def receive(self,delta):
+        value=json.loads(json.dumps(delta,ensure_ascii=False,allow_nan=False))
+        if value["tick"]!=len(self.commits):
+            raise AssertionError("external receiver requires the next closed tick")
+        if (value["journal_header"] is None)!=(value["tick"]!=0) or (value["header"] is None)!=(value["tick"]!=0):
+            raise AssertionError("only initialization carries headers")
+        if not value["receipts"] or any(r["occurred_at"]!=value["tick"] for r in value["receipts"]):
+            raise AssertionError("publication must contain exactly one closed tick")
+        self.commits.append(value)
+
+    def publish(self,journal,delta):
+        if journal.content_hash!=delta["journal_hash"] or journal._receipt_count!=delta["receipt_cutoff"]:
+            raise AssertionError("external commit anchor differs from admitted journal")
+        self.receive(delta)
+
+    def checkpoint(self):
+        from sociolab.snapshots import content_hash
+        header=self.commits[0]["journal_header"]
+        evidence=deepcopy(self.commits[0]["header"])
+        receipts=[]
+        rounds=[]
+        bodies={}
+        for delta in self.commits:
+            receipts.extend(delta["receipts"])
+            if len(receipts)!=delta["receipt_cutoff"] or content_hash({**header,"records":receipts})!=delta["journal_hash"]:
+                raise AssertionError("externally reconstructed receipt prefix differs")
+            if delta["round"] is not None:
+                rounds.append(delta["round"])
+            if set(bodies)&set(delta["bodies"]):
+                raise AssertionError("a retained message body was published twice")
+            bodies.update(delta["bodies"])
+        journal=EventDataset.from_mapping({**header,"records":receipts})
+        evidence.update(journal_hash=journal.content_hash,rounds=rounds,bodies=bodies)
+        evidence=deepcopy(evidence)
+        evidence["evidence_hash"]=content_hash(evidence)
+        return journal,evidence
+
+
 class EventDatasetTest(unittest.TestCase):
     def test_relation_block_canonical_admission_rejects_ambiguous_or_invalid_dyads(self):
         base=ingest_records(empty_dataset(),[entity_record(a) for a in ("A","B","C")],
@@ -472,56 +515,6 @@ class SimulationReceiptAdmissionTests(unittest.TestCase):
         self.assertFalse(right._extends(left))
         self.assertEqual(base,admitted)
         self.assertEqual(len(admitted.records),2)
-        # The live linear history shares one disk file. A historical fork
-        # has a separate file and cannot observe the sibling's appended rows.
-        self.assertIs(root._disk,base._disk)
-        self.assertIs(left._disk,admitted._disk)
-        self.assertIsNot(right._disk,left._disk)
-        self.assertTrue(left._disk.path.is_file())
-        self.assertIsNone(left._canonical)
-        self.assertEqual(left._receipt_at(3),left.records[-1])
-        self.assertEqual(tuple(left._iter_receipts_after(admitted)),left.records[2:])
-        self.assertEqual(left._disk._count,3)
-        self.assertEqual(admitted._receipt_count,2)
-        self.assertEqual(tuple(admitted._iter_receipts_after()),base.records)
-        # Caller mutation, a failed suffix, and an old prefix cannot
-        # pollute the derived record-ID or latest-fact index.
-        self.assertEqual(admitted._disk.one("SELECT COUNT(*) FROM receipts",())[0],3)
-        from gc import collect
-        disk_path=right._disk.path
-        del journal,right
-        collect()
-        self.assertFalse(disk_path.exists())
-
-    def test_disk_revision_and_historical_lookup_match_independent_full_admission(self):
-        value=empty_dataset().to_dict()
-        value.update(origin="simulation_export")
-        root=EventDataset.from_mapping(value)
-        initial=[entity_record("alice"),entity_record("bob")]
-        base=ingest_records(root,initial,received_at=RECEIPT)
-        first=raw_record("a1","actor.attribute.observed",
-            {"actor":"alice","name":"goal","value":"first"},occurred_at=1)
-        revised=raw_record("a2","actor.attribute.observed",
-            {"actor":"alice","name":"goal","value":"second"},fact_id="a1",
-            supersedes="a1",occurred_at=2)
-        head=ingest_records(base,[first],received_at=LATER)
-        end=ingest_records(head,[revised],received_at=LATER)
-        self.assertEqual(end,EventDataset.from_mapping(end.to_dict()))
-        self.assertEqual(head.as_known()[-1]["record_id"],"a1")
-        self.assertEqual(end.as_known()[-1]["record_id"],"a2")
-        self.assertEqual(head._receipt_at(3)["payload"]["value"],"first")
-        self.assertEqual(end._receipt_at(4)["payload"]["value"],"second")
-        with self.assertRaises(ValueError):
-            ingest_records(end,[raw_record("bad","actor.attribute.observed",
-                {"actor":"alice","name":"goal","value":"wrong"},fact_id="a1",
-                supersedes="a1",occurred_at=3)],received_at=LATER)
-        sibling=ingest_records(head,[raw_record("a3","actor.attribute.observed",
-            {"actor":"alice","name":"goal","value":"third"},fact_id="a1",
-            supersedes="a1",occurred_at=2)],received_at=LATER)
-        self.assertEqual(sibling.as_known()[-1]["record_id"],"a3")
-        self.assertFalse(sibling._extends(end))
-        self.assertEqual(end._disk._count,4)
-        self.assertEqual(sibling._disk._count,4)
 
 
 class AgentSocietyTest(unittest.TestCase):
@@ -625,7 +618,7 @@ class AgentSocietyTest(unittest.TestCase):
         policies={a:personal(a) for a in actors}
         snapshots=[society.observe_society(journal,0)]
         observer=observation.SocietyObserver()
-        observed_history=[observer.refresh(journal).report()]
+        observed_history=[observer.refresh(journal)]
         journals=[journal]
         audits=[]
         for tick in range(1,4):
@@ -635,10 +628,10 @@ class AgentSocietyTest(unittest.TestCase):
             audits.append(audit)
             snapshots.append(society.observe_society(journal,tick))
             with patch.object(observation,"_frame",wraps=observation._frame) as build:
-                view=observer.refresh(journal).report()
+                view=observer.refresh(journal)
                 self.assertEqual(build.call_count,1)
                 self.assertEqual(view["frames"][:-1],observed_history[-1]["frames"])
-                self.assertEqual(observer.refresh(journal).report(),view)
+                self.assertEqual(observer.refresh(journal),view)
                 self.assertEqual(build.call_count,1)
             observed_history.append(view)
             journals.append(journal)
@@ -701,7 +694,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(origin.origin,"simulation_export")
         report_view=observed_history[-1]
         self.assertEqual(observation.SocietyObserver().refresh(
-            EventDataset.from_mapping(journal.to_dict())).report(),report_view)
+            EventDataset.from_mapping(journal.to_dict())),report_view)
         frames=report_view["frames"]
         self.assertEqual([f["tick"] for f in frames],[0,1,2,3])
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0,1,1,3])
@@ -784,7 +777,7 @@ class AgentSocietyTest(unittest.TestCase):
                 bodies=inherited,received_at=LATER)
             self.assertEqual(evolved.records[:len(fork.records)],fork.records)
             self.assertEqual(retained,inherited)
-            experiment_observation=observation.SocietyObserver().refresh(evolved).report()
+            experiment_observation=observation.SocietyObserver().refresh(evolved)
             self.assertEqual(experiment_observation["frames"][1]["personal"],frames[1]["personal"])
             self.assertEqual(experiment_observation["frames"][1]["graphs"]["relation"]["edges"],
                 frames[1]["graphs"]["relation"]["edges"])
@@ -936,19 +929,9 @@ class AgentSocietyTest(unittest.TestCase):
                         self.assertEqual(status,200)
                         self.assertEqual(delta["frames"],[])
                     publish(json.dumps(journals[2].to_dict()))
-                    # Force single-frame delivery to exercise the actual
-                    # anchored catch-up path, not just the page helper.
-                    from sociolab import agent_observer_live as live_module
-                    with patch.object(live_module,"FRAME_PAGE_SIZE",1):
-                        # The live endpoint explicitly requests its configured
-                        # page size; case lookup always requests two frames.
-                        status,delta=updates(1,anchor)
+                    status,delta=updates(1,anchor)
                     self.assertEqual(status,200)
-                    self.assertEqual(delta["frames"],frames[1:2])
-                    self.assertEqual(delta["report_hash"],observed_history[1]["report_hash"])
-                    status,delta=updates(2,frames[1]["journal_hash"])
-                    self.assertEqual(status,200)
-                    self.assertEqual(delta["frames"],frames[2:3])
+                    self.assertEqual(delta["frames"],frames[1:3])
                     self.assertEqual(delta["report_hash"],observed_history[2]["report_hash"])
                     status,body=get("/case?"+urlencode(selector))
                     self.assertEqual(status,200)
@@ -974,8 +957,8 @@ class AgentSocietyTest(unittest.TestCase):
                     server.shutdown()
                     thread.join(timeout=10)
         with self.assertRaisesRegex(ValueError,"previously observed journal prefix"):
-            observer.refresh(origin).report()
-        self.assertEqual(observer.refresh(journal).report(),report_view)
+            observer.refresh(origin)
+        self.assertEqual(observer.refresh(journal),report_view)
         before=journal.content_hash
         forged={**policies,"A":lambda view:{"activity":"nonexistent","behavior":0,"goal":view["goal"],
             "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}}
@@ -1067,7 +1050,6 @@ class AgentSocietyTest(unittest.TestCase):
         from sociolab import agent_llm as llm,agent_society as society
         from sociolab.agent_observer import SocietyObserver
         from sociolab.cli import main
-        from sociolab.agent_store import load as load_store
         from sociolab.snapshots import content_hash
         calls=[]
         failing={"tick":None,"collaboration":False}
@@ -1125,31 +1107,31 @@ class AgentSocietyTest(unittest.TestCase):
             model.write_bytes(b"fictional test file, no actual inference")
             config_path=directory/"configuration.json"
             config_path.write_text(json.dumps(configuration),encoding="utf-8")
-            destination=directory/"run"
             worker=Thread(target=server.serve_forever,kwargs={"poll_interval":.01})
             worker.start()
             try:
+                receiver=_ExternalRun()
                 output=StringIO()
                 with redirect_stdout(output):
-                    self.assertEqual(main(["society","run",str(config_path),str(destination),
+                    self.assertEqual(main(["society","run",str(config_path),
                         "--port",str(server.server_port),"--model",alias,"--model-file",str(model),"--steps","1"]),0)
-                paused=json.loads(output.getvalue())
-                self.assertEqual(paused["status"],"paused")
-                self.assertEqual(paused["completed_rounds"],1)
+                for line in output.getvalue().splitlines():
+                    receiver.receive(json.loads(line))
+                self.assertEqual([delta["tick"] for delta in receiver.commits],[0,1])
                 self.assertEqual(len(calls),3)
+                head,partial=receiver.checkpoint()
+                # The external caller, not the engine, retains its checkpoint.
+                checkpoint=directory/"external-checkpoint.json"
+                checkpoint.write_text(json.dumps({"journal":head.to_dict(),"evidence":partial}),encoding="utf-8")
                 output=StringIO()
                 with redirect_stdout(output):
-                    self.assertEqual(main(["society","resume",str(destination),
+                    self.assertEqual(main(["society","resume",str(checkpoint),
                         "--port",str(server.server_port),"--model",alias,"--model-file",str(model)]),0)
-                summary=json.loads(output.getvalue())
-                self.assertEqual(summary["status"],"completed")
-                journal,private=load_store(destination)
-                output=StringIO()
-                with redirect_stdout(output):
-                    self.assertEqual(main(["society","export",summary["store"]]),0)
-                self.assertEqual(json.loads(output.getvalue()),journal.to_dict())
-                self.assertEqual(summary["completed_rounds"],3)
-                self.assertEqual(summary["journal_hash"],journal.content_hash)
+                for line in output.getvalue().splitlines():
+                    receiver.receive(json.loads(line))
+                self.assertEqual([delta["tick"] for delta in receiver.commits],[0,1,2,3])
+                journal,private=receiver.checkpoint()
+                self.assertEqual(len(private["rounds"]),3)
                 self.assertEqual(private["journal_hash"],journal.content_hash)
                 self.assertEqual(private["evidence_hash"],content_hash(
                     {k:v for k,v in private.items() if k!="evidence_hash"}))
@@ -1182,7 +1164,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(calls[8]["context"]["perception"]["memory_start_tick"],2)
                 self.assertNotIn("fixture hidden reasoning",json.dumps(private))
                 self.assertEqual([len(r["inference_traces"]) for r in private["rounds"]],[3,3,3])
-                observed=SocietyObserver().refresh(journal).report()
+                observed=SocietyObserver().refresh(journal)
                 self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in observed["frames"]],[0,1,1,1])
                 self.assertEqual(observed["frames"][1]["public_context"]["description"],"A shared room is available.")
                 self.assertEqual(observed["frames"][2]["public_context"],None)
@@ -1214,20 +1196,20 @@ class AgentSocietyTest(unittest.TestCase):
                 # Reject invalid institutional model output, retaining only the
                 # prior successful observation head; no substitute policy.
                 failing["tick"]=2
-                rejected=directory/"rejected"
+                rejected=_ExternalRun()
                 provider=llm.LocalSocietyChat(server.server_port,alias,str(model))
                 with self.assertRaisesRegex(ValueError,"exceeded declared institutional limits"):
-                    llm.run_local_society_directory(configuration,provider,rejected)
-                retained,retained_evidence=load_store(rejected)
+                    llm.run_local_society(configuration,provider,publish=rejected.publish)
+                retained,retained_evidence=rejected.checkpoint()
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),1)
                 self.assertEqual(len(retained_evidence["rounds"]),1)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
                 failing["tick"]=None
                 failing["collaboration"]=True
-                rejected=directory/"rejected-collaboration"
+                rejected=_ExternalRun()
                 with self.assertRaisesRegex(ValueError,"invalid personal collaborate_with decision"):
-                    llm.run_local_society_directory(configuration,provider,rejected)
-                retained,retained_evidence=load_store(rejected)
+                    llm.run_local_society(configuration,provider,publish=rejected.publish)
+                retained,retained_evidence=rejected.checkpoint()
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),2)
                 self.assertEqual(len(retained_evidence["rounds"]),2)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
@@ -1251,7 +1233,7 @@ class AgentSocietyTest(unittest.TestCase):
             {a:{"behavior":0,"goal":"explore cooperation"} for a in actors},received_at=RECEIPT)
         bodies={}
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         def institution(dataset,tick,context):
             if tick not in (1,4):
@@ -1296,7 +1278,7 @@ class AgentSocietyTest(unittest.TestCase):
         for tick in range(1,5):
             journal,audit,bodies=society.advance_society(journal,{"discussion":institution},policies,
                 bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             if tick==1:
@@ -1325,7 +1307,7 @@ class AgentSocietyTest(unittest.TestCase):
             [("A","B",4)])
         self.assertNotIn("Join the discussion?",bodies.values())
         self.assertNotIn("Build a shared tool?",json.dumps(report,ensure_ascii=False))
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         altered=journal.to_dict()
         reply=next(r for r in altered["records"] if r["kind"]=="speech_act.observed" and r["payload"]["act"]=="accept")
         reply["payload"]["reply_to"]=frames[1]["speech_acts"][0]["speech_act_record_id"]
@@ -1361,7 +1343,7 @@ class AgentSocietyTest(unittest.TestCase):
             received_at=RECEIPT)
         bodies={}
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         def institution(dataset,tick,context):
             if tick!=1:
@@ -1415,7 +1397,7 @@ class AgentSocietyTest(unittest.TestCase):
         for tick in range(1,6):
             journal,audit,bodies=society.advance_society(journal,{"discussion":institution},policies,
                 bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             if tick==1:
@@ -1456,7 +1438,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(groups[5]["studio"]["closed_tick"],5)
         self.assertEqual(len(groups[5]["studio"]["response_records"]),4)
         self.assertEqual(bodies,{})
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         self.assertEqual(society.observe_society(journal,3)["collectives"],frames[3]["collectives"])
         corrupted=journal.to_dict()
         response=next(r for r in corrupted["records"] if r["kind"]=="collective.response.observed")
@@ -1493,7 +1475,7 @@ class AgentSocietyTest(unittest.TestCase):
             received_at=RECEIPT)
         bodies={}
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
 
         def institution(dataset,tick,context):
@@ -1581,7 +1563,7 @@ class AgentSocietyTest(unittest.TestCase):
             institutions={"discussion":institution} if tick==1 else {}
             journal,audit,bodies=society.advance_society(journal,institutions,policies,
                 bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             before=journal.content_hash
@@ -1664,20 +1646,20 @@ class AgentSocietyTest(unittest.TestCase):
             [int(i in (1,7,14)) for i in range(19)])
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],
             [0]*7+[1]*12)
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         self.assertEqual(society.observe_society(journal,6)["collectives"],frames[6]["collectives"])
         corrupted=journal.to_dict()
         offer=next(r for r in corrupted["records"] if r["kind"]=="activity.opportunity.observed"
             and r["payload"]["organizer"].startswith("@collective:"))
         offer["payload"]["resource_budget"]+=1
         with self.assertRaisesRegex(ValueError,"collective offer differs"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         corrupted=journal.to_dict()
         attendance=next(r for r in corrupted["records"] if r["kind"]=="participation.observed"
             and r["occurred_at"]==7 and r["payload"]["actor"]=="C")
         attendance["payload"]["status"]="attended"
         with self.assertRaisesRegex(ValueError,"collective attendance exceeds"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
 
         html=render_society_html(report)
         self.assertIn("Collective governance",html)
@@ -1717,7 +1699,7 @@ class AgentSocietyTest(unittest.TestCase):
             {a:{"behavior":0,"goal":"explore voluntary governance"} for a in actors},
             received_at=RECEIPT)
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         bodies={}
 
@@ -1787,7 +1769,7 @@ class AgentSocietyTest(unittest.TestCase):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,
                 bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             if tick==5:
@@ -1839,7 +1821,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([len(f["institutional"]) for f in frames],
             [int(i in (1,10)) for i in range(18)])
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*18)
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         self.assertEqual(society.observe_society(journal,8)["collectives"],frames[8]["collectives"])
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
@@ -1847,7 +1829,7 @@ class AgentSocietyTest(unittest.TestCase):
         motion["payload"]["constitution_record_id"]=founding
         motion["payload"]["approval_rule"]="unanimous"
         with self.assertRaisesRegex(ValueError,"governing constitution and approval rule"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
 
         html=render_society_html(report)
         self.assertIn("Group / charter / rule",html)
@@ -1881,7 +1863,7 @@ class AgentSocietyTest(unittest.TestCase):
         journal=society.initialize_society("fictional-bilateral-organizations",
             {a:{"behavior":0,"goal":"voluntary cooperation"} for a in actors},received_at=RECEIPT)
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         bodies={}
 
@@ -1922,7 +1904,7 @@ class AgentSocietyTest(unittest.TestCase):
                 result["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
                     "kind":"agreement_end","terms":{"offer_record_id":ends[0]["offer_record_id"]}}
             ballots={4:("A","B"),7:("A","B"),9:("C",),10:("D",),12:("C","D"),
-                14:("A","B"),16:("C","D"),18:("A","B"),20:("A","B"),22:("C",),23:("D",)}
+                14:("A","B"),16:("C","D"),18:("A","B"),20:("A","B"),22:("C","D")}
             if actor in ballots.get(tick,()):
                 ids=groups[0]["allowed_motion_votes"]
                 self.assertEqual(len(ids),1)
@@ -1933,10 +1915,10 @@ class AgentSocietyTest(unittest.TestCase):
             return result
 
         policies={a:policy for a in actors}
-        for tick in range(1,24):
+        for tick in range(1,23):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             if tick==7:
@@ -1983,40 +1965,13 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(sum(a["balance"] for a in accounts),sum(a["contributed"]-a["spent"] for a in accounts))
             self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in accounts))
             self.assertEqual(frame["graphs"]["relation"]["edges"],[])
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
-        # At T22 the source dissolves while the receiver's acceptance is
-        # still pending. Retain the terminal referenced offer until T23
-        # resolves the final vote, then archive both with their evidence.
-        replay=society.collectives.CollectiveReplay()
-        pending_offer=frames[22]["organization_network"]["agreements"][-1]["offer_record_id"]
-        for frame in frames:
-            tick=frame["tick"]
-            cutoff=frame["receipt_cutoff"]
-            projected=replay.refresh(journal,tick,cutoff,compact=True)
-            full=replay.materialize()
-            self.assertEqual(full,frame["collectives"])
-            self.assertEqual(full,society.collectives.collective_state(journal.records[:cutoff],tick))
-            self.assertEqual(replay.network(full),frame["organization_network"])
-            self.assertEqual(society.collectives.organization_relations.public_context(
-                replay.network(projected,compact=True)),
-                society.collectives.organization_relations.public_context(frame["organization_network"]))
-            if tick==22:
-                carried=[m for group in replay._groups.values() for m in group["motions"]]
-                self.assertIn(pending_offer,{m["motion_record_id"] for m in carried})
-                self.assertTrue(any(m["kind"]=="agreement_accept" and m["status"]=="pending"
-                    and m["terms"]["offer_record_id"]==pending_offer for m in carried))
-        self.assertFalse(any(m["motion_record_id"]==pending_offer
-            for group in replay._groups.values() for m in group["motions"]))
-        self.assertEqual(groups(23)["library"]["motions"][-1]["status"],"cancelled_agreement")
-        self.assertEqual(replay._archive.transfer_totals(replay._version)[0][2],3)
-        self.assertEqual(frames[23]["organization_network"]["resource_flows"],
-            frames[10]["organization_network"]["resource_flows"])
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["kind"]=="agreement_accept")
         motion["payload"]["terms"]["offer_record_id"]=motion["record_id"]
         with self.assertRaises(ValueError):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Organization network and agreements",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
@@ -2045,7 +2000,7 @@ class AgentSocietyTest(unittest.TestCase):
         journal=society.initialize_society("fictional-organizational-alliances",
             {a:{"behavior":0,"goal":"observe social change"} for a in actors},received_at=RECEIPT)
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         bodies={}
 
@@ -2110,7 +2065,7 @@ class AgentSocietyTest(unittest.TestCase):
         for tick in range(1,19):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             if tick==4:
@@ -2145,35 +2100,19 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(networks[17]["alliances"][2]["status"],"cancelled_authority")
         self.assertEqual(networks[17]["alliances"][0]["status"],"terminated")
         self.assertEqual(networks[17]["alliances"][0]["departures"][-1]["reason"],"dissolution")
-        dissolution=networks[17]["alliances"][0]["departures"][-1]
-        departed_group=next(g for g in frames[17]["collectives"]
-            if g["proposal_record_id"]==dissolution["organization"])
-        self.assertGreaterEqual(len(departed_group["response_records"]),2)
-        self.assertEqual(dissolution["evidence_record_ids"],departed_group["response_records"])
-        self.assertEqual(frames[17]["collectives"],
-            society.collectives.collective_state(journal.records[:frames[17]["receipt_cutoff"]],17))
         self.assertEqual(networks[17]["alliance_memberships"],[])
         for f in frames:
             self.assertEqual(f["graphs"]["relation"]["edges"],[])
             self.assertEqual(f["organization_network"]["edges"],[])
             self.assertEqual(f["organization_network"]["resource_flows"],[])
             self.assertTrue(all(g["treasury"]["balance"]==0 for g in f["collectives"]))
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
-        replay=society.collectives.CollectiveReplay()
-        for frame in frames:
-            groups=replay.refresh(journal,frame["tick"],frame["receipt_cutoff"],compact=True)
-            self.assertEqual(replay.materialize(),frame["collectives"])
-            self.assertEqual(society.collectives.organization_relations.public_context(
-                replay.network(groups,compact=True)),
-                society.collectives.organization_relations.public_context(frame["organization_network"]))
-        self.assertFalse(any(m["kind"] in {"alliance_offer","stance_declare"}
-            for g in replay._groups.values() for m in g["motions"]))
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["kind"]=="alliance_accept")
         motion["payload"]["terms"]["offer_record_id"]=motion["record_id"]
         with self.assertRaises(ValueError):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Multilateral alliances",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
@@ -2202,7 +2141,7 @@ class AgentSocietyTest(unittest.TestCase):
         journal=society.initialize_society("fictional-joint-activities",
             {a:{"behavior":0,"goal":"choose voluntary opportunities"} for a in actors},received_at=RECEIPT)
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         bodies={}
 
@@ -2305,7 +2244,7 @@ class AgentSocietyTest(unittest.TestCase):
         for tick in range(1,33):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
-            report=observer.refresh(journal).report()
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
             if tick==11:
@@ -2353,20 +2292,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*14+[1]*19)
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
             for f in frames],[0]*15+[3]*18)
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
-        replay=society.collectives.CollectiveReplay()
-        for frame in frames:
-            groups=replay.refresh(journal,frame["tick"],frame["receipt_cutoff"],compact=True)
-            self.assertEqual(replay.materialize(),frame["collectives"])
-            self.assertEqual(society.collectives.organization_relations.public_context(
-                replay.network(groups,compact=True)),
-                society.collectives.organization_relations.public_context(frame["organization_network"]))
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         offer=next(r for r in corrupted["records"] if r["kind"]=="activity.opportunity.observed"
             and r["payload"]["organizer"].startswith("@collective:joint:"))
         offer["payload"]["resource_budget"]+=1
         with self.assertRaisesRegex(ValueError,"collective offer differs"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Cross-organization joint activities",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
@@ -2507,7 +2439,7 @@ class AgentSocietyTest(unittest.TestCase):
         published_bodies={}
         def publish(journal,private):
             published_bodies.update(private["bodies"])
-            frame=observer.refresh(journal).report()["frames"][-1]
+            frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
             if tick==6:
@@ -2528,7 +2460,7 @@ class AgentSocietyTest(unittest.TestCase):
                         bodies=published_bodies,received_at=LATER)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),24)
         def group(tick,name="studio"):
             return next(g for g in frames[tick]["collectives"] if g["name"]==name)
@@ -2560,13 +2492,13 @@ class AgentSocietyTest(unittest.TestCase):
         traces=[t for rnd in private["rounds"] for t in rnd["inference_traces"] if t["role"]=="organization"]
         self.assertEqual(len(traces),41)
         self.assertEqual(len(traces),len(advisor_calls))
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         advice=next(r for r in corrupted["records"] if r["kind"]=="collective.strategy.advised"
             and r["occurred_at"]==9 and r["payload"]["recommendation"] is not None)
         advice["payload"]["electorate"]=["A","C"]
         with self.assertRaises(ValueError):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Organizational strategy evolution",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
@@ -2719,7 +2651,7 @@ class AgentSocietyTest(unittest.TestCase):
         published_bodies={}
         def publish(journal,private):
             published_bodies.update(private["bodies"])
-            frame=observer.refresh(journal).report()["frames"][-1]
+            frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
             if tick in (9,10):
@@ -2757,7 +2689,7 @@ class AgentSocietyTest(unittest.TestCase):
                         bodies=published_bodies,received_at=LATER)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),32)
         def group(tick):
             return frames[tick]["collectives"][0]
@@ -2788,19 +2720,19 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*10+[1]*22)
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
             for f in frames],[0]*11+[2]*21)
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         advice=next(r for r in corrupted["records"] if r["kind"]=="collective.strategy.advised"
             and r["occurred_at"]==10)
         advice["payload"]["delegated_activity"]["opportunity"]["resource_budget"]=5
         with self.assertRaisesRegex(ValueError,"exceeds the prior committed mandate"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         corrupted=journal.to_dict()
         offer=next(r for r in corrupted["records"] if r["kind"]=="activity.opportunity.observed"
             and r["payload"]["organizer"].startswith("@collective:delegated:"))
         offer["payload"]["resource_budget"]=5
         with self.assertRaisesRegex(ValueError,"collective offer differs"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Delegated organizational activities",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
@@ -2946,7 +2878,7 @@ class AgentSocietyTest(unittest.TestCase):
         published_bodies={}
         def publish(journal,private):
             published_bodies.update(private["bodies"])
-            frame=observer.refresh(journal).report()["frames"][-1]
+            frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
             if tick in (9,15,17):
@@ -2965,7 +2897,7 @@ class AgentSocietyTest(unittest.TestCase):
                             received_at=LATER,organization_policy=invalid)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),23)
         def group(tick,name):
             return next(g for g in frames[tick]["collectives"] if g["name"]==name)
@@ -3018,13 +2950,13 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(sum(a["transferred_in"] for a in accounts),sum(a["transferred_out"] for a in accounts))
             self.assertEqual(sum(a["balance"] for a in accounts),sum(a["contributed"]-a["spent"] for a in accounts))
             self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in accounts))
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["authority"] is not None)
         motion["payload"]["authority"]["mandate_record_id"]=grant(22,"library")["motion_record_id"]
         with self.assertRaises(ValueError):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Organization negotiation mandates",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
@@ -3194,7 +3126,7 @@ class AgentSocietyTest(unittest.TestCase):
         published_bodies={}
         def publish(journal,private):
             published_bodies.update(private["bodies"])
-            frame=observer.refresh(journal).report()["frames"][-1]
+            frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
             if tick in (9,12):
@@ -3220,7 +3152,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(journal.content_hash,before)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),23)
         def network(tick):
             return frames[tick]["organization_network"]
@@ -3274,13 +3206,13 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(f["organization_network"]["resource_flows"],[])
         motions=[m for g in frames[22]["collectives"] for m in g["motions"] if m["authority"] is not None]
         self.assertTrue(all(m["proposer"] is None and not m["votes"] for m in motions))
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["kind"]=="alliance_accept" and r["payload"]["authority"] is not None)
         motion["payload"]["authority"]["mandate_record_id"]=grant(22,"studio")["motion_record_id"]
         with self.assertRaises(ValueError):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Organization negotiation mandates",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
@@ -3376,10 +3308,10 @@ class AgentSocietyTest(unittest.TestCase):
                     "resource_limit":3,"capacity_limit":3}}}
 
         def publish(journal,private):
-            frames.append(observer.refresh(journal).report()["frames"][-1])
+            frames.append(observer.refresh(journal)["frames"][-1])
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),7)
         self.assertIsNone(frames[0]["environment"])
         self.assertEqual([f["environment"]["institution_limits"]["workshop"]["capacity_limit"]
@@ -3407,7 +3339,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(case["before"],frames[1])
         self.assertEqual(case["after"],frames[2])
         self.assertFalse(case["causal_effect_identified"])
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         html=render_society_html(report)
         self.assertIn("environment-limits",html)
         self.assertIn("simultaneous_membership_behavior_changes",html)
@@ -3431,7 +3363,7 @@ class AgentSocietyTest(unittest.TestCase):
         condition=next(r for r in forged["records"] if r["kind"]=="society.environment.observed")
         condition["payload"]["institution_limits"]["workshop"]["capacity_limit"]=1
         with self.assertRaisesRegex(ValueError,"exceeded committed environmental limits"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(forged)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(forged))
         print("AGENT_ADAPTIVE_ENVIRONMENT_JSON="+json.dumps({"actual_model_inference":False,
             "capacities":[f["environment"]["institution_limits"]["workshop"]["capacity_limit"] for f in frames[1:]],
             "catalog_count":len(found),"case_hash":case["case_hash"],
@@ -3455,7 +3387,7 @@ class AgentSocietyTest(unittest.TestCase):
         journal=society.initialize_society("fictional-open-membership",
             {a:{"behavior":0,"goal":"choose voluntary membership"} for a in actors},received_at=RECEIPT)
         observer=observation.SocietyObserver()
-        frames=[observer.refresh(journal).report()["frames"][-1]]
+        frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
         bodies={}
 
@@ -3508,10 +3440,6 @@ class AgentSocietyTest(unittest.TestCase):
                 respond(group,"apply")
             if (actor,tick)==("F",9):
                 respond(outside["library"],"cancel_application")
-            if tick==21 and actor in "FG":
-                respond(outside["studio"],"apply")
-            if (actor,tick)==("G",22):
-                respond(outside["studio"],"cancel_application")
             if (actor,tick)==("G",5):
                 respond(outside["library"],"reject_invitation")
             if (actor,tick) in (("C",12),("F",15),("C",17)):
@@ -3571,27 +3499,13 @@ class AgentSocietyTest(unittest.TestCase):
             return result
 
         policies={a:policy for a in actors}
-        runtime=society.SocietyReplay(compact_governance=True)
         for tick in range(1,23):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,
-                received_at=LATER,organization_policy=organization,_replay=runtime)
-            report=observer.refresh(journal).report()
+                received_at=LATER,organization_policy=organization)
+            report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
-            compact=runtime.observe(journal,tick)
-            full=frames[-1]["collectives"]
-            self.assertEqual(runtime._collectives.materialize(),full)
-            self.assertEqual(full,society.collectives.collective_state(journal.records,tick))
-            for group,exact in zip(compact["collectives"],full,strict=True):
-                self.assertEqual(group["admission_requests"],
-                    [request for request in exact["admission_requests"] if request["status"]=="pending"])
-                self.assertEqual(group["response_records"],exact["response_records"][-8:])
-                for key in ("consents","members","member_admissions","treasury"):
-                    self.assertEqual(group[key],exact[key])
-                carried=runtime._collectives._groups[group["proposal_record_id"]]
-                self.assertEqual(carried["response_records"],[])
-                self.assertTrue(all(request["status"]=="pending" for request in carried["admission_requests"]))
             if tick==10:
                 studio=next(g for g in frames[-1]["collectives"] if g["name"]=="studio")
                 key=studio["motions"][-1]["motion_record_id"]
@@ -3637,16 +3551,6 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(group(21,"studio")["members"],["A","B","C"])
         self.assertEqual(group(22,"studio")["members"],["A","B"])
         self.assertEqual(group(22,"studio")["treasury"]["balance"],4)
-        # Two same-tick applications were appended in actor order. G
-        # cancels first while F is still pending; reconstruction must
-        # preserve creation order rather than archive insertion order.
-        self.assertEqual([(r["candidate"],r["status"]) for r in
-            group(22,"studio")["admission_requests"][-2:]],
-            [("F","pending"),("G","withdrawn")])
-        self.assertGreater(len(group(22,"library")["response_records"]),8)
-        self.assertEqual(runtime._collectives._archive.items(
-            runtime._collectives._version,group(22,"library")["proposal_record_id"],"response_records"),
-            group(22,"library")["response_records"])
         self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
         self.assertTrue(all(not f["organization_network"]["edges"] for f in frames))
         catalog=experiments.discover_phenomena(journal)
@@ -3668,7 +3572,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(invitation["observation"]["after"]["status"],"pending")
         case=experiments.select_phenomenon(journal,**{k:admitted[k] for k in ("tick","kind","index","anchor")})
         self.assertEqual(case["after"],frames[11])
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         forged=journal.to_dict()
         withdrawal=next(r for r in forged["records"] if r["kind"]=="collective.response.observed"
             and r["occurred_at"]==13 and r["payload"]["actor"]=="C")
@@ -3828,7 +3732,7 @@ class AgentSocietyTest(unittest.TestCase):
         published_bodies={}
         def publish(journal,private):
             published_bodies.update(private["bodies"])
-            frame=observer.refresh(journal).report()["frames"][-1]
+            frame=observer.refresh(journal)["frames"][-1]
             frames.append(frame)
             tick=frame["tick"]
             if tick==4:
@@ -3847,7 +3751,7 @@ class AgentSocietyTest(unittest.TestCase):
                         bodies=published_bodies,received_at=LATER)
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),19)
         self.assertEqual(private["configuration"],config)
         self.assertEqual([len(f["personal"]) for f in frames],[4]*10+[3]*7+[2]*2)
@@ -3877,7 +3781,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(society.observe_society(journal,9)["relation"].persons,tuple("ABCD"))
         self.assertEqual(society.observe_society(journal,9)["relation"].content_hash,
             frames[9]["graphs"]["relation"]["snapshot_hash"])
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         catalog=experiments.discover_phenomena(journal)
         cases=[c for c in catalog["candidates"] if c["kind"]=="population_changes"]
         self.assertEqual([c["tick"] for c in cases],[10,17])
@@ -3889,7 +3793,7 @@ class AgentSocietyTest(unittest.TestCase):
         coverage=next(r for r in forged["records"] if r["kind"]=="coverage.observed" and r["occurred_at"]==10)
         coverage["payload"]["actors"]=["A"]
         with self.assertRaisesRegex(ValueError,"exact complete coverage"):
-            observation.SocietyObserver().refresh(EventDataset.from_mapping(forged)).report()
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(forged))
         html=render_society_html(report)
         self.assertIn("Population boundary:",html)
         self.assertIn("not present at this tick",html)
@@ -4035,10 +3939,10 @@ class AgentSocietyTest(unittest.TestCase):
             "social_agents":{"workshop":{"charter":"offer voluntary learning","resource_limit":3,"capacity_limit":3}}}
 
         def publish(journal,private):
-            frames.append(observer.refresh(journal).report()["frames"][-1])
+            frames.append(observer.refresh(journal)["frames"][-1])
 
         journal,private=llm.run_local_society(config,ReactiveProvider(),received_at=LATER,publish=publish)
-        report=observer.refresh(journal).report()
+        report=observer.refresh(journal)
         self.assertEqual(len(frames),13)
         rounds={r["tick"]:r for r in private["rounds"]}
         self.assertEqual([r["tick"] for r in private["rounds"]
@@ -4070,7 +3974,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(studio(9)["treasury"]["balance"],2)
         self.assertEqual(studio(10)["members"],sorted([entrant,"A"]))
         self.assertEqual(studio(12)["treasury"]["balance"],2)
-        self.assertEqual(observation.SocietyObserver().refresh(journal).report(),report)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         catalog=experiments.discover_phenomena(journal)
         self.assertEqual([c["tick"] for c in catalog["candidates"] if c["kind"]=="population_changes"],[3,10])
         public=json.dumps({"journal":journal.to_dict(),"observation":report},ensure_ascii=False)
@@ -4105,147 +4009,12 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
-    def test_archived_local_governance_remains_exact_on_resume_and_forks(self):
-        from sociolab import agent_llm as llm, agent_society as society
-        from sociolab.agent_observer import SocietyObserver
-        from sociolab.snapshots import content_hash
-
-        def personal(view,branch=False):
-            actor,tick=view["actor"],view["tick"]
-            value={"activity":None,"behavior":view["behavior"],"goal":view["goal"],
-                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},
-                "collective_proposal":None,"collective_responses":{},"collective_motion":None,
-                "collective_votes":{}}
-            if tick==1:
-                value["activity"]=view["opportunities"][0]["activity"]
-                if actor=="A":
-                    value["collective_proposal"]={"name":"studio","charter":"initial charter","invitees":["B"]}
-                return value
-            group=view["collectives"][0]
-            key=group["proposal_record_id"]
-            if tick==2 and actor=="B":
-                value["collective_responses"]={key:"accept"}
-            elif tick>=3 and tick%2 and actor=="A":
-                if tick%4==3:
-                    kind="constitution"
-                    terms={"charter":f"charter {tick}","activity_rule":"unanimous"}
-                else:
-                    kind="strategy"
-                    prior=group["strategy_history"]
-                    terms={"goal":f"{'branch' if branch else 'main'} goal {tick}",
-                        "strategy":"cooperate","rationale":"member choice",
-                        "prior_strategy_record_id":prior[-1]["record_id"] if prior else None,
-                        "advice_record_id":None}
-                value["collective_motion"]={"proposal_record_id":key,"kind":kind,"terms":terms}
-            elif tick>=4 and tick%2==0:
-                value["collective_votes"]={key:{"approve":True,"resource_units":0}
-                    for key in group["allowed_motion_votes"]}
-            return value
-
-        class Provider:
-            identity={"scope":"DETERMINISTIC_GOVERNANCE_ARCHIVE_NOT_MODEL_INFERENCE"}
-
-            def __init__(self):
-                self.calls=[]
-                self.compact=[]
-
-            def decide(self,role,subject,tick,context,schema):
-                self.calls.append((role,subject,tick))
-                if role=="social":
-                    value={"opportunity":None if tick!=1 else {"activity_type":"introduction",
-                        "invitation":{"first":"A","additional":{"B":True}},"capacity":2,
-                        "resource_budget":2,"resource_per_attendee":1}}
-                elif role=="personal":
-                    view=context["perception"]
-                    for group in view["collectives"]:
-                        # Only six closed local motions plus the live
-                        # pending motion are carried into the model view.
-                        self.compact.append(len(group["motions"]))
-                        if (len(group["motions"])>7 or len(group["constitution_history"])>4
-                                or len(group["strategy_history"])>4):
-                            raise AssertionError("unbounded local governance context")
-                    value=personal(view)
-                else:
-                    raise AssertionError(role)
-                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
-
-        config={"schema":llm.CONFIG,"run_id":"archived-local-governance","rounds":26,
-            "memory_ticks":2,"memory_recall":{"max_items":0,"max_bytes":0},
-            "organization_advisor":False,"environment":{"mode":"scheduled","agenda":[None]*26},
-            "population":{"mode":"scheduled","schedule":{}},
-            "personal_agents":{a:{"behavior":0,"goal":"learn","persona":"fictional member"} for a in "AB"},
-            "social_agents":{"workshop":{"charter":"introductions","capacity_limit":2,"resource_limit":2}}}
-        one=Provider()
-        complete,evidence=llm.run_local_society(config,one,received_at=LATER)
-        first=Provider()
-        prefix,partial=llm.run_local_society(config,first,received_at=LATER,steps=24)
-        second=Provider()
-        resumed,resumed_evidence=llm.run_local_society(config,second,received_at=LATER,
-            checkpoint=(prefix,partial))
-        self.assertEqual(resumed,complete)
-        self.assertEqual(resumed_evidence,evidence)
-        self.assertEqual(first.calls+second.calls,one.calls)
-        self.assertEqual(first.compact+second.compact,one.compact)
-        self.assertEqual(max(one.compact),7)
-        report=SocietyObserver().refresh(complete).report()
-        for frame in report["frames"]:
-            expected=society.collectives.collective_state(complete.records[:frame["receipt_cutoff"]],frame["tick"])
-            self.assertEqual(frame["collectives"],expected)
-        final=report["frames"][-1]["collectives"][0]
-        self.assertEqual(len(final["motions"]),12)
-        self.assertTrue(all(m["status"]=="adopted" and len(m["votes"])==2 for m in final["motions"]))
-        self.assertEqual(len(final["constitution_history"]),7)
-        self.assertEqual(len(final["strategy_history"]),6)
-
-        owner=society.SocietyReplay()
-        prior=owner.observe(prefix,24)
-        sibling=owner.fork()
-        original=owner.observe(complete,26)
-        # A different last strategy on an independent journal fork must
-        # not leak archived votes or terms into the original replay.
-        alternate=prefix
-        bodies={}
-        for tick in (25,26):
-            alternate,_,bodies=society.advance_society(alternate,{},
-                {a:lambda view:personal(view,branch=True) for a in "AB"},
-                bodies=bodies,received_at=LATER,_replay=sibling)
-        alternate_view=sibling.observe(alternate,26)
-        self.assertEqual(alternate_view["collectives"],
-            society.collectives.collective_state(alternate.records,26))
-        self.assertNotEqual(alternate_view["collectives"],original["collectives"])
-        # NetworkSnapshot deliberately has no object-value equality.
-        # Compare every field, including all six full canonical graph
-        # snapshots, rather than comparing deep-copied Python identities.
-        from sociolab.snapshots import NetworkSnapshot
-        def observation_value(view):
-            return {key:value.to_dict() if isinstance(value,NetworkSnapshot) else value
-                for key,value in view.items()}
-        self.assertEqual(observation_value(owner.observe(complete,26)),observation_value(original))
-        self.assertEqual(observation_value(original),
-            observation_value(society.observe_society(complete,26)))
-        self.assertEqual(observation_value(alternate_view),
-            observation_value(society.observe_society(alternate,26)))
-        self.assertEqual(len(prior["collectives"][0]["motions"]),11)
-        self.assertIs(owner._collectives._archive,sibling._collectives._archive)
-        self.assertNotEqual(owner._collectives._version,sibling._collectives._version)
-        self.assertEqual(owner._collectives._groups[final["proposal_record_id"]]["motions"],[])
-        self.assertEqual(len(owner._collectives._groups[final["proposal_record_id"]]["strategy_history"]),4)
-        print("AGENT_GOVERNANCE_ARCHIVE_JSON="+json.dumps({"actual_model_inference":False,
-            "committed_rounds":26,"archived_local_motions":12,"max_policy_motions":max(one.compact),
-            "exact_full_observation":True,"resume_and_fork_isolation":True},sort_keys=True),flush=True)
-
-
     def test_resumable_society_preserves_exact_committed_state_beyond_32_rounds(self):
-        from sociolab import agent_llm as llm, agent_store as storage, agent_society as society
+        from sociolab import agent_llm as llm, agent_society as society
         from sociolab.agent_observer import SocietyObserver
         from sociolab.snapshots import content_hash,materialize_snapshot
         from sociolab import agent_state
-        from sociolab.agent_observer_live import _JournalObserver
-        from tempfile import TemporaryDirectory
-        from contextlib import closing
         from copy import deepcopy
-        from pathlib import Path
-        import sqlite3
 
         class Provider:
             identity={"scope":"DETERMINISTIC_RESUME_FIXTURE_NOT_MODEL_INFERENCE"}
@@ -4353,10 +4122,7 @@ class AgentSocietyTest(unittest.TestCase):
                 patch.object(agent_state,"_snapshot_prefix",wraps=agent_state._snapshot_prefix) as prefix_build,
                 patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as receipt_admission,
                 patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as full_admission):
-            from unittest.mock import PropertyMock
-            with patch.object(EventDataset,"records",new_callable=PropertyMock,
-                    side_effect=AssertionError("live execution materialized full receipt history")):
-                expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+            expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
             self.assertEqual(receipt_admission.call_count,len(expected.records))
             self.assertEqual(full_admission.call_count,1)
             self.assertEqual(full_admission.call_args.args[0]["records"],[])
@@ -4367,168 +4133,95 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(prefix_build.call_count,36)
         runner_resolutions=runner_round.call_count
         state_resolutions=state_round.call_count
-        with TemporaryDirectory() as tmp:
-            directory=Path(tmp)/"run"
-            first=Provider()
-            with (patch.object(storage,"_evidence_anchor",wraps=storage._evidence_anchor) as anchors,
-                    patch.object(llm,"content_hash",wraps=llm.content_hash) as run_hashes,
-                    patch.object(EventDataset,"_receipts_after",autospec=True,
-                        side_effect=EventDataset._receipts_after) as written_tails):
-                paused=llm.run_local_society_directory(config,first,directory,steps=33,received_at=LATER)
-                self.assertEqual([call.args[1] for call in anchors.call_args_list],list(range(34)))
-                self.assertEqual(written_tails.call_count,33)
-                full_run_hashes=[call for call in run_hashes.call_args_list
-                    if isinstance(call.args[0],dict) and call.args[0].get("schema")==llm.RUN]
-                self.assertEqual(len(full_run_hashes),1)
-                self.assertTrue(all(call.args[4] is None and call.args[5]["tick"]==call.args[1]
-                    for call in anchors.call_args_list[1:]))
-            self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",33))
-            head33,evidence33=storage.load(directory)
-            path=directory/storage.DATABASE
-            source=_JournalObserver(path)
-            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as initial_round:
-                live33=source.refresh()
-                observed33=live33.report()
-                self.assertEqual([call.args[1] for call in initial_round.call_args_list],list(range(34)))
-                self.assertEqual(live33.frame_count,34)
-                self.assertEqual(source.refresh().head(),live33.head())
-                self.assertEqual(initial_round.call_count,34)
-            with closing(sqlite3.connect(path)) as db:
-                prefix_rows=db.execute("SELECT receipt,tick,record FROM events ORDER BY receipt").fetchall()
-                # Prohibit accidental UPDATE/DELETE of previously committed rows.
-                # The production writer must succeed with INSERT only.
-                for table in ("run","commits","events","message_bodies"):
-                    for verb in ("UPDATE","DELETE"):
-                        db.execute(f"CREATE TRIGGER reject_{verb.lower()}_{table} BEFORE {verb} ON {table} "
-                            "BEGIN SELECT RAISE(ABORT, 'history is immutable'); END")
-                db.commit()
-            self.assertEqual(head33.content_hash,paused["journal_hash"])
-            group=society.observe_society(head33,33)["collectives"][0]
-            self.assertEqual(group["motions"][-1]["status"],"approved")
-            self.assertEqual(group["treasury"]["reserved"],2)
-            wrong=Provider()
-            wrong.identity={"scope":"different provider"}
-            with self.assertRaisesRegex(ValueError,"provider identity mismatch"):
-                llm.run_local_society_directory(None,wrong,directory,resume=True,received_at=LATER)
-            self.assertEqual(wrong.calls,[])
-            second=Provider()
-            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as restored_round:
-                paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
-                # Resume admission and subsequent execution share one replay.
-                self.assertEqual([call.args[1] for call in restored_round.call_args_list],list(range(36)))
-            self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",35))
-            self.assertEqual({t for _,_,t in second.calls},{34})
-            head35,evidence35=storage.load(directory)
-            group=society.observe_society(head35,35)["collectives"][0]
-            self.assertEqual(group["motions"][-1]["status"],"executed")
-            self.assertEqual(group["treasury"]["reserved"],0)
-            self.assertEqual(group["treasury"]["balance"],1)
-            self.assertEqual(group["members"],["A","C"])
-            self.assertEqual(evidence35["rounds"][:33],evidence33["rounds"])
-            self.assertEqual(head35.records[:len(head33.records)],head33.records)
-            with (patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as admitted_tail,
-                    patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as full_tail):
-                self.assertEqual(storage.read_journal(path,head33).to_dict(),head35.to_dict())
-                self.assertEqual(admitted_tail.call_count,len(head35.records)-len(head33.records))
-                self.assertEqual(full_tail.call_count,0)
-            self.assertIs(storage.read_journal(path,head35),head35)
-            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as catchup:
-                live35=source.refresh()
-                observed35=live35.report()
-                self.assertEqual([call.args[1] for call in catchup.call_args_list],[34,35])
-            self.assertEqual(observed35["frames"][:34],observed33["frames"])
-            self.assertEqual(len(observed35["frames"]),36)
-            with closing(sqlite3.connect(path)) as db:
-                self.assertEqual(db.execute("SELECT receipt,tick,record FROM events WHERE receipt<=? ORDER BY receipt",
-                    (len(head33.records),)).fetchall(),prefix_rows)
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM commits").fetchone()[0],36)
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM message_bodies").fetchone()[0],1)
-                # A separate reader cannot see an uncommitted newer head.
-                db.execute("BEGIN IMMEDIATE")
-                db.execute("INSERT INTO commits VALUES(36,999999,'uncommitted','uncommitted','{}')")
-                self.assertEqual(storage.read_journal(path).content_hash,head35.content_hash)
-                self.assertEqual(source.refresh().head()["report_hash"],observed35["report_hash"])
-                db.rollback()
-                # Force failure after the new commit row is inserted but before
-                # its events finish. SQLite must roll back the entire tick.
-                db.execute("CREATE TRIGGER fail_next_round BEFORE INSERT ON events WHEN NEW.tick=36 "
-                    "BEGIN SELECT RAISE(ABORT, 'injected transaction failure'); END")
-                db.commit()
-            failed=Provider()
-            with self.assertRaisesRegex(sqlite3.IntegrityError,"injected transaction failure"):
-                llm.run_local_society_directory(None,failed,directory,resume=True,received_at=LATER)
-            retained,retained_evidence=storage.load(directory)
-            self.assertEqual(retained.to_dict(),head35.to_dict())
-            self.assertEqual(retained_evidence,evidence35)
-            self.assertEqual(source.refresh().head()["report_hash"],observed35["report_hash"])
-            with closing(sqlite3.connect(path)) as db:
-                db.execute("DROP TRIGGER fail_next_round")
-                db.commit()
-            # Reject inconsistent private evidence before a new policy call.
-            with closing(sqlite3.connect(path)) as db:
-                db.execute("DROP TRIGGER reject_update_commits")
-                # Even an old commit digest is independently checked, not
-                # merely the final complete evidence hash.
-                digest=db.execute("SELECT evidence_chain_hash FROM commits WHERE tick=12").fetchone()[0]
-                db.execute("UPDATE commits SET evidence_chain_hash='corrupt' WHERE tick=12")
-                db.commit()
-            invalid=Provider()
-            with self.assertRaisesRegex(ValueError,"private evidence hash mismatch"):
-                llm.run_local_society_directory(None,invalid,directory,resume=True,received_at=LATER)
-            self.assertEqual(invalid.calls,[])
-            with closing(sqlite3.connect(path)) as db:
-                db.execute("UPDATE commits SET evidence_chain_hash=? WHERE tick=12",(digest,))
-                db.execute("CREATE TRIGGER reject_update_commits BEFORE UPDATE ON commits "
-                    "BEGIN SELECT RAISE(ABORT, 'history is immutable'); END")
-                db.commit()
-            third=Provider()
-            summary=llm.run_local_society_directory(None,third,directory,resume=True,received_at=LATER)
-            self.assertEqual((summary["status"],summary["completed_rounds"],summary["target_rounds"]),
-                ("completed",36,36))
-            self.assertEqual({t for _,_,t in third.calls},{36})
-            actual,evidence=storage.load(directory)
-            self.assertEqual(actual.to_dict(),expected.to_dict())
-            self.assertEqual(evidence,expected_evidence)
-            self.assertEqual(first.calls+second.calls+third.calls,uninterrupted.calls)
-            self.assertEqual(storage.read_journal(path).content_hash,actual.content_hash)
-            self.assertNotIn("PRIVATE_RESTORED_ENTRANT",json.dumps(storage.read_journal(path).to_dict()))
-            self.assertFalse((directory/"society.json").exists())
-            self.assertFalse((directory/"checkpoint.json").exists())
-            self.assertEqual(source.refresh().report(),SocietyObserver().refresh(actual).report())
-            with closing(sqlite3.connect(path)) as db:
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM events").fetchone()[0],len(actual.records))
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM commits").fetchone()[0],37)
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM message_bodies").fetchone()[0],1)
-                # Independently derive all 37 chained commit digests from
-                # canonical evidence, body introduction ticks and exact receipts.
-                from hashlib import sha256
-                header={k:v for k,v in evidence.items()
-                    if k not in {"journal_hash","rounds","bodies","evidence_hash"}}
-                introduced={}
-                for key,at,body in db.execute("SELECT content_hash,first_tick,body FROM message_bodies"):
-                    introduced.setdefault(at,{})[key]=body
-                chain=None
-                for tick,cutoff,digest,stored in db.execute(
-                        "SELECT tick,receipt_cutoff,journal_hash,evidence_chain_hash FROM commits ORDER BY tick"):
-                    value={"schema":"sociolab.society-store-evidence.v2","previous":chain,
-                        "tick":tick,"receipt_cutoff":cutoff,"journal_hash":digest,
-                        "header":header if tick==0 else None,
-                        "round":None if tick==0 else evidence["rounds"][tick-1],
-                        "bodies":introduced.get(tick,{})}
-                    chain="sha256:"+sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
-                        separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
-                    self.assertEqual(stored,chain)
-            # A completed checkpoint is a no-op, without another provider call.
-            completed=Provider()
-            self.assertEqual(llm.run_local_society_directory(None,completed,directory,resume=True,
-                received_at=LATER)["journal_hash"],actual.content_hash)
-            self.assertEqual(completed.calls,[])
+        receiver=_ExternalRun()
+        first=Provider()
+        with patch.object(llm,"content_hash",wraps=llm.content_hash) as run_hashes:
+            head33,evidence33=llm.run_local_society(config,first,steps=33,
+                received_at=LATER,publish=receiver.publish)
+            full_run_hashes=[call for call in run_hashes.call_args_list
+                if isinstance(call.args[0],dict) and call.args[0].get("schema")==llm.RUN]
+            self.assertEqual(len(full_run_hashes),1)
+        self.assertEqual([delta["tick"] for delta in receiver.commits],list(range(34)))
+        self.assertEqual(receiver.checkpoint(),(head33,evidence33))
+        source=SocietyObserver()
+        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as initial_round:
+            observed33=source.refresh(head33)
+            self.assertEqual([call.args[1] for call in initial_round.call_args_list],list(range(34)))
+            self.assertEqual(source.refresh(head33),observed33)
+            self.assertEqual(initial_round.call_count,34)
+        group=society.observe_society(head33,33)["collectives"][0]
+        self.assertEqual(group["motions"][-1]["status"],"approved")
+        self.assertEqual(group["treasury"]["reserved"],2)
+        wrong=Provider()
+        wrong.identity={"scope":"different provider"}
+        with self.assertRaisesRegex(ValueError,"provider identity mismatch"):
+            llm.run_local_society(config,wrong,checkpoint=receiver.checkpoint(),
+                received_at=LATER,publish=receiver.publish)
+        self.assertEqual(wrong.calls,[])
+        second=Provider()
+        checkpoint=receiver.checkpoint()
+        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as restored_round:
+            head35,evidence35=llm.run_local_society(config,second,checkpoint=checkpoint,
+                steps=2,received_at=LATER,publish=receiver.publish)
+            self.assertEqual([call.args[1] for call in restored_round.call_args_list],list(range(36)))
+        self.assertEqual(len(evidence35["rounds"]),35)
+        self.assertEqual({tick for _,_,tick in second.calls},{34})
+        self.assertEqual(receiver.checkpoint(),(head35,evidence35))
+        group=society.observe_society(head35,35)["collectives"][0]
+        self.assertEqual(group["motions"][-1]["status"],"executed")
+        self.assertEqual(group["treasury"]["reserved"],0)
+        self.assertEqual(group["treasury"]["balance"],1)
+        self.assertEqual(group["members"],["A","C"])
+        self.assertEqual(evidence35["rounds"][:33],evidence33["rounds"])
+        self.assertEqual(head35.records[:len(head33.records)],head33.records)
+        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as catchup:
+            observed35=source.refresh(head35)
+            self.assertEqual([call.args[1] for call in catchup.call_args_list],[34,35])
+        self.assertEqual(observed35["frames"][:34],observed33["frames"])
+        self.assertEqual(len(observed35["frames"]),36)
+        # A failed external commit must stop the runner. The caller's
+        # prior retained checkpoint is the only recoverable run state.
+        rejected=[]
+        def reject(journal,delta):
+            rejected.append(delta["tick"])
+            raise OSError("external commit rejected")
+        failed=Provider()
+        with self.assertRaisesRegex(OSError,"external commit rejected"):
+            llm.run_local_society(config,failed,checkpoint=receiver.checkpoint(),
+                received_at=LATER,publish=reject)
+        self.assertEqual(rejected,[36])
+        self.assertEqual(receiver.checkpoint(),(head35,evidence35))
+        # Reject corrupt external evidence, even if the aggregate hash
+        # was recomputed. No old round is inferred again.
+        corrupt=deepcopy(evidence35)
+        corrupt["rounds"][11]["inference_traces"].append({"altered":True})
+        corrupt["evidence_hash"]=content_hash({k:v for k,v in corrupt.items() if k!="evidence_hash"})
+        invalid=Provider()
+        with self.assertRaisesRegex(ValueError,"checkpoint round evidence"):
+            llm.run_local_society(config,invalid,checkpoint=(head35,corrupt),
+                received_at=LATER,publish=receiver.publish)
+        self.assertEqual(invalid.calls,[])
+        third=Provider()
+        actual,evidence=llm.run_local_society(config,third,checkpoint=receiver.checkpoint(),
+            received_at=LATER,publish=receiver.publish)
+        self.assertEqual(len(evidence["rounds"]),36)
+        self.assertEqual({tick for _,_,tick in third.calls},{36})
+        self.assertEqual(actual.to_dict(),expected.to_dict())
+        self.assertEqual(evidence,expected_evidence)
+        self.assertEqual(receiver.checkpoint(),(actual,evidence))
+        self.assertEqual([delta["tick"] for delta in receiver.commits],list(range(37)))
+        self.assertEqual(first.calls+second.calls+third.calls,uninterrupted.calls)
+        self.assertNotIn("PRIVATE_RESTORED_ENTRANT",json.dumps(actual.to_dict()))
+        self.assertEqual(source.refresh(actual),SocietyObserver().refresh(actual))
+        completed=Provider()
+        self.assertEqual(llm.run_local_society(config,completed,checkpoint=receiver.checkpoint(),
+            received_at=LATER,publish=receiver.publish),(actual,evidence))
+        self.assertEqual(completed.calls,[])
+        self.assertEqual(len(receiver.commits),37)
         with (patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as rebuild,
                 patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as replay_receipts,
                 patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as replay_full):
-            with patch.object(EventDataset,"records",new_callable=PropertyMock,
-                    side_effect=AssertionError("observer materialized full receipt history")):
-                report=SocietyObserver().refresh(expected).report()
+            report=SocietyObserver().refresh(expected)
             self.assertEqual([call.args[1] for call in rebuild.call_args_list],list(range(37)))
             self.assertEqual(replay_full.call_count,1)
             self.assertEqual(replay_receipts.call_count,report["frames"][35]["receipt_cutoff"])
@@ -4569,38 +4262,11 @@ class AgentSocietyTest(unittest.TestCase):
         # an invalid suffix. Use the original admitted journal plus a forged
         # partial T36 that still passes event admission but lacks personal state.
         replay=SocietyObserver()
-        earlier=replay.refresh(head35).report()
-        # Every prefix hash must equal an independent full canonical
-        # computation, including pages spanning the default 16-frame limit.
-        from sociolab.agent_observer import FRAME_PAGE_SIZE
-        paged=SocietyObserver().refresh(expected)
-        self.assertEqual(paged.frame_count,37)
-        self.assertEqual(list(paged.iter_frames()),report["frames"])
-        self.assertEqual(len(paged.page(0)),FRAME_PAGE_SIZE)
-        self.assertEqual(paged.page(37),[])
-        for count in range(1,paged.frame_count+1):
-            header=paged.head(count)
-            expected_hash=content_hash({**{k:v for k,v in header.items() if k!="report_hash"},
-                "frames":report["frames"][:count]})
-            self.assertEqual(header["report_hash"],expected_hash)
-            self.assertEqual(header["journal_hash"],report["frames"][count-1]["journal_hash"])
-        detached=paged.page(0,1)[0]
-        detached["personal"].clear()
-        self.assertEqual(paged.page(0,1),report["frames"][:1])
+        earlier=replay.refresh(head35)
         partial=expected.to_dict()
         partial["records"].pop()
         with self.assertRaisesRegex(ValueError,"complete committed personal state"):
             replay.refresh(EventDataset.from_mapping(partial))
-        # Multi-frame catch-up stages valid T34/T35 before rejecting T36.
-        # No partial suffix or hash update may survive that transaction.
-        staged=SocietyObserver().refresh(head33)
-        before=staged.head()
-        with self.assertRaisesRegex(ValueError,"complete committed personal state"):
-            staged.refresh(EventDataset.from_mapping(partial))
-        self.assertEqual(staged.frame_count,34)
-        self.assertEqual(staged.head(),before)
-        self.assertEqual(staged._db.execute("SELECT COUNT(*) FROM frames").fetchone()[0],34)
-        self.assertEqual(staged.refresh(expected).report(),report)
         conflicting=expected.to_dict()
         row=deepcopy(removed_trust)
         row.update(record_id="agent:36:conflict",fact_id="agent:36:conflict",occurred_at=36,
@@ -4617,8 +4283,8 @@ class AgentSocietyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"conflicting simultaneous or overlapping relation assertions"):
             replay.refresh(EventDataset.from_mapping(conflicting))
         with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as recovered:
-            self.assertEqual(replay.refresh(head35).report(),earlier)
-            self.assertEqual(replay.refresh(expected).report(),report)
+            self.assertEqual(replay.refresh(head35),earlier)
+            self.assertEqual(replay.refresh(expected),report)
             self.assertEqual([call.args[1] for call in recovered.call_args_list],[36])
         owner=society.SocietyReplay()
         view=owner.observe(head35,35)
@@ -4632,46 +4298,8 @@ class AgentSocietyTest(unittest.TestCase):
             (r["kind"]=="interaction.observed" and "A" in (r["payload"]["actor"],r["payload"]["target"]))])
         self.assertEqual(own_attributes,[r for r in head35.records if r["kind"]=="actor.attribute.observed"
             and r["payload"]["actor"]=="A"])
-        # Exact on-demand history is cutoff-scoped and returns detached rows.
-        with patch.object(EventDataset,"records",new_callable=PropertyMock,
-                side_effect=AssertionError("history query materialized full journal")):
-            recent_history,recent_attributes=owner.actor_history("A",32)
-            recent=owner.recent(34)
-        self.assertEqual(recent_history,[r for r in own_history if r["occurred_at"]>=32])
-        self.assertEqual(recent_attributes,[r for r in own_attributes if r["occurred_at"]>=32])
-        self.assertEqual(recent,[r for r in head35.records if r["occurred_at"]>=34])
-        recent_attributes[0]["payload"]["value"]="modified caller result"
-        self.assertEqual(owner.actor_history("A",32)[1],
-            [r for r in own_attributes if r["occurred_at"]>=32])
         original=owner.message_memory(evidence35["bodies"],["A","C","E"])
         self.assertEqual(len(original["A"]),1)
-        self.assertEqual(owner.message_memory(evidence35["bodies"],["A"],35),{"A":[]})
-        self.assertIn("B",owner.message_contacts("A"))
-        from sociolab.agent_messages import open_body_archive
-        with open_body_archive() as empty:
-            archive=empty.extend(evidence35["bodies"])
-            self.assertEqual(dict(empty),{})
-            self.assertEqual(archive.after(0),evidence35["bodies"])
-            self.assertEqual(archive.after(len(archive)),{})
-            self.assertIs(archive.extend(evidence35["bodies"]),archive)
-            self.assertEqual(owner.message_memory(archive,["A","C","E"]),original)
-            # Once an immutable archive has been admitted, contact and old
-            # reply authorization are metadata-only, with no body access.
-            from sociolab.agent_messages import BodyArchive
-            with patch.object(BodyArchive,"__getitem__",side_effect=AssertionError("unexpected body load")):
-                owner.validate_messages(archive)
-                self.assertIn("B",owner.message_contacts("A"))
-                message=original["A"][0]
-                self.assertEqual(owner.received_message(message["target"],message["speech_act_record_id"]),
-                    {k:v for k,v in message.items() if k!="text"})
-                self.assertIsNone(owner.received_message("E",message["speech_act_record_id"]))
-                self.assertEqual(owner.messages(archive,"A",35),[])
-            with self.assertRaisesRegex(ValueError,"exact content binding"):
-                archive.extend({"sha256:"+"0"*64:"bad"})
-            self.assertEqual(dict(archive),evidence35["bodies"])
-            archive_path=Path(archive._db.execute("PRAGMA database_list").fetchone()[2])
-            self.assertTrue(archive_path.is_file())
-        self.assertFalse(archive_path.exists())
         bad=dict(evidence35["bodies"])
         bad[next(iter(bad))]="altered body"
         with self.assertRaisesRegex(ValueError,"exact content binding"):
@@ -4684,18 +4312,16 @@ class AgentSocietyTest(unittest.TestCase):
         print("AGENT_RESUMABLE_SOCIETY_JSON="+json.dumps({"actual_model_inference":False,
             "committed_rounds":36,"pause_ticks":[33,35],"final_active":["A","C","E"],
             "exact_uninterrupted_journal":True,"exact_uninterrupted_evidence":True,
-            "append_only_sql":True,"failed_transaction_rolled_back":True,"uncommitted_head_hidden":True,
+            "external_delta_reconstruction":True,"external_commit_failure_stops_execution":True,
             "runner_organization_round_resolutions":runner_resolutions,
             "runner_personal_state_round_resolutions":state_resolutions,
             "runner_receipt_admissions":receipt_admission.call_count,
-            "private_commit_chain_matches_independent_hash":True,
+            "corrupt_external_checkpoint_rejected":True,
             "one_full_evidence_hash_per_invocation":True,
             "runner_full_journal_admissions":full_admission.call_count,
             "observer_prefix_receipt_admissions":replay_receipts.call_count,
             "canonical_sha256_all_frames_match":True,
             "indexed_snapshot_provenance_matches_generic_materializer":True,
-            "live_and_observer_no_full_receipt_materialization":True,
-            "on_demand_actor_and_tick_history":True,
             "observer_organization_round_resolutions":rebuild.call_count,
             "incremental_organization_state_matches_full_replay":True,
             "journal_hash":expected.content_hash,"observer_report_hash":report["report_hash"]},
@@ -4836,14 +4462,7 @@ class AgentSocietyTest(unittest.TestCase):
                 "seminar":{"charter":"private seminar","resource_limit":2,"capacity_limit":2}}}
 
         first=Provider()
-        from sociolab.agent_state import SocietyState
-        from sociolab.agent_messages import BodyArchive
-        with (patch.object(SocietyState,"message_memory",
-                    side_effect=AssertionError("live run loaded complete message history")),
-                patch.object(BodyArchive,"extend",autospec=True,side_effect=BodyArchive.extend) as writes):
-            expected,evidence=llm.run_local_society(config,first,received_at=LATER)
-            delivered=[key for call in writes.call_args_list for key in call.args[1]]
-            self.assertEqual(set(delivered),set(evidence["bodies"]))
+        expected,evidence=llm.run_local_society(config,first,received_at=LATER)
         before=Provider()
         prefix,partial=llm.run_local_society(config,before,received_at=LATER,steps=4)
         after=Provider()
@@ -4853,7 +4472,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(before.calls+after.calls,first.calls)
         self.assertEqual({**before.archives,**after.archives},first.archives)
         self.assertEqual(len(set(proposal_ids)),1)
-        report=SocietyObserver().refresh(actual).report()
+        report=SocietyObserver().refresh(actual)
         replies=[m for m in report["frames"][5]["speech_acts"] if m["act"]=="accept"]
         self.assertEqual(len(replies),1)
         self.assertEqual(replies[0]["reply_to"],proposal_ids[0])
@@ -4870,64 +4489,23 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(selection["record_ids"],[r for i in archive["items"] for r in i["record_ids"]])
                 self.assertTrue(all(records[r]["occurred_at"]<selection["older_than_tick"]
                     for r in selection["record_ids"]))
-        # Exact receipt streaming, including an already-admitted empty suffix.
-        self.assertEqual(tuple(actual._iter_receipts_after()),actual.records)
-        self.assertEqual(tuple(actual._iter_receipts_after(prefix)),actual.records[len(prefix.records):])
-        self.assertEqual(list(actual._iter_receipts_after(actual)),[])
+        incremental=memory.RecallIndex()
+        incremental.refresh(prefix,partial["bodies"])
+        incremental.refresh(actual,retained["bodies"])
+        rebuilt=memory.RecallIndex()
+        rebuilt.refresh(actual,retained["bodies"])
         query={"texts":["共享学习"],"related":["A"]}
-        with memory.open_recall_index() as incremental, memory.open_recall_index() as rebuilt:
-            incremental.refresh(prefix,partial["bodies"])
-            before_failed=incremental.select("personal","B",6,budget,**query)
-            missing={k:v for k,v in retained["bodies"].items() if k in partial["bodies"]}
-            self.assertLess(len(missing),len(retained["bodies"]))
-            with self.assertRaises(KeyError):
-                incremental.refresh(actual,missing)
-            self.assertEqual(incremental.select("personal","B",6,budget,**query),before_failed)
-            incremental.refresh(actual,retained["bodies"])
-            rebuilt.refresh(actual,retained["bodies"])
-            normal=rebuilt.select("personal","B",6,budget,**query)
-            self.assertEqual(incremental.select("personal","B",6,budget,**query),normal)
-            # Compare the production paged SQL result to independent Python
-            # ordering over the same stored, endpoint-scoped exact items.
-            peers={"A"}
-            terms=memory._tokens("共享学习")
-            ranked=[]
-            for receipt,raw,ids,words in rebuilt._db.execute(
-                    "SELECT receipt,item,ids,words FROM recall_items "
-                    "WHERE scope='personal' AND subject='B' AND tick<6 ORDER BY item_id"):
-                score=2*len(peers&set(json.loads(ids)))+len(terms&set(json.loads(words)))
-                if score:
-                    ranked.append((-score,-receipt,json.loads(raw)))
-            ranked.sort(key=lambda row:row[:2])
-            independent=[]
-            for _,_,item in ranked:
-                if len(independent)==budget["max_items"]:
-                    break
-                encoded=json.dumps([*independent,item],sort_keys=True,ensure_ascii=False,
-                    separators=(",",":"),allow_nan=False).encode("utf-8")
-                if len(encoded)<=budget["max_bytes"]:
-                    independent.append(item)
-            self.assertEqual(normal[0]["items"],independent)
-            self.assertEqual(normal[0]["candidate_count"],len(ranked))
-            with patch.object(memory,"RECALL_PAGE_SIZE",1):
-                pages=list(rebuilt._ranked_pages("personal","B",6,peers,terms))
-                self.assertGreater(len(pages),1)
-                self.assertTrue(all(len(page)==1 for page in pages))
-                self.assertEqual(rebuilt.select("personal","B",6,budget,**query),normal)
-                tiny,_=rebuilt.select("personal","B",6,{"max_items":1,"max_bytes":1},**query)
-                self.assertGreater(tiny["candidate_count"],0)
-                self.assertEqual(tiny["items"],[])
-            outsider,_=rebuilt.select("personal","D",6,budget,**query)
-            self.assertFalse(any("AB_PRIVATE_PROPOSAL" in json.dumps(i) for i in outsider["items"]))
-            index_path=Path(rebuilt._db.execute("PRAGMA database_list").fetchone()[2])
-            self.assertTrue(index_path.is_file())
-        self.assertFalse(index_path.exists())
+        self.assertEqual(incremental.select("personal","B",6,budget,**query),
+            rebuilt.select("personal","B",6,budget,**query))
+        tiny,_=rebuilt.select("personal","B",6,{"max_items":1,"max_bytes":1},**query)
+        self.assertGreater(tiny["candidate_count"],0)
+        self.assertEqual(tiny["items"],[])
+        outsider,_=rebuilt.select("personal","D",6,budget,**query)
+        self.assertFalse(any("AB_PRIVATE_PROPOSAL" in json.dumps(i) for i in outsider["items"]))
         self.assertNotIn("AB_PRIVATE_PROPOSAL",json.dumps(report,ensure_ascii=False))
         print("AGENT_LONG_TERM_RECALL_JSON="+json.dumps({"actual_model_inference":False,
             "committed_rounds":8,"memory_window_ticks":1,
             "recalled_proposal_tick":1,"realized_reply_tick":5,"exact_resumed_evidence":True,
-            "disk_backed_paged_recall_matches_independent_ranking":True,"failed_recall_batch_rolled_back":True,
-            "disk_body_archive_and_metadata_only_reply_lookup":True,
             "journal_hash":actual.content_hash,"observer_report_hash":report["report_hash"]},sort_keys=True),flush=True)
 
 

@@ -32,7 +32,7 @@ your actual local model):
 
 ```sh
 llama-server --model /absolute/path/model.gguf --alias society-local --host 127.0.0.1 --port 8080 -c 16384
-python -m sociolab society run examples/agent-society/local-llm.community.json ./society-run --port 8080 --model society-local --model-file /absolute/path/model.gguf
+python -m sociolab society run examples/agent-society/local-llm.community.json --port 8080 --model society-local --model-file /absolute/path/model.gguf
 ```
 
 The model file is fingerprinted; the operator is responsible for
@@ -48,27 +48,43 @@ supports 2–64 fictional identities, up to 16 institutions and 1–255 rounds.
 The memory window remains explicitly bounded to 1–32 ticks.
 Model/runtime compatibility and actual speed are not yet established.
 
-The destination directory must not exist for a new run. The sole durable
-state is private society.sqlite3. Each closed tick appends its event suffix,
-round decision evidence, newly encountered message bodies and head anchors
-in a single SQLite transaction. SQLite WAL mode and FULL synchronous writes
-are used. Private evidence contains configuration, model fingerprint,
-request/response/decision hashes and message bodies, never reasoning text.
-The live observer selects only public event and journal-head columns.
-Use society export to produce a standalone public JSON journal. No complete
-JSON checkpoint or per-round JSON projection is maintained. The writer holds
-a nonblocking OS-owned exclusive lock for the invocation. This does not
-constitute verified power-loss or cross-platform filesystem durability.
+## External storage boundary
 
-From a second terminal after the initial journal appears:
+SocioLab is the computation engine, not a database. The application
+owns persistence, transactions, recovery, indexing and historical queries.
+The Python entry point accepts an optional synchronous commit callback:
+`run_local_society(config, provider, publish=external_publish, checkpoint=checkpoint, steps=N)`.
+The callback accepts `(journal, delta)` and must return only after accepting
+one closed tick, or raise to stop execution. No silent retry or substitute
+policy is run. The initial tick and every new closed round publish exactly
+one delta, with these fields:
+
+- `tick`, `receipt_cutoff`, `journal_hash`, and `receipts`: exact public
+  journal suffix and its committed prefix anchor;
+- `journal_header` and `header`: public journal and private evidence
+  initialization metadata, present only at tick zero;
+- `round`: exact private decision evidence, null at initialization;
+- `bodies`: newly introduced content-addressed private messages.
+
+The complete return value is `(EventDataset, evidence)`; the caller
+supplies the same pair when resuming. The CLI emits the same deltas as
+private JSON Lines on stdout, without a database or output directory.
+Stdout delivery is not a durability acknowledgement. An embedding host
+that requires synchronous durable acceptance uses the Python callback.
+Keep private evidence and bodies separate from any public journal
+publication. No concrete external database or service is mandated.
+
+The read-only observer accepts an externally published public journal
+JSON file; for example:
 
 ```sh
-python -m sociolab society serve ./society-run/society.sqlite3 --port 8765
+python -m sociolab society serve ./public-society.json --port 8765
 ```
 
-Open http://127.0.0.1:8765/ to observe the committed rounds while the
-run proceeds. This is a local fictional society; do not insert real
-people's private data or use agents for external interventions.
+The external owner publishes an atomic, complete public export. Open
+http://127.0.0.1:8765/ to observe it. No private bodies enter the observer.
+Do not insert real people's private data or use fictional agents for
+external interventions.
 
 ## S2b.1 — Institutional memory and explicit public context
 
@@ -840,60 +856,23 @@ A real local LLM execution, autonomous population scenarios with different
 policies, and long-lived execution remain separate from deterministic CI.
 
 
-### S2b.6d.1 — resumable long-horizon society
+### S2b.6d.1 — resume from externally retained evidence
 
-Use --steps on society run to pause at an exact closed-round count, and
-society resume <run-directory> --port <port> --model <alias> --model-file
-<absolute-GGUF-path> [--steps N] to continue. Omit --steps to run to the
-original immutable configured horizon. Resume uses the exact retained
-configuration, provider identity, initial anchor, ordered per-round
-evidence hashes, decision-audit hashes and actual journal prefixes. The
-active personal roster and entrant personas are reconstructed from recorded
-population changes, not regenerated; message bodies remain content-bound.
-Existing approved activities and grants continue through the original
-resolver. Model or configuration mismatches and non-prefix publications
-fail before new decisions. No already-committed tick is sent to a provider.
-A failed uncommitted round can be attempted again on explicit resume; its
-unpublished model output is not considered a realized observation.
-The configured horizon is now bounded by the existing 256-frame observation
-budget (initial state plus 255 rounds). The 32-tick memory window and context
-byte budget remain unchanged. The checkpoint and public projection still
-rewrite the complete JSON on each commit; incremental event storage and
-longer/unbounded horizons are later work. Config/run v19 replace v18;
-journal and observer schemas are unchanged. Checkpoints detect inconsistent
-content, not malicious coordinated rewriting of all data and hashes.
+Use --steps to stop after a closed-round count. The application reconstructs
+an exact checkpoint from its retained journal and evidence, and can pass
+the verified pair directly to the Python API. The CLI accepts an external
+JSON object with exactly `journal` and `evidence`:
 
+    python -m sociolab society resume checkpoint.json --port 8080 --model society-local --model-file /absolute/path/model.gguf
 
-### S2b.6d.2a — incremental event store
-
-The SQLite store is authoritative. It contains immutable run metadata,
-receipt-indexed event rows, one commit row per tick (including tick zero),
-and one body per content hash. Commit rows bind the exact journal receipt
-cutoff and private evidence hash. The writer inserts only the new event
-suffix, one round of evidence and newly observed bodies, in one transaction.
-Resume reconstructs the canonical journal and private evidence from rows,
-then applies the existing exact replay/identity validation. A failed
-transaction leaves the previous committed tick intact. No migration or
-compatibility reader for the removed whole-file checkpoint is provided.
-The in-memory runner still materializes complete EventDataset and evidence
-objects; this slice improves disk writes, not the full cost of replay.
-
-Observe the running store directly:
-
-    python -m sociolab society serve ./society-run/society.sqlite3 --port 8765
-
-Export a standalone public journal when needed:
-
-    python -m sociolab society export ./society-run/society.sqlite3 > society.json
-
-The existing observe/discover/case/compare commands accept either the store
-or a standalone exported journal. The observer uses a read transaction and
-retrieves only new event rows after its retained receipt cutoff; unchanged
-heads do not reconstruct frames. The private evidence columns and message
-body table are never selected by that read path. Long-term memory selection,
-more efficient in-memory replay and horizons beyond 255 rounds are separate
-work. Journal and evidence formats are unchanged; the database schema is v1.
-
+The engine verifies the retained configuration, provider identity, initial
+anchor, ordered round evidence, decision hashes and journal prefixes before
+calling any policy. The active roster and entrant personas are reconstructed
+from recorded population changes. A completed checkpoint emits no new
+commits. Existing approved activities and grants continue through the
+original resolver. The configured horizon remains 255 rounds. The engine
+accepts a complete supplied prefix; a production external historical-query
+provider and an unbounded runtime are not part of this change.
 
 ### S2b.6d.2b — scoped long-term experience recall
 
@@ -930,8 +909,8 @@ can reference a retrieved older received proposal only if the existing
 contact constraints permit it; the canonical resolver still validates
 the original message and action. Population and environment admission
 roles continue to see aggregate observations, never private memory.
-The existing journal and SQLite store remain authoritative, with no
-separate persistent memory database or inference-backed summary.
+The externally supplied journal and evidence remain authoritative. Recall
+is a transient computation over admitted observations, not a persistent database.
 
 
 ### S2b.6d.3a — incrementally resolved organizational state
@@ -985,239 +964,21 @@ hashes, provenance serialization/validation and immutable journal ingestion
 still have history-dependent costs. Horizon and schemas remain unchanged.
 
 
-### S2b.6d.3d.1 — incremental private evidence publication
+### External storage cleanup
 
-The runner's publication callback now receives only the immutable journal and
-a private commit delta (tick, initialization header at T0, one round of
-evidence, newly introduced content-addressed message bodies). A resumed
-runner publishes only newly closed ticks. Complete canonical run evidence
-and its existing SHA-256 are materialized once for the explicit return value,
-not on every storage publication. The store decodes only the appended public
-receipt suffix and inserts it with the latest evidence in one transaction.
+The engine retains the incremental organization and personal state
+resolvers, receipt validation and canonical hashes. The previous
+embedded SQLite writer, temporary journal/recall/body/governance/frame
+databases, commit-chain storage schema, database pagination and migration
+work are removed, with no compatibility adapter. The supplied journal,
+evidence, and public report formats remain unchanged. Working data and
+derived indexes are process-local computation values, not authoritative
+storage. Full history may still be materialized for a supplied experiment
+or report; no total memory bound is claimed. Long-running history
+retrieval must be designed against the application's external data
+contract, rather than by introducing another storage engine.
 
-SQLite schema v2 replaces the old per-commit complete evidence hash with
-`evidence_chain_hash`. The domain-separated canonical digest binds the
-previous commit digest, tick, receipt cutoff, journal hash, initialization
-header (T0 only), latest round and newly introduced bodies. Restart checks
-every commit anchor, the content-addressed bodies, the full journal and
-the existing independent society replay before new provider calls.
-The public run evidence format and its canonical complete hash are unchanged;
-the internal chain is not a second state authority or a signature.
-No schema v1 migration or compatibility path is retained. Existing v1
-databases cannot be resumed by this version.
-
-Full historical in-memory evidence, body lookups, recall, public journal and
-observer frame materialization are still retained. This step does not claim
-bounded memory, history pagination, indefinite horizons or a wall-clock speedup.
-
-
-### S2b.6d.3d.2 — paged derived experience history
-
-The single recall index now owns a private disposable SQLite file per
-execution invocation, with an explicit page-cache target and disk-backed
-sorts. Only the current receipt batch and selected bounded context are
-materialized in Python. Historical motion references are retrieved by exact
-record ID. SQL computes the same scoped lexical/identity score, counts
-matching candidates and orders compact IDs by score, newest receipt and
-original insertion order; candidates are consumed in bounded pages and
-oversized items remain excluded whole. There is no alternate in-memory
-recall implementation. Failed indexing rolls back the staged batch;
-the index is removed when the execution invocation exits, including on
-failure. The authoritative journal and private evidence remain in the
-original run store. Recall is rebuilt from admitted receipts on resume.
-
-Receipt iteration decodes individual canonical records without allocating
-a second full history; live suffix extraction uses the same iterator.
-Private store restoration traverses commit anchors, exact tick receipts,
-and introduced message bodies with cursors instead of duplicating all
-anchors and body groups. Public journal hashes, private evidence format,
-recall traces, and the durable SQLite schema v2 remain unchanged.
-
-The scope is bounded candidate materialization and removal of duplicate
-history loads in these paths, not a hard process RSS bound. The complete
-EventDataset, organization and personal state, message bodies and
-complete explicit evidence export still retain history, and the 255-round
-limit remains. SQLite ranking may still scan the selected subject's
-historical items. No claim of constant total runtime or indefinite execution.
-
-
-### S2b.6d.3d.3 — disk-backed admitted simulation journal
-
-Tick simulation EventDataset instances now share a private temporary SQLite
-receipt file. The canonical record bytes and record-ID/latest-fact lookup
-indexes live on disk, with bounded cursor pages and a page-cache target.
-The immutable snapshot carries only its receipt cutoff, metadata, hash
-context, and entity/identity state. Ordinary linear append reuses the file;
-an append to a historical cutoff copies that prefix into a separate file,
-not into a Python list. Each batch is admitted with the same shared validator
-before the derived file transaction is published. Historical snapshots and
-siblings remain isolated, including revised facts. External/general journal
-admission remains on its existing representation. Public Journal JSON and
-SHA-256, evidence, and durable SQLite schema v2 are unchanged.
-
-The private file is released with the last referencing snapshot. It is a
-derived representation, not a second durable authority. Explicit full
-exports and independent external input validation still materialize complete
-history. Society and collective replay still retain historical state and
-some paths still request complete receipt lists. The change does not prove
-a hard memory bound for the entire process or remove the 255-round horizon.
-
-
-### S2b.6d.3d.4 — receipt-suffix replay and on-demand personal history
-
-SocietyState and CollectiveReplay retain admitted Journal cutoffs rather
-than duplicate full receipt tuples. Both consume bounded receipt ranges
-and apply only new closed tick batches. Historical reconstruction follows
-the same resolvers. The disk receipt index also records tick, kind and
-endpoint/attribute actor fields, supporting exact cutoff-scoped personal
-and recent history queries. Agent execution requests only the configured
-recent personal event/attribute window; the canonical resolver retains
-the full message eligibility needed for existing reply/contact semantics.
-Direct personal-policy callers can still request their entire own history.
-
-The live observer consumes receipt suffixes without materializing full
-records. Society snapshots stream canonical prefix hashes and retain
-the exact existing compact provenance list; generic external snapshot
-materialization is unchanged. The durable store schema, public journal,
-evidence, snapshot and report schemas and hashes stay unchanged.
-Historical provenance, organization state, message eligibility and full
-explicit evidence/report exports still have history-dependent costs.
-The 255-round horizon is unchanged; no hard whole-process memory bound
-or measured runtime improvement is claimed.
-
-
-### S2b.6d.3d.5a — disk-backed private message bodies and exact speech lookup
-
-The live LLM runner uses a disposable content-addressed SQLite body
-archive with immutable linear cutoffs. Newly delivered bodies append once;
-publication selects only the new body suffix. Complete explicit evidence
-export still materializes the body mapping. Direct policy experiments keep
-their existing owned-dictionary contract and independently validate those
-mutable inputs. The durable store remains authoritative, and public
-observers never open the private body archive.
-
-SocietyState no longer caches the complete speech history, duplicate body
-dictionary, or per-actor message lists. Receipt link/digest indexes support
-exact endpoint-scoped speech joins, content-binding admission and contact
-queries. Recent policy context loads only recent owned message bodies.
-Historical reply authorization fetches the original speech act by exact ID
-and validates receiver, sender, act and topic without loading its body.
-The recall index still retrieves selected older messages with their exact
-evidence. Previous immutable archive cutoffs cannot see new bodies; failed
-body admission rolls back. The archive is closed and removed on exit.
-
-This slice does not remove historical organization motion/constitution/
-governance state, full checkpoint restoration, compact snapshot provenance
-or observer history. Durable schema v2, public evidence and journal formats
-and configured horizon are unchanged.
-
-
-### S2b.6d.3d.5b — archived local governance and compact policy projection
-
-The shared organization resolver now moves finalized local activity,
-constitution, strategy and membership motions (with their complete
-ballots and settlement evidence) to a private disposable SQLite
-governance archive. It retains pending/approved motions, all external
-offers and mandates, current authorities, current treasury, and the
-latest four constitution and strategy entries. The archive versions
-form immutable parent links; forked replays see only their ancestors.
-A staged replay failure cannot publish a new archive version to an
-existing observer. The durable event journal remains authoritative.
-
-Full historical observations, direct policy experiments and observer
-reports reconstruct the exact prior complete group projection. The
-LLM runner instead requests a compact governance projection: at most
-six archived local motions plus the current nonarchived motions, and
-the latest four constitution and strategy entries. The existing
-organization advisor's last-six motion / last-four strategy context,
-current voting eligibility, membership, mandates, and treasury
-semantics are preserved. Scoped long-term recall remains available
-for older decisions. This is an intentional change to long-history
-personal LLM context, not a claim that a real model produces identical
-future decisions to the old unrestricted context. Resume of the same
-implementation reconstructs the same compact projection.
-
-Cross-organization offer history, active/expired mandates, response
-records, admission history, complete evidence restore and observation
-provenance still incur history-dependent work. Durable schema v2 and
-public Journal, Evidence and observer report formats remain unchanged.
-The configured 255-round horizon is unchanged.
-
-
-### S2b.6d.3d.5c — terminal external governance and settlement history
-
-Terminal agreement, alliance, stance, joint activity and mandate motions
-now share the existing immutable governance archive. A terminal offer or
-declaration remains resident while any unresolved motion references its
-exact record ID. It is archived only after the dependent vote or
-settlement has resolved. All active, offered, ratified, approved and
-pending motions remain in the original resolver; no new authorization
-path is introduced.
-
-The compact policy organization network derives from current live
-governance, aggregates archived settled bilateral transfers by exact
-source/target, and merges the latest eight archived joint executions
-with current joint activity state. This preserves the existing public
-policy context totals and recent activity selection without restoring
-all historical offer payloads. The complete observation path reconstructs
-all original offers, votes, termination records and transfer evidence IDs.
-The personal LLM governance projection now bounds recent terminal
-motions across both local and external kinds; real model decision
-equivalence to the older unbounded prompt is not claimed.
-
-Member response/admission history, growing active organization state,
-complete observation reports and full checkpoint evidence still incur
-history-dependent costs. Durable schema v2, journal and full observer
-formats, and the 255-round horizon remain unchanged.
-
-
-### S2b.6d.3d.5d — terminal membership requests and response history
-
-The same immutable governance archive now stores resolved admission
-requests and per-round member response IDs. Carried organization state
-retains only pending requests, exact current membership/admission
-bindings, consent state, and current-round responses until they are
-archived. A closed application referenced by an unresolved admission
-motion retains the original cancellation semantics. Reconstruct full
-admission history in original creation order, including requests
-resolved in a different order. The compact LLM group projection exposes
-pending applications/invitations and the latest eight response IDs;
-historical responses remain available through observation and scoped
-recall. On alliance dissolution the resolver fetches the complete
-archived response chain plus current-round evidence exactly once for
-that departure, preserving the original full evidence record order.
-
-The existing membership fixture also exercises simultaneous applications,
-closure out of creation order, pending motion cancellation, re-entry,
-population/authority changes and exact full historical reconstruction.
-The existing alliance fixture checks dissolution evidence against
-independent full replay. No change to durable schema v2, event formats
-or full observer/evidence output. The number of live organizations,
-active obligations, full observation provenance and complete checkpoint
-restoration still have history-dependent costs. The 255-round horizon
-is unchanged.
-
-
-### S2b.6d.3e.1 — incremental disk frames and anchored observer pages
-
-The observer admits a journal suffix into a disposable SQLite frame table.
-It retains only its replay state, frame count and copyable canonical report
-hash context. Frame insertion is transactional across a complete catch-up:
-a later invalid round rolls back every frame in the attempted suffix.
-The original complete report hash is computed incrementally for every
-closed prefix, and remains exactly compatible with the full canonical
-report. Frame and metadata access are separate: refresh admits the suffix,
-page and iter_frames consume bounded pages, head returns prefix anchors,
-and report explicitly materializes the requested complete export.
-
-The live HTTP root bootstraps one page (16 frames); anchored /updates
-returns at most 16 subsequent frames and the report hash of that returned
-prefix. It does not serialize or hash the complete history on polling.
-Phenomenon cases read the exact adjacent two frames, catalog discovery
-and private execution restore iterate frame pages, and scenario execution
-exports only after its rounds complete. The browser still accumulates
-received frames for its existing trajectory UI; browser-side bounded
-history and lazy snapshot provenance remain separate work. Full explicit
-report export intentionally remains available. The durable journal/evidence
-schema, complete observation and update schemas, and 255-round limit are
-unchanged.
+Deterministic CI exercises actual receipt suffix delivery to a test-only
+receiver, independent checkpoint reconstruction, resume equivalence, and
+failure propagation before further inference. It does not provision or
+test a production database.

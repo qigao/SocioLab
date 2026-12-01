@@ -111,7 +111,7 @@ def _finish(motion,at):
     motion.update(status="executed",executed_tick=at)
 
 
-def resolve(groups,at,response_history):
+def resolve(groups,at):
     stances=_motions(groups,"stance_declare")
     alliances=_motions(groups,"alliance_offer")
     ratified=[(g,m) for g in groups.values() for m in g["motions"]
@@ -171,7 +171,7 @@ def resolve(groups,at,response_history):
             for p in offer["members"]:
                 if groups[p]["status"]!="formed":
                     departures[p]={"organization":p,"tick":at,"reason":"dissolution",
-                        "motion_record_id":None,"evidence_record_ids":response_history(p)}
+                        "motion_record_id":None,"evidence_record_ids":list(groups[p]["response_records"])}
             for g,m in decisions:
                 p=g["proposal_record_id"]
                 if m["kind"]=="alliance_exit" and p in offer["members"]:

@@ -14,7 +14,6 @@ from . import agent_organization_strategy as organization_strategy
 from . import agent_organization_delegation as organization_delegation
 from . import agent_organization_negotiation as organization_negotiation
 from . import agent_collective_membership as membership
-from .agent_governance_archive import GovernanceArchive
 
 MAX_INVITEES=7
 MAX_RESPONSES=8
@@ -483,7 +482,7 @@ def _resolve_governance(groups,motions,votes,proposals,at):
             "executed_tick":None,"execution_record_id":None,"activity":None,"resource_used":None})
 
 
-def _apply_round(groups,at,rows,response_history):
+def _apply_round(groups,at,rows):
     """The single organization resolver for one committed event batch."""
     # Validate new decisions against the prior state, even if an approved
     # motion will be executed and membership changes in this same tick.
@@ -546,7 +545,7 @@ def _apply_round(groups,at,rows,response_history):
         group["motions"].append(motion)
         organization_negotiation.admit(group,motion,at,units)
     _resolve_agreements(groups,at)
-    organization_relations.resolve(groups,at,response_history)
+    organization_relations.resolve(groups,at)
     joint_activities.resolve(groups,at,_available)
     organization_delegation.resolve(groups,at)
     organization_negotiation.finish_tick(groups,at)
@@ -573,84 +572,11 @@ def _apply_round(groups,at,rows,response_history):
             "treasury":{"contributed":0,"spent":0,"reserved":0,"transferred_in":0,"transferred_out":0}}
 
 
-# Only terminal states are eligible for archival. A pending vote may
-# still need its now-terminal external offer to resolve a cancellation.
-_TERMINAL_MOTIONS={"adopted","executed","rejected","unfunded","cancelled_membership",
-    "cancelled_request","cancelled_capacity","cancelled_constitution","cancelled_authority",
-    "cancelled_authorization","cancelled_agreement","cancelled_relation","cancelled_mandate",
-    "terminated","terminated_dissolution","declined","withdrawn","revoked","exhausted","expired"}
-_PENDING_REFERENCE_FIELDS={"offer_record_id","declaration_record_id","relation_record_id",
-    "mandate_record_id"}
-RECENT_MOTIONS=6
-RECENT_GOVERNANCE=4
-RECENT_RESPONSES=8
-
-
-def _admission_order(request):
-    # Applications are appended in actor order during responses, before
-    # the single possible ratified invitation in the same organization/tick.
-    # Closure order can differ from this original creation order.
-    return (request["proposed_tick"],request["kind"]=="invitation",request["candidate"])
-
-
-def _archive_closed(groups,at):
-    """Archive terminal evidence only after all live references are settled."""
-    protected={value for group in groups.values() for motion in group["motions"]
-        if motion["status"] not in _TERMINAL_MOTIONS
-        for field,value in motion["terms"].items() if field in _PENDING_REFERENCE_FIELDS}
-    entries=[]
-    for key,group in groups.items():
-        keep=[]
-        for motion in group["motions"]:
-            if motion["status"] in _TERMINAL_MOTIONS and motion["motion_record_id"] not in protected:
-                entries.append((key,"motions",motion["proposed_tick"],motion))
-            else:
-                keep.append(motion)
-        group["motions"]=keep
-        # A terminal request is never eligible for a new response or
-        # admission. A pending motion referencing a closed application
-        # resolves as cancelled_request whether the request is terminal
-        # or no longer resident. Current admission evidence remains in
-        # member_admissions independently of its historical request.
-        pending=[]
-        for request in group["admission_requests"]:
-            if request["status"]=="pending":
-                pending.append(request)
-            else:
-                entries.append((key,"admission_requests",request["proposed_tick"],request))
-        group["admission_requests"]=pending
-        # Response order is resolver order, not lexical record-ID order:
-        # member responses, outside responses, then population departures.
-        entries.extend((key,"response_records",at,record_id)
-            for record_id in group["response_records"])
-        group["response_records"]=[]
-        for field in ("constitution_history","strategy_history"):
-            history=group[field]
-            entries.extend((key,field,item["effective_tick"],item) for item in history[:-RECENT_GOVERNANCE])
-            group[field]=history[-RECENT_GOVERNANCE:]
-    return entries
-
-
-def _materialize(groups,archive=None,version=None,*,compact=False):
+def _materialize(groups):
     # Derived account fields belong to the returned observation, not the
     # carried resolver state. Never alias an earlier published frame.
     groups=deepcopy(groups)
-    for key,group in groups.items():
-        if archive is not None and version is not None:
-            archived=archive.items(version,key,"motions",RECENT_MOTIONS if compact else None)
-            # There is at most one admitted motion per organization per
-            # tick (member or delegated), so proposed_tick is its order.
-            group["motions"]=sorted([*archived,*group["motions"]],
-                key=lambda m:(m["proposed_tick"],m["motion_record_id"]))
-            responses=archive.items(version,key,"response_records",
-                RECENT_RESPONSES if compact else None)
-            group["response_records"]=[*responses,*group["response_records"]]
-            if not compact:
-                group["admission_requests"]=sorted([
-                    *archive.items(version,key,"admission_requests"),*group["admission_requests"]],
-                    key=_admission_order)
-                for field in ("constitution_history","strategy_history"):
-                    group[field]=[*archive.items(version,key,field),*group[field]]
+    for group in groups.values():
         treasury=group["treasury"]
         balance=_available(treasury)+treasury["reserved"]
         treasury.update(balance=balance,available=balance-treasury["reserved"] if group["status"]=="formed" else 0,
@@ -664,7 +590,7 @@ def collective_state(records,tick):
     groups={}
     source=(r for r in records if r["occurred_at"]<=tick)
     for at,batch in groupby(source,key=lambda r:r["occurred_at"]):
-        _apply_round(groups,at,list(batch),lambda key:list(groups[key]["response_records"]))
+        _apply_round(groups,at,list(batch))
     return _materialize(groups)
 
 
@@ -675,86 +601,41 @@ class CollectiveReplay:
     observation. State snapshots never expose the carried mutable groups.
     """
     def __init__(self):
-        self._journal=None
-        self._cutoff=0
+        self._records=()
         self._groups={}
         self._tick=-1
-        self._archive=None
-        self._version=None
 
     def fork(self):
         other=CollectiveReplay()
-        other._journal=self._journal
-        other._cutoff=self._cutoff
+        other._records=self._records
         # refresh uses copy-on-write; no resolver mutates this retained state.
         other._groups=self._groups
         other._tick=self._tick
-        other._archive=self._archive
-        other._version=self._version
         return other
 
-    def materialize(self,*,compact=False):
-        return _materialize(self._groups,self._archive,self._version,compact=compact)
-
-    def network(self,groups,*,compact=False):
-        """Exact public policy context without reloading archived offer history."""
-        if not compact:
-            return organization_network(groups)
-        # Use the resolver state, not the recent archive items mixed into
-        # the personal group view. This avoids counting a transfer twice.
-        current=[{**g,"motions":list(g["motions"])} for g in self._groups.values()]
-        if self._archive is not None and self._version is not None:
-            by_id={g["proposal_record_id"]:g for g in current}
-            for key,motion in self._archive.recent_joint_executions(self._version):
-                by_id[key]["motions"].append(motion)
-        network=organization_network(current)
-        totals={(f["source"],f["target"]):f["units"] for f in network["resource_flows"]}
-        if self._archive is not None and self._version is not None:
-            for source,target,units in self._archive.transfer_totals(self._version):
-                key=(source,target)
-                totals[key]=totals.get(key,0)+units
-        # The compact network is private to policy evaluation. Full public
-        # observation retains every original offer and acceptance ID.
-        network["resource_flows"]=[{"source":a,"target":b,"units":totals[a,b]}
-            for a,b in sorted(totals)]
-        return network
-
-    def refresh(self,dataset,tick,cutoff,*,compact=False):
-        if (self._journal is not None and not dataset._extends(self._journal) or
-                cutoff<self._cutoff or tick<self._tick):
+    def refresh(self,records,tick):
+        records=tuple(records)
+        if records[:len(self._records)]!=self._records or tick<self._tick:
             raise ValueError("collective replay requires the exact append-only receipt prefix")
-        if not cutoff or dataset._receipt_at(cutoff)["occurred_at"]!=tick:
+        if not records or records[-1]["occurred_at"]!=tick:
             raise ValueError("collective replay requires a closed current tick")
-        if cutoff==self._cutoff:
-            return self.materialize(compact=compact)
-        tail=dataset._iter_receipt_range(self._cutoff,cutoff)
+        tail=records[len(self._records):]
+        if not tail:
+            return _materialize(self._groups)
         groups=deepcopy(self._groups)
         expected=self._tick+1
-        archive=self._archive if self._archive is not None else GovernanceArchive()
-        version=self._version
-        with archive.transaction():
-            for at,batch in groupby(tail,key=lambda r:r["occurred_at"]):
-                rows=list(batch)
-                if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
-                    raise ValueError("collective replay requires consecutive append-only rounds")
-                def response_history(key):
-                    # Only an actual alliance dissolution requests this full
-                    # evidence chain; current-round responses are not archived yet.
-                    return [*archive.items(version,key,"response_records"),
-                        *groups[key]["response_records"]]
-                _apply_round(groups,at,deepcopy(rows),response_history)
-                version=archive.append(version,_archive_closed(groups,at))
-                expected+=1
-            if expected!=tick+1:
-                raise ValueError("collective replay tick does not match its event suffix")
-            observed=_materialize(groups,archive,version,compact=compact)
+        for at,batch in groupby(tail,key=lambda r:r["occurred_at"]):
+            rows=list(batch)
+            if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
+                raise ValueError("collective replay requires consecutive append-only rounds")
+            _apply_round(groups,at,deepcopy(rows))
+            expected+=1
+        if expected!=tick+1:
+            raise ValueError("collective replay tick does not match its event suffix")
         self._groups=groups
-        self._archive=archive
-        self._version=version
-        self._journal=dataset
-        self._cutoff=cutoff
+        self._records=(*self._records,*deepcopy(tail))
         self._tick=tick
-        return observed
+        return _materialize(groups)
 
 def personal_collectives(groups,actor,actors):
     """Expose only actionable groups and the actor's own allowed responses."""
