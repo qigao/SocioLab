@@ -1034,8 +1034,17 @@ class AgentSocietyTest(unittest.TestCase):
                 output=StringIO()
                 with redirect_stdout(output):
                     self.assertEqual(main(["society","run",str(config_path),str(destination),
+                        "--port",str(server.server_port),"--model",alias,"--model-file",str(model),"--steps","1"]),0)
+                paused=json.loads(output.getvalue())
+                self.assertEqual(paused["status"],"paused")
+                self.assertEqual(paused["completed_rounds"],1)
+                self.assertEqual(len(calls),3)
+                output=StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(["society","resume",str(destination),
                         "--port",str(server.server_port),"--model",alias,"--model-file",str(model)]),0)
                 summary=json.loads(output.getvalue())
+                self.assertEqual(summary["status"],"completed")
                 journal=load_event_dataset(destination/"society.json")
                 private=json.loads((destination/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
                 self.assertEqual(summary["completed_rounds"],3)
@@ -3907,6 +3916,187 @@ class AgentSocietyTest(unittest.TestCase):
                 (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
                     indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+    def test_resumable_society_preserves_exact_committed_state_beyond_32_rounds(self):
+        from sociolab import agent_llm as llm, agent_checkpoint as checkpoints, agent_society as society
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.snapshots import content_hash
+        from sociolab.events import load_event_dataset
+        from tempfile import TemporaryDirectory
+        from copy import deepcopy
+        from pathlib import Path
+
+        class Provider:
+            identity={"scope":"DETERMINISTIC_RESUME_FIXTURE_NOT_MODEL_INFERENCE"}
+
+            def __init__(self):
+                self.calls=[]
+
+            def decide(self,role,subject,tick,context,schema):
+                if tick==35:
+                    raise AssertionError("population boundary ran a policy")
+                self.calls.append((role,subject,tick))
+                if role=="social":
+                    actors=context["actors"]
+                    offer=None
+                    if tick in (1,4,8,12,16,20,24,28,31,36):
+                        offer={"activity_type":"voluntary workshop",
+                            "invitation":{"first":actors[0],"additional":{a:True for a in actors[1:]}},
+                            "capacity":3,"resource_budget":3,"resource_per_attendee":1}
+                    value={"opportunity":offer}
+                elif role=="organization":
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                elif role=="personal":
+                    value=personal(context)
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        def personal(context):
+            view=context["perception"]
+            actor,tick=view["actor"],view["tick"]
+            own={g["name"]:g for g in view["collectives"]}
+            options=view["opportunities"]
+            partner=None
+            attend=False
+            if options:
+                if tick==1:
+                    attend=True
+                    if actor in "AB":
+                        partner="B" if actor=="A" else "A"
+                elif tick==34:
+                    attend=actor in "AC"
+                    if attend:
+                        partner="C" if actor=="A" else "A"
+                elif tick==36:
+                    attend=actor in "AE"
+                    if attend:
+                        partner="E" if actor=="A" else "A"
+                else:
+                    attend=actor in "AB"
+                    if attend:
+                        partner="B" if actor=="A" else "A"
+            value={"activity":options[0]["activity"] if attend else None,
+                "behavior":min(4,view["behavior"]+1) if view["neighbors"] else view["behavior"],
+                "goal":view["goal"],"collaborate_with":[partner] if partner else [],
+                "withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor=="A":
+                value["collective_proposal"]={"name":"studio","charter":"voluntary learning","invitees":["B","C"]}
+            if tick==2 and actor in "BC":
+                value["collective_responses"]={own["studio"]["proposal_record_id"]:"accept"}
+            if tick==32 and actor=="A":
+                value["collective_motion"]={"proposal_record_id":own["studio"]["proposal_record_id"],
+                    "kind":"activity","terms":{"activity_type":"committed workshop",
+                        "capacity":3,"resource_budget":2,"resource_per_attendee":1}}
+            if tick==33:
+                ids=own["studio"]["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                value["collective_votes"]={ids[0]:{"approve":True,"resource_units":1}}
+                if actor=="B":
+                    value["messages"]=[{"target":"A","text":"I will remember the workshop.",
+                        "language":"en","topic":"learning","act":"statement","reply_to":None}]
+            if tick==34 and actor=="A":
+                self.assertTrue(options[0]["organizer"].startswith("@collective:"))
+                self.assertEqual([m["text"] for m in view["messages"]],["I will remember the workshop."])
+            if tick==36 and actor=="A":
+                self.assertNotIn("B",view["contacts"])
+                self.assertEqual([m["text"] for m in view["messages"]],["I will remember the workshop."])
+                self.assertEqual(own["studio"]["members"],["A","C"])
+            if tick==36 and actor=="E":
+                self.assertEqual(context["persona"],"PRIVATE_RESTORED_ENTRANT")
+                self.assertEqual(view["behavior"],3)
+                self.assertEqual(view["goal"],"new participant")
+                self.assertEqual(view["contacts"],[])
+                self.assertEqual(view["messages"],[])
+            return value
+
+        config={"schema":llm.CONFIG,"run_id":"fictional-resumable-society","rounds":36,
+            "organization_advisor":True,"memory_ticks":8,
+            "environment":{"mode":"scheduled","agenda":[None]*36},
+            "population":{"mode":"scheduled","schedule":{"35":{
+                "arrivals":{"E":{"behavior":3,"goal":"new participant","persona":"PRIVATE_RESTORED_ENTRANT"}},
+                "departures":["B"]}}},
+            "personal_agents":{a:{"behavior":0,"goal":"learn","persona":"fictional participant"}
+                for a in "ABC"},
+            "social_agents":{"workshop":{"charter":"voluntary learning","resource_limit":3,"capacity_limit":3}}}
+        uninterrupted=Provider()
+        expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+        with TemporaryDirectory() as tmp:
+            directory=Path(tmp)/"run"
+            first=Provider()
+            paused=llm.run_local_society_directory(config,first,directory,steps=33,received_at=LATER)
+            self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",33))
+            head33,evidence33=checkpoints.load(directory)
+            projection33=(directory/"society.json").read_bytes()
+            self.assertEqual(head33.content_hash,paused["journal_hash"])
+            group=society.observe_society(head33,33)["collectives"][0]
+            self.assertEqual(group["motions"][-1]["status"],"approved")
+            self.assertEqual(group["treasury"]["reserved"],2)
+            wrong=Provider()
+            wrong.identity={"scope":"different provider"}
+            with self.assertRaisesRegex(ValueError,"provider identity mismatch"):
+                llm.run_local_society_directory(None,wrong,directory,resume=True,received_at=LATER)
+            self.assertEqual(wrong.calls,[])
+            second=Provider()
+            paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
+            self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",35))
+            self.assertEqual({t for _,_,t in second.calls},{34})
+            head35,evidence35=checkpoints.load(directory)
+            group=society.observe_society(head35,35)["collectives"][0]
+            self.assertEqual(group["motions"][-1]["status"],"executed")
+            self.assertEqual(group["treasury"]["reserved"],0)
+            self.assertEqual(group["treasury"]["balance"],1)
+            self.assertEqual(group["members"],["A","C"])
+            self.assertEqual(evidence35["rounds"][:33],evidence33["rounds"])
+            self.assertEqual(head35.records[:len(head33.records)],head33.records)
+            # Simulate interruption after the canonical checkpoint committed
+            # but before the observer's journal projection was replaced.
+            (directory/"society.json").write_bytes(projection33)
+            self.assertEqual(load_event_dataset(directory/"society.json").content_hash,head33.content_hash)
+            divergent=deepcopy(head33.to_dict())
+            divergent["dataset_id"]="different-society"
+            divergent["clock"]["run_id"]="different-society"
+            (directory/"society.json").write_text(json.dumps(divergent),encoding="utf-8")
+            invalid=Provider()
+            with self.assertRaisesRegex(ValueError,"not a closed checkpoint prefix"):
+                llm.run_local_society_directory(None,invalid,directory,resume=True,received_at=LATER)
+            self.assertEqual(invalid.calls,[])
+            (directory/"society.json").write_bytes(projection33)
+            saved=(directory/"checkpoint.json").read_bytes()
+            tampered=json.loads(saved)
+            tampered["evidence"]["rounds"][-1]["tick"]=99
+            (directory/"checkpoint.json").write_text(json.dumps(tampered),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"checkpoint integrity"):
+                llm.run_local_society_directory(None,invalid,directory,resume=True,received_at=LATER)
+            self.assertEqual(invalid.calls,[])
+            (directory/"checkpoint.json").write_bytes(saved)
+            third=Provider()
+            summary=llm.run_local_society_directory(None,third,directory,resume=True,received_at=LATER)
+            self.assertEqual((summary["status"],summary["completed_rounds"],summary["target_rounds"]),
+                ("completed",36,36))
+            self.assertEqual({t for _,_,t in third.calls},{36})
+            actual,evidence=checkpoints.load(directory)
+            self.assertEqual(actual.to_dict(),expected.to_dict())
+            self.assertEqual(evidence,expected_evidence)
+            self.assertEqual(first.calls+second.calls+third.calls,uninterrupted.calls)
+            self.assertEqual(load_event_dataset(directory/"society.json").content_hash,actual.content_hash)
+            self.assertNotIn("PRIVATE_RESTORED_ENTRANT",(directory/"society.json").read_text(encoding="utf-8"))
+            # A completed checkpoint is a no-op, without another provider call.
+            completed=Provider()
+            self.assertEqual(llm.run_local_society_directory(None,completed,directory,resume=True,
+                received_at=LATER)["journal_hash"],actual.content_hash)
+            self.assertEqual(completed.calls,[])
+        report=SocietyObserver().refresh(expected)
+        self.assertEqual(len(report["frames"]),37)
+        self.assertEqual([p["actor"] for p in report["frames"][-1]["personal"]],["A","C","E"])
+        self.assertEqual(report["frames"][35]["population_transition"]["departures"],["B"])
+        print("AGENT_RESUMABLE_SOCIETY_JSON="+json.dumps({"actual_model_inference":False,
+            "committed_rounds":36,"pause_ticks":[33,35],"final_active":["A","C","E"],
+            "exact_uninterrupted_journal":True,"exact_uninterrupted_evidence":True,
+            "journal_hash":expected.content_hash,"observer_report_hash":report["report_hash"]},
+            sort_keys=True),flush=True)
 
 
 if __name__ == "__main__":
