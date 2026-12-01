@@ -104,6 +104,31 @@ def invalidate(group,at):
             close(request,"cancelled_authority",at)
 
 
+def depart_population(group,departures,at):
+    """Remove departed people without inventing an organizational response."""
+    if group["status"] not in ("pending","formed"):
+        return
+    removed=[]
+    for actor,key in sorted(departures.items()):
+        if group["consents"].get(actor) in ("pending","accepted"):
+            group["consents"][actor]="departed"
+            group["member_admissions"].pop(actor,None)
+            group["response_records"].append(key)
+            removed.append(actor)
+        request=pending(group,actor)
+        if request is not None:
+            close(request,"cancelled_population",at,key)
+    if removed:
+        group["last_change_tick"]=at
+        if group["status"]=="pending":
+            group.update(status="cancelled",closed_tick=at)
+        else:
+            group["members"]=[a for a in group["members"] if a not in departures]
+            if len(group["members"])<2:
+                group.update(status="dissolved",closed_tick=at,members=[])
+    invalidate(group,at)
+
+
 def apply_responses(group,entries,at):
     """Process external membership responses after personal exits.
 

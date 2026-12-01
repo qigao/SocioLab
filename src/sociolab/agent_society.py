@@ -12,13 +12,14 @@ from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
 from . import agent_environment as environment
+from . import agent_population as population
 
 REVISION="agent-society.v18"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
 LAYERS=("cooperation","trust","participation","cooperation_actions","communication","conflict")
-MAX_ACTORS=64
+MAX_ACTORS=population.MAX_PERSONS
 MAX_SOCIAL_AGENTS=16
 MAX_RESOURCE_UNITS=1000000
 MAX_MESSAGES=8
@@ -50,7 +51,7 @@ def _record(tick,index,kind,payload,evidence,interval=None):
 
 
 def initialize_society(run_id,initial_agents,*,received_at=None):
-    """Declare an initially disconnected fictional society with a fixed roster."""
+    """Declare an initially disconnected fictional society."""
     if type(initial_agents) is not dict or not 2<=len(initial_agents)<=MAX_ACTORS:
         raise ValueError("initial society requires 2 to 64 fictional actors")
     for actor,value in initial_agents.items():
@@ -92,12 +93,19 @@ def observe_society(dataset,tick):
         raise ValueError("observation requires the current fictional society journal")
     if type(tick) is not int or not 0<=tick<=max(r["occurred_at"] for r in dataset.records):
         raise ValueError("observation tick must belong to the committed journal")
-    relation=materialize_snapshot(dataset,_state_view(tick,"cooperation",False))
-    trust=materialize_snapshot(dataset,_state_view(tick,"trust",True))
+    # Historical point queries must not see person declarations received
+    # in future ticks, which would otherwise create unknown membership.
+    cutoff=sum(r["occurred_at"]<=tick for r in dataset.records)
+    records=dataset.as_known(cutoff)
+    transition=population.boundary(records,tick,LAYERS)
+    _,active=population.roster(records)
+    population.require_active_actions([r for r in records if r["occurred_at"]==tick],active)
+    relation=materialize_snapshot(dataset,_state_view(tick,"cooperation",False),cutoff)
+    trust=materialize_snapshot(dataset,_state_view(tick,"trust",True),cutoff)
     levels={}
     goals={}
-    for record in dataset.as_known():
-        if record["occurred_at"]<=tick and record["kind"]=="actor.attribute.observed":
+    for record in records:
+        if record["kind"]=="actor.attribute.observed" and record["payload"]["actor"] in active:
             payload=record["payload"]
             if payload["name"]==BEHAVIOR:
                 levels[payload["actor"]]=payload["value"]
@@ -115,14 +123,14 @@ def observe_society(dataset,tick):
     if tick:
         common={"schema":"sociolab.view.v1","population":POPULATION,"start":tick,"end":tick+1}
         participation=materialize_snapshot(dataset,{**common,"layer":"participation",
-            "mode":"participation","directed":False})
+            "mode":"participation","directed":False},cutoff)
         interactions=materialize_snapshot(dataset,{**common,"layer":"cooperation_actions",
-            "mode":"events","directed":True,"actions":["cooperation"]})
+            "mode":"events","directed":True,"actions":["cooperation"]},cutoff)
         communication=materialize_snapshot(dataset,{**common,"layer":"communication",
-            "mode":"events","directed":True,"actions":["utterance","reply"]})
+            "mode":"events","directed":True,"actions":["utterance","reply"]},cutoff)
         conflict=materialize_snapshot(dataset,{**common,"layer":"conflict",
-            "mode":"events","directed":True,"actions":["conflict"]})
-        points=[r for r in dataset.as_known() if r["occurred_at"]==tick]
+            "mode":"events","directed":True,"actions":["conflict"]},cutoff)
+        points=[r for r in records if r["occurred_at"]==tick]
         speech_acts=_speech_entries(points)
         descriptions={r["payload"]["activity"]:r["payload"] for r in points
             if r["kind"]=="activity.observed"}
@@ -159,13 +167,13 @@ def observe_society(dataset,tick):
                 if offer["organizer"] not in limits:
                     raise ValueError("external offer lacks committed environmental limits")
                 environment.validate_offer(offer,limits[offer["organizer"]])
-    groups=collectives.collective_state(dataset.as_known(),tick)
+    groups=collectives.collective_state(records,tick)
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
         "collectives":groups,"organization_network":collectives.organization_network(groups),
         "institutional":institutional,"institution_decisions":institution_decisions,
-        "public_context":public_context,"environment":conditions}
+        "public_context":public_context,"environment":conditions,"population_transition":transition}
 
 
 def _opportunity(value,actors,organizer,tick,index):
@@ -303,11 +311,62 @@ def _message_memory(dataset,bodies,actors):
                 entry["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
             raise ValueError("committed message body differs from exact content binding")
         expected.add(key)
-        memory[entry["sender"]].append({**entry,"text":body})
-        memory[entry["target"]].append({**entry,"text":body})
+        for actor in (entry["sender"],entry["target"]):
+            if actor in memory:
+                memory[actor].append({**entry,"text":body})
     if set(bodies)!=expected:
         raise ValueError("message bodies must exactly match committed content")
     return memory
+
+
+def advance_population(dataset,*,arrivals,departures,bodies,received_at=None):
+    """Commit an explicit population-only boundary on the same society clock.
+
+    Arrivals have fresh identities and declared initial behavior/goal. No
+    policy runs during this boundary; existing approved activities must first
+    execute in a normal round. No synthetic withdrawal votes or graph writes.
+    """
+    tick=max(r["occurred_at"] for r in dataset.records)+1
+    before=observe_society(dataset,tick-1)
+    known,active=population.roster(dataset.as_known())
+    following=population.validate_transition(known,active,arrivals,departures)
+    for value in arrivals.values():
+        if type(value) is not dict or set(value)!={"behavior","goal"}:
+            raise ValueError("arriving person requires its own declared behavior and goal")
+        _level(value["behavior"])
+        _text(value["goal"],"goal",1024)
+    if collectives.approved_activities(before["collectives"]):
+        raise ValueError("population boundary requires settlement of previously approved activities")
+    _message_memory(dataset,bodies,active)
+    audit={"schema":"sociolab.agent-society-round.v19","tick":tick,
+        "previous_journal_hash":dataset.content_hash,"kind":"population_transition",
+        "arrivals":deepcopy(arrivals),"departures":sorted(departures),"active":following,
+        "scope":"FICTIONAL_AGENT_ACTIONS_NOT_HUMAN_OBSERVATIONS"}
+    audit["decision_hash"]=content_hash(audit)
+    raw=[]
+    def add(kind,payload,interval=None):
+        raw.append(_record(tick,len(raw),kind,payload,audit["decision_hash"],interval))
+    for actor in sorted(arrivals):
+        add("entity.observed",{"entity_id":actor,"entity_type":"person"})
+    for actor in sorted(arrivals):
+        add("membership.changed",{"actor":actor,"population":POPULATION,"status":"present"})
+    for actor in sorted(departures):
+        add("membership.changed",{"actor":actor,"population":POPULATION,"status":"absent"})
+    if arrivals:
+        for layer in LAYERS:
+            add("coverage.observed",{"population":POPULATION,"layer":layer,
+                "actors":sorted(arrivals),"status":"complete"},[tick,None])
+    for actor in following:
+        value=arrivals[actor] if actor in arrivals else {
+            "behavior":before["behavior"][actor],"goal":before["goals"][actor]}
+        add("actor.attribute.observed",{"actor":actor,"name":BEHAVIOR,"value":value["behavior"]})
+        add("actor.attribute.observed",{"actor":actor,"name":GOAL,"value":value["goal"]})
+    updated=ingest_records(dataset,raw,received_at=received_at)
+    # Resolve the resulting boundary through the same canonical replay before
+    # exposing a new journal to callers.
+    observe_society(updated,tick)
+    audit["journal_hash"]=updated.content_hash
+    return updated,audit,dict(bodies)
 
 
 def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None):
@@ -331,9 +390,10 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             or dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
         raise ValueError("agent society requires its own fictional simulation journal")
     records=dataset.records
-    actors=sorted(a for a,k in dataset.entities_at().items() if k=="person")
+    _,active=population.roster(dataset.as_known())
+    actors=sorted(active)
     if type(personal_policies) is not dict or set(personal_policies)!=set(actors):
-        raise ValueError("one explicit personal policy per declared fictional actor required")
+        raise ValueError("one explicit personal policy per active fictional actor required")
     if type(social_policies) is not dict or len(social_policies)>MAX_SOCIAL_AGENTS:
         raise ValueError("at most sixteen named external social policies allowed")
     for organizer in social_policies:
@@ -361,8 +421,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     graph=before["relation"].to_graph()
     trust_graph=before["trust"].to_graph()
     prior_trust={a:{b:int(data["strength"]) for b,data in trust_graph[a].items()} for a in actors}
-    prior_contacts={a:set(graph.neighbors(a))|{m["sender"] if m["target"]==a else m["target"]
-        for m in memory[a]} for a in actors}
+    prior_contacts={a:(set(graph.neighbors(a))|{m["sender"] if m["target"]==a else m["target"]
+        for m in memory[a]})&active for a in actors}
     opportunities={}
     institution_decisions=[]
     for index,(organizer,policy) in enumerate(sorted(social_policies.items())):
@@ -400,6 +460,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             "messages":memory[actor],"opportunities":list(visible.values())}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
             actor,visible,neighbors,prior_contacts[actor],prior_trust[actor],memory[actor],before["collectives"])
+        motion=decisions[actor]["collective_motion"]
+        if motion is not None and motion["kind"]=="membership_invite" and motion["terms"]["candidate"] not in active:
+            raise ValueError("membership invitation requires an active population member")
     previous={tuple(sorted(edge)) for edge in graph.edges}
     withdrawals={tuple(sorted((a,b))) for a,d in decisions.items() for b in d["withdraw_from"]}
     outcomes=[]
@@ -468,7 +531,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v18","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v19","tick":tick,"kind":"decisions",
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_limits":deepcopy(institution_limits),
         "institution_decisions":institution_decisions,

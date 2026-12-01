@@ -530,6 +530,11 @@ def collective_state(records,tick):
                     group["closed_tick"]=at
                     group["members"]=[]
             membership.apply_responses(group,by_actor,at)
+        departures={r["payload"]["actor"]:r["record_id"] for r in rows
+            if r["kind"]=="membership.changed" and r["payload"]["population"]=="society"
+            and r["payload"]["status"]=="absent"}
+        for group in groups.values():
+            membership.depart_population(group,departures,at)
         _resolve_governance(groups,motions,votes,proposals,at)
         for group in groups.values():
             membership.invalidate(group,at)

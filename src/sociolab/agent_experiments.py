@@ -16,7 +16,7 @@ KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
     "simultaneous_behavior_degree_changes","behavior_dispersion_direction",
     "organization_changes","organization_membership_changes",
-    "simultaneous_membership_behavior_changes","environment_changes")
+    "simultaneous_membership_behavior_changes","environment_changes","population_changes")
 
 
 def _values(frame,kind):
