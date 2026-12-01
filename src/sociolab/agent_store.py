@@ -70,7 +70,7 @@ def _writer_lock(directory):
 def _head(db):
     if db.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA_VERSION:
         raise ValueError("unsupported society store schema")
-    head=db.execute("SELECT tick,receipt_cutoff,journal_hash,evidence_hash "
+    head=db.execute("SELECT tick,receipt_cutoff,journal_hash "
         "FROM commits ORDER BY tick DESC LIMIT 1").fetchone()
     if head is None:
         raise ValueError("society store has no closed initialization")
@@ -78,7 +78,7 @@ def _head(db):
 
 
 def _journal(db,head,previous=None):
-    tick,cutoff,anchor,_=head
+    tick,cutoff,anchor=head
     header=_decode(db.execute("SELECT journal_header FROM run WHERE id=1").fetchone()[0])
     records=[]
     start=0
@@ -111,7 +111,8 @@ def _journal(db,head,previous=None):
 def _load(db):
     head=_head(db)
     journal=_journal(db,head)
-    tick,_,anchor,evidence_hash=head
+    tick,_,anchor=head
+    evidence_hash=db.execute("SELECT evidence_hash FROM commits WHERE tick=?",(tick,)).fetchone()[0]
     evidence=_decode(db.execute("SELECT evidence_header FROM run WHERE id=1").fetchone()[0])
     rounds=[]
     anchors=db.execute("SELECT tick,receipt_cutoff,journal_hash,round_evidence "
