@@ -285,16 +285,14 @@ observer does not run any policies or score models. No observer schema change
 is necessary.
 
 
-### Incremental society observation source (S2b.6d.2a)
+### External observation source
 
-A running experiment now commits to society.sqlite3. The observer reads its
-public event rows and head anchor in one read transaction, fetches only the
-new receipt suffix when polling, and feeds the existing exact observer cache.
-No private message bodies or run evidence enter the observation. Exported
-JSON remains a standalone observation and research-case input, not a second
-run-state persistence path. The SQL file itself contains private evidence;
-do not share the database as a public export.
-
+The application supplies the admitted public event journal. The observer
+does not own persistence, read private evidence, or open a database.
+The loopback viewer consumes an externally published atomic public JSON
+export; the in-process observer derives frames from the supplied journal
+and applies only newly admitted closed ticks. Historical retention and
+publication are external responsibilities.
 
 ### Incremental organization replay (S2b.6d.3a)
 

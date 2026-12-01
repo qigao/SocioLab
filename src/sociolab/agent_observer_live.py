@@ -1,20 +1,18 @@
 """Read-only loopback delivery of committed society observation frames.
 
-The producer owns the incremental SQLite journal. Standalone exported JSON
-journals can also be observed. The server reads only committed event rows,
-never private evidence or bodies, and never runs an agent policy.
+The external owner publishes an atomic public Journal JSON value. This
+read-only observer consumes that input; it never owns a durable store,
+reads private evidence or runs an agent policy.
 """
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler,HTTPServer
 import json
-import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qs,urlsplit
 
 from ._json import unique_object
 from .events import EventDataset
-from .agent_store import read_journal
-from .agent_observer import SocietyObserver,FRAME_PAGE_SIZE
+from .agent_observer import SocietyObserver
 from .agent_experiments import _case
 from .agent_observer_html import render_society_html
 
@@ -27,15 +25,9 @@ class _JournalObserver:
         self.path=Path(path)
         self.observer=SocietyObserver()
         self.fingerprint=None
-        self.dataset=None
+        self.report=None
 
     def refresh(self):
-        if self.path.suffix==".sqlite3":
-            dataset=read_journal(self.path,self.dataset)
-            if dataset is not self.dataset:
-                self.observer.refresh(dataset)
-                self.dataset=dataset
-            return self.observer
         with self.path.open("rb") as stream:
             raw=stream.read(MAX_JOURNAL_BYTES+1)
         if len(raw)>MAX_JOURNAL_BYTES:
@@ -43,9 +35,10 @@ class _JournalObserver:
         digest=sha256(raw).hexdigest()
         if digest!=self.fingerprint:
             dataset=EventDataset.from_mapping(json.loads(raw.decode("utf-8"),object_pairs_hook=unique_object))
-            self.observer.refresh(dataset)
+            report=self.observer.refresh(dataset)
+            self.report=report
             self.fingerprint=digest
-        return self.observer
+        return self.report
 
 
 class _SocietyHTTPServer(HTTPServer):
@@ -118,34 +111,30 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(400,{"error":str(error)})
             return
         try:
-            observer=self.server.source.refresh()
-        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error) as error:
+            report=self.server.source.refresh()
+        except (OSError,ValueError,KeyError,TypeError) as error:
             # Never publish an invalid partial tail or silently serve stale data.
             self._json(409,{"error":f"journal admission failed: {type(error).__name__}"})
             return
         if target.path=="/case":
             try:
-                result=_case(observer,int(tick),kind,int(index),anchor)
+                result=_case(report,int(tick),kind,int(index),anchor)
             except ValueError as error:
                 self._json(409,{"error":str(error)})
                 return
             self._json(200,result)
             return
         if after is None:
-            # Bootstrap with only one page. The browser consumes subsequent
-            # pages through the same anchored updates endpoint.
-            report=observer.report(min(observer.frame_count,FRAME_PAGE_SIZE))
             self._send(200,render_society_html(report,live=True).encode("utf-8"),
                 "text/html; charset=utf-8")
             return
-        if after>observer.frame_count or observer.head(after)["journal_hash"]!=anchor:
+        frames=report["frames"]
+        if after>len(frames) or frames[after-1]["journal_hash"]!=anchor:
             self._json(409,{"error":"observation anchor does not identify the retained prefix"})
             return
-        frames=observer.page(after,FRAME_PAGE_SIZE)
-        head=observer.head(after+len(frames))
         self._json(200,{"schema":UPDATE_SCHEMA,"after":after,"anchor":anchor,
-            "journal_hash":head["journal_hash"],"report_hash":head["report_hash"],
-            "frames":frames})
+            "journal_hash":report["journal_hash"],"report_hash":report["report_hash"],
+            "frames":frames[after:]})
 
 
 def serve_society(dataset_path,*,port=8765):
