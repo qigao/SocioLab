@@ -5140,7 +5140,7 @@ class AgentSocietyTest(unittest.TestCase):
             def personal(view):
                 actor,tick=view["actor"],view["tick"]
                 value=decide("personal",actor,tick,{"perception":view})
-                intervention(actor,tick,value)
+                intervention(view,value)
                 return value
             def social(name):
                 def offer(dataset,tick,context):
@@ -5158,8 +5158,8 @@ class AgentSocietyTest(unittest.TestCase):
                 "personal_policies":{a:personal for a in config["personal_agents"]},
                 "organization_policy":None}
         def consent_scenario(consent):
-            def intervention(actor,tick,value):
-                if actor=="D" and tick==first_tick:
+            def intervention(view,value):
+                if view["actor"]=="D" and view["tick"]==first_tick:
                     value["collective_responses"][group_id]=consent
             return scenario("workspace-consent-"+consent,
                 "D "+consent+"s the pending proposal by A in the first round; subsequent choices are reactive",
@@ -5264,8 +5264,8 @@ class AgentSocietyTest(unittest.TestCase):
             and e["payload"]["kind"]=="activity")
         terms=proposal["payload"]["terms"]
         def motion_scenario(target,label):
-            def intervention(actor,tick,value):
-                if actor=="D" and tick==12:
+            def intervention(view,value):
+                if view["actor"]=="D" and view["tick"]==12:
                     # Vary only the organization targeted by D's activity
                     # proposal. No vote, attendance, spending or outcome
                     # is imposed. Subsequent decisions remain reactive.
@@ -5352,7 +5352,132 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"target organization of D's first-round activity proposal; subsequent choices reactive",
             "comparison_hash":membership_comparison["comparison_hash"],"branches":membership_branches}
         print("AGENT_WORKSPACE_MEMBERSHIP_STUDY_JSON="+json.dumps(membership_study,sort_keys=True),flush=True)
-        cases=[case,membership_case]
+        # S3f.6: start from the actual CD branch, in which the cancelled
+        # activity left two available units. The observed T16 expression
+        # change by C supplies an exact anchored T15 prefix; it does not
+        # imply that C's expression caused the opportunity for negotiation.
+        negotiation_source=membership_artifacts[1]["journal"]
+        negotiation_bodies=membership_artifacts[1]["bodies"]
+        negotiation_source_hash=negotiation_source.content_hash
+        negotiation_frames={frame["tick"]:frame for frame in membership_comparison["scenarios"][1]["frames"]}
+        before_negotiation=negotiation_frames[15]
+        at16=negotiation_frames[16]
+        selected=next(i for i,row in enumerate(at16["phenomena"]["transitions"]["information_stance_changes"])
+            if row["actor"]=="C" and row["information_record_id"]=="agent:10:23")
+        negotiation_case=experiments.select_phenomenon(negotiation_source,tick=16,
+            kind="information_stance_changes",index=selected,anchor=at16["journal_hash"])
+        self.assertEqual(negotiation_case["before"],before_negotiation)
+        self.assertEqual(negotiation_case["observation"]["before"]["stances"],["endorse"])
+        self.assertEqual(negotiation_case["observation"]["after"]["stances"],["disagree"])
+        initial_groups={g["proposal_record_id"]:g for g in before_negotiation["collectives"]}
+        self.assertEqual(initial_groups[other_group]["treasury"]["available"],2)
+        self.assertEqual(initial_groups[group_id]["treasury"]["available"],0)
+        self.assertTrue(all(initial_groups[key]["status"]=="formed" for key in memberships))
+        self.assertFalse(before_negotiation["organization_network"]["agreements"])
+        agreement_terms={"counterparty":group_id,"purpose":"Share unused workspace resources",
+            "resource_units":1}
+        def negotiation_scenario(propose):
+            def intervention(view,value):
+                actor,tick=view["actor"],view["tick"]
+                own={g["proposal_record_id"]:g for g in view["collectives"]}
+                # Both branches use the same typed, reactive voting policy.
+                # An agreement vote is independent consent, not a pledge.
+                for g in own.values():
+                    for m in g["motions"]:
+                        mid=m["motion_record_id"]
+                        if mid in value["collective_votes"] and m["kind"] in society.collectives.AGREEMENT_KINDS:
+                            value["collective_votes"][mid]["resource_units"]=0
+                # The named receiving member may initiate acceptance of a
+                # positive offered allocation when no other motion is chosen.
+                # D cannot authorize both organizations merely by belonging to both.
+                target=own.get(group_id)
+                if actor=="A" and target is not None and target["can_propose_motion"] and value["collective_motion"] is None:
+                    offers=[r for r in target["agreement_options"]["accept"]
+                        if r["source"]==other_group and r["resource_units"]>0]
+                    if offers:
+                        value["collective_motion"]={"proposal_record_id":group_id,
+                            "kind":"agreement_accept","terms":{"offer_record_id":offers[0]["offer_record_id"]}}
+                if actor=="D" and tick==16:
+                    self.assertTrue(own[other_group]["can_propose_motion"])
+                    value["collective_motion"]={"proposal_record_id":other_group,
+                        "kind":"agreement_offer","terms":dict(agreement_terms)} if propose else None
+            label="offer" if propose else "retain"
+            return scenario("workspace-negotiation-"+label,
+                "D proposes one-unit resource sharing from CD to AD" if propose else
+                "D makes no first-round resource-sharing proposal",intervention)
+        negotiation_artifacts,negotiation_comparison=experiments.run_phenomenon_scenarios(
+            negotiation_source,negotiation_case,bodies=negotiation_bodies,
+            scenarios=[negotiation_scenario(True),negotiation_scenario(False)],rounds=7,received_at=LATER)
+        negotiation_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")}
+            for a in negotiation_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(negotiation_source,negotiation_case,
+            scenarios=negotiation_saved,rounds=7),negotiation_comparison)
+        self.assertEqual(negotiation_source.content_hash,negotiation_source_hash)
+        negotiation_branches=[]
+        for propose,artifact,branch in zip((True,False),negotiation_artifacts,negotiation_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],before_negotiation["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:before_negotiation["receipt_cutoff"]],
+                negotiation_source.records[:before_negotiation["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            self.assertEqual(len(branch["frames"]),8)
+            first_motions=[e for e in branch["frames"][1]["events"] if e["kind"]=="collective.motion.observed"
+                and e["payload"]["proposer"]=="D" and e["payload"]["kind"]=="agreement_offer"]
+            self.assertEqual(len(first_motions),int(propose))
+            if propose:
+                self.assertEqual(first_motions[0]["payload"]["proposal_record_id"],other_group)
+                self.assertEqual(first_motions[0]["payload"]["terms"],agreement_terms)
+            rows=[]
+            for frame in branch["frames"]:
+                network=frame["organization_network"]
+                groups_by_id={g["proposal_record_id"]:g for g in frame["collectives"]}
+                accounts=[g["treasury"] for g in groups_by_id.values()]
+                self.assertEqual(sum(a["transferred_in"] for a in accounts),
+                    sum(a["transferred_out"] for a in accounts))
+                self.assertEqual(sum(a["balance"] for a in accounts),
+                    sum(a["contributed"]-a["spent"] for a in accounts))
+                agreements=[a for a in network["agreements"] if {a["source"],a["target"]}==set(memberships)]
+                motions={m["motion_record_id"]:m for g in groups_by_id.values() for m in g["motions"]}
+                for agreement in agreements:
+                    offer=motions[agreement["offer_record_id"]]
+                    if agreement["resource_transferred"]>0:
+                        accepted=motions[agreement["acceptance_record_id"]]
+                        self.assertEqual(accepted["kind"],"agreement_accept")
+                        self.assertEqual(accepted["terms"]["offer_record_id"],agreement["offer_record_id"])
+                        self.assertEqual(accepted["proposal_record_id"],agreement["target"])
+                        for motion in (offer,accepted):
+                            self.assertEqual(set(motion["votes"]),set(motion["electorate"]))
+                            self.assertTrue(all(v["approve"] and v["resource_units"]==0
+                                for v in motion["votes"].values()))
+                change=frame["phenomena"]["transitions"] if frame["tick"]>15 else None
+                votes=[{"record_id":e["record_id"],**e["payload"]} for e in frame["events"]
+                    if change is not None and e["kind"]=="collective.vote.observed"
+                    and motions[e["payload"]["motion_record_id"]]["kind"] in society.collectives.AGREEMENT_KINDS]
+                self.assertTrue(all(v["resource_units"]==0 for v in votes))
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "organizations":[{"record_id":key,"status":groups_by_id[key]["status"],
+                        "members":groups_by_id[key]["members"],"treasury":groups_by_id[key]["treasury"]}
+                        for key in memberships],
+                    "agreements":agreements,"agreement_votes":votes,
+                    "resource_flows":[r for r in network["resource_flows"]
+                        if {r["source"],r["target"]}==set(memberships)],
+                    "pair_context":next((r["context"] for r in frame["phenomena"]["state"]["organization_pair_contexts"]
+                        if r["organizations"]==memberships),None),
+                    "D_cooperation":sorted({r["target"] if r["source"]=="D" else r["source"]
+                        for r in frame["graphs"]["relation"]["edges"] if "D" in (r["source"],r["target"])}),
+                    "D_directed_trust":[r for r in frame["graphs"]["trust"]["edges"]
+                        if "D" in (r["source"],r["target"])],
+                    "pair_changes":[] if change is None else [r for r in change["organization_pair_changes"]
+                        if r["organizations"]==memberships]})
+            negotiation_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                "initial_offer_record_ids":[e["record_id"] for e in first_motions],"steps":rows})
+        negotiation_study={"actual_model_inference":False,"source_journal_hash":negotiation_source_hash,
+            "source_prefix_hash":before_negotiation["journal_hash"],"case_hash":negotiation_case["case_hash"],
+            "organizations":memberships,"actor":"D","offer_terms":agreement_terms,
+            "fixed_external_ceilings":ceilings,"comparison_hash":negotiation_comparison["comparison_hash"],
+            "intervention":"D initiates an offer or abstains; independent votes and local response policies",
+            "branches":negotiation_branches}
+        print("AGENT_WORKSPACE_NEGOTIATION_STUDY_JSON="+json.dumps(negotiation_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -5401,6 +5526,21 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"membership-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":5,"scenarios":manifest},
+                sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            for name,value in (("negotiation-case.json",negotiation_case),("negotiation-study.json",negotiation_study),
+                    ("negotiation-comparison.json",negotiation_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"negotiation-comparison.html").write_text(render_society_html(negotiation_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in negotiation_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"negotiation-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":7,"scenarios":manifest},
                 sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 

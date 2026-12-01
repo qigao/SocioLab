@@ -709,3 +709,40 @@ another execution. The workbench uses the same historical pair selection.
 Validate against the actual nested experiment branches, preserving the
 original simulated decision policies. No additional state owner or
 resource model is introduced.
+
+## S3f.6: From shared membership to organizational negotiation
+
+Source: [CI #227](https://github.com/qigao/SocioLab/actions/runs/46621022840),
+HEAD `55a90e889ce113352963806f9ee33996b957b237`,
+[artifact 15473825139](https://github.com/qigao/SocioLab/actions/runs/46621022840/artifacts/15473825139).
+The v19 membership experiment retains the comparison hash
+`sha256:8bbbd74092bce0e3ed7abe881c10c1467b3135953a3c5b7b93e269276cee41d3`.
+In the CD branch, the T14 activity was cancelled; C-D retains two available
+units at T15. A-D has zero available units and a pending activity motion
+(agent:15:28). D belongs to both groups, but neither has made a formal
+agreement. At T16 C expresses disagreement (agent:16:21) with the same
+shared-resource norm root agent:10:23 previously endorsed at T15
+(agent:15:26). Use this observed information_stance_changes case to anchor
+the exact T15 fork, not as evidence that the expression causes funding.
+The source journal is
+`sha256:720c034691a23c415e46b5199623fc09ad4705571b22088e0908c6d7e6e76d60`,
+and its T15 prefix anchor is
+`sha256:6ef333572ff6fdbf733b0b1820a5ca62425343f9ab48cd6b88b5a82ce37f0ac5`.
+
+Two independent seven-round continuations change only D's first motion:
+one offers one unit from C-D to A-D, the other abstains. Both use the
+existing matched role/subject/tick reactive policies and fixed external
+ceilings. Agreement ballots carry zero resource pledges, with independent
+approve/reject decisions. A's receiving-side policy can propose acceptance
+of an actual positive offer when its group is eligible and it has not chosen
+another motion. No acceptance, transfer, cooperation edge or eventual
+outcome is imposed. A shared member cannot enact a bilateral agreement
+without both groups' independent authorizations. The existing resolver
+handles concurrent motions, rejection, membership/authority loss and
+actual resource sufficiency. The fixture verifies exact nested prefix,
+initial proposal intervention, recorded votes, conservation, any settled
+transfer's bilateral evidence, and independent replay. Retain case, study,
+comparison and manifest plus journals under negotiation-* in the existing
+artifact. The parent for replay is workspace-dual-membership-CD.json.
+This remains a seeded simulation and local policy experiment, not an LLM
+run, a bounded personal-wealth model or a causal finding.
