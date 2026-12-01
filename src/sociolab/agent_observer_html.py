@@ -50,6 +50,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Information and expressed group opinions</h2><p class="muted">Each row concerns an exact information root and an actual society or organization roster. No observed receipt does not mean ignorance; silence is not assent. Unanimous expression does not establish common knowledge, private belief or an authorized collective decision.</p><div class="scroll"><table><thead><tr><th>Information / scope</th><th>Roster</th><th>Endorse</th><th>Disagree</th><th>Uncertain / mixed</th><th>Received, no expression</th><th>No observed receipt</th><th>Agreement among expressers / all members</th></tr></thead><tbody id="information-profiles"></tbody></table></div></section>
 <section class="panel wide"><h2>Actor evolution sequence</h2><p class="muted">Select the baseline and use the current time as the end. The selected actor's actual changes are shown in order, without a causal claim.</p><div class="row"><label for="sequence-start">Baseline tick</label><input id="sequence-start" type="number" min="0" max="0" value="0" step="1"><a id="sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Dimensions</th><th>Realized changes</th></tr></thead><tbody id="sequence-steps"></tbody></table></div><pre id="sequence-command"></pre></section>
 <section class="panel wide"><h2>Organization pair evolution sequence</h2><p class="muted">Choose two organizations formed at the baseline. Follow the committed pair layers, membership and individual changes through quiet rounds and dissolution; no cause is inferred.</p><div class="row"><label for="organization-sequence-start">Baseline tick</label><input id="organization-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="organization-sequence-pair">Organization pair</label><select id="organization-sequence-pair"></select><a id="organization-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="organization-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Organizations and members</th><th>Observed pair layers</th><th>Member state and changes</th></tr></thead><tbody id="organization-sequence-steps"></tbody></table></div><pre id="organization-sequence-command"></pre></section>
+<section class="panel wide"><h2>Norm persistence and institutional evolution</h2><p class="muted">Choose a norm observed by the selected end tick and a baseline. Silence, expressed support and governing authority are independent observations. Quiet rounds do not expire a norm.</p><div class="row"><label for="norm-sequence-start">Baseline tick</label><input id="norm-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="norm-sequence-root">Norm</label><select id="norm-sequence-root"></select><a id="norm-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="norm-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Reception / latest expressed positions</th><th>New communication</th><th>Governing authority / realized feedback</th></tr></thead><tbody id="norm-sequence-steps"></tbody></table></div><pre id="norm-sequence-command"></pre></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><p id="environment-limits" class="muted"></p><p id="population-transition" class="muted"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter / rule</th><th>State</th><th>Consents</th><th>Current members</th><th>Resource account</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
 <section class="panel wide"><h2>Organization network and agreements</h2><p class="muted">Green links: active bilateral agreements. Blue dashed links: personal membership. Purple links: alliance membership. Amber/red arrows: declared competition/conflict. Resource transfers are historical, not inferred obligations.</p><svg id="organizations-graph" viewBox="0 0 640 300" role="img" aria-label="Organizations and membership" style="width:100%;max-height:300px"></svg><div class="scroll"><table><thead><tr><th>Parties / purpose</th><th>Status</th><th>Transferred / authorized</th><th>Activation / end</th><th>Source evidence</th></tr></thead><tbody id="agreements"></tbody></table></div><h3>Competition and conflict</h3><div class="scroll"><table><thead><tr><th>Source → target / purpose</th><th>Relation</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="organization-stances"></tbody></table></div><h3>Multilateral alliances</h3><div class="scroll"><table><thead><tr><th>Purpose / parties</th><th>Status</th><th>Authorized / current members</th><th>Departure history</th><th>Evidence</th></tr></thead><tbody id="organization-alliances"></tbody></table></div><h3>Observed resource flows</h3><div class="scroll"><table><thead><tr><th>Source → target</th><th>Cumulative transferred units</th><th>Evidence</th></tr></thead><tbody id="organization-flows"></tbody></table></div><h3>Cross-organization joint activities</h3><div class="scroll"><table><thead><tr><th>Activity / parties</th><th>State / approvals</th><th>Reserved ceilings / actual charges</th><th>Attendance</th><th>Evidence</th></tr></thead><tbody id="joint-activities"></tbody></table></div></section>
@@ -422,6 +423,55 @@ function showOrganizationSequence(frame){
  command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
   " --kind organization_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
+function showNormSequence(frame){
+ const input=$("norm-sequence-start"),select=$("norm-sequence-root"),body=$("norm-sequence-steps"),
+  link=$("norm-sequence-link"),command=$("norm-sequence-command"),status=$("norm-sequence-status");
+ const minimum=frames[0].tick,end=frame.tick;
+ input.min=minimum;input.max=Math.max(minimum,end-2);input.disabled=end-minimum<2;
+ let start=Number(input.value);
+ if(!Number.isInteger(start)||start<minimum||start>Number(input.max)){start=minimum;input.value=String(start)}
+ const roots=f=>f.phenomena.state.information_profiles.filter(p=>["norm_proposal","norm_alternative"].includes(p.root_act));
+ const choices=roots(frame).sort((a,b)=>a.information_record_id<b.information_record_id?-1:a.information_record_id>b.information_record_id?1:0);
+ const prior=select.value;select.replaceChildren();
+ for(const p of choices){
+  const option=document.createElement("option");option.value=p.information_record_id;
+  option.textContent=p.root_act.replaceAll("_"," ")+" by "+p.root_sender+" · T"+p.root_tick+" · "+p.information_record_id;
+  select.append(option);
+ }
+ if(Array.from(select.options).some(o=>o.value===prior))select.value=prior;
+ body.replaceChildren();link.hidden=true;command.textContent="";
+ select.disabled=!choices.length||end-start<2;
+ if(select.disabled){status.textContent="Select an end tick with a delivered norm and at least two rounds after the baseline.";return}
+ const key=select.value;
+ for(const f of frames.slice(start-minimum,index+1)){
+  const p=roots(f).find(r=>r.information_record_id===key);
+  if(!p){tableRow(body,["T"+f.tick,"Not yet observed","—","—"]);continue}
+  const state=f.phenomena.state,scope=p.scopes.find(s=>s.scope==="society"),change=f.tick===start?null:f.phenomena.transitions;
+  const institutions=state.norm_institutionalizations.filter(r=>r.norm.record_id===key);
+  const name=id=>f.organization_network.nodes.find(n=>n.id===id)?.name??id;
+  let communication="Baseline state";
+  if(change){
+   const direct=f.speech_acts.filter(m=>m.speech_act_record_id===key).map(m=>m.sender+" → "+m.target+" (proposal)");
+   const relays=change.information_relays.filter(r=>r.root_speech_act_record_id===key).map(r=>r.path[r.path.length-1].sender+" → "+r.path[r.path.length-1].target+" (forward)");
+   const expressions=state.expressed_information_stances.filter(r=>r.information_record_id===key&&r.tick===f.tick).map(r=>r.actor+": "+r.stances.join(" + "));
+   const restatements=change.information_restatements.filter(r=>r.source_information_record_id===key).map(r=>r.actor+" (restatement)");
+   const alternatives=roots(f).filter(r=>r.alternative_to===key&&r.root_tick===f.tick).map(r=>r.root_sender+" (alternative proposal)");
+   const feedback=change.norm_conduct_feedback.filter(r=>r.report.norm.record_id===key&&["report","feedback"].includes(r.phase)).map(r=>r.phase==="report"?r.report.message.sender+" ("+r.report.message.act+")":r.feedback.sender+" ("+r.feedback.act+" on conduct)");
+   communication=[...direct,...relays,...expressions,...restatements,...alternatives,...feedback].join(" · ")||"No new norm communication";
+  }
+  const phases=(change?.norm_institutionalization_changes??[]).filter(r=>r.norm.record_id===key).map(r=>name(r.after.organization)+": "+r.phase.replaceAll("_"," "));
+  const authorities=institutions.map(r=>name(r.organization)+" · "+r.status+(r.governing?" (governing)":" (not governing)")+" · "+r.motion_record_id);
+  tableRow(body,["T"+f.tick,"Received: "+(p.receptions.map(r=>r.actor).join(", ")||"None")+" · "+
+   Object.entries(scope.groups).map(([k,v])=>k.replaceAll("_"," ")+": "+(v.join(", ")||"None")).join(" · "),
+   communication,[...authorities,...phases].join(" · ")||"No norm-linked authority"]);
+ }
+ status.textContent="T"+start+"–T"+end+" · "+(end-start+1)+" committed observations · Silence is not expiration";
+ if(comparison)return;
+ const item=select.selectedIndex,query=new URLSearchParams({tick:String(end),kind:"norm_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
+ link.href="/case?"+query;link.hidden=!live;
+ command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+  " --kind norm_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
+}
 function showInstitutions(frame){
  const body=$("institutions");body.replaceChildren();$("public-context").textContent=frame.public_context?"Public context: "+frame.public_context.description+" · "+frame.public_context.evidence_record_id:"No new public context recorded.";
  $("population-transition").textContent=frame.population_transition?"Population boundary: entered "+(frame.population_transition.arrivals.join(", ")||"none")+" · departed "+(frame.population_transition.departures.join(", ")||"none")+" · "+frame.population_transition.evidence_record_ids.join(", "):"";
@@ -565,7 +615,7 @@ function drawScenarios(){
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
-function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInformationProfiles(f);showSequence(f);showOrganizationSequence(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
+function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInformationProfiles(f);showSequence(f);showOrganizationSequence(f);showNormSequence(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}
@@ -573,7 +623,7 @@ $("prev").addEventListener("click",()=>{historyMode();pause();jump(index-1)});
 $("next").addEventListener("click",()=>{historyMode();pause();jump(index+1)});
 $("play").addEventListener("click",()=>{historyMode();if(timer!==null){pause();return}if(index===frames.length-1)jump(0);$("play").textContent="Pause";timer=setInterval(()=>{if(index===frames.length-1){pause();return}jump(index+1)},850)});
 tick.addEventListener("input",()=>{historyMode();pause();jump(Number(tick.value))});
-actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);$("case-select").addEventListener("change",selectCase);$("sequence-start").addEventListener("change",()=>showSequence(frames[index]));$("organization-sequence-start").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("organization-sequence-pair").addEventListener("change",()=>showOrganizationSequence(frames[index]));render();
+actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);$("case-select").addEventListener("change",selectCase);$("sequence-start").addEventListener("change",()=>showSequence(frames[index]));$("organization-sequence-start").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("organization-sequence-pair").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("norm-sequence-start").addEventListener("change",()=>showNormSequence(frames[index]));$("norm-sequence-root").addEventListener("change",()=>showNormSequence(frames[index]));render();
 if(live){
  $("live-controls").hidden=false;
  $("follow").addEventListener("change",()=>{if($("follow").checked){pause();jump(frames.length-1)}});

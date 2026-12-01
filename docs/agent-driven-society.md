@@ -488,3 +488,20 @@ organizations concurrently; no semantic incompatibility, inferred
 institutional transfer, automatic adoption, or cooperation edge follows.
 Only actual deliveries or changed observed context produce transitions.
 No new state owner, model, prediction, or evaluation is added.
+
+## S3d.6: Norm persistence and institutional evolution
+
+A researcher-selected norm_sequence reuses committed observation frames.
+Select the exact norm root from the end frame, and an earlier baseline
+(which may precede the proposal). Every observed tick is retained.
+Before the proposal the norm is not yet observed. The baseline contributes
+state, not new activity. Direct delivery, exact forwards, repeated explicit
+stance expressions, restatements, linked alternatives and actual conduct
+reports/feedback are separated from later follow-up observations. A quiet
+communication round does not erase earlier expressed positions, prove
+private belief, or cause normative expiration. Independent governing
+intervals are determined by actual constitution adoption and replacement
+or dissolution; an interval already active at the baseline is marked,
+and an interval still active at the end is open, not predicted. The
+observer schema and society owner remain unchanged. No new persistence,
+model, expiration threshold, or normative scoring is introduced.

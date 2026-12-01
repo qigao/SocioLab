@@ -442,3 +442,17 @@ a dual member's subsequent actual delivery. Historical receipt context is
 retained when the person leaves. Quiet rounds, exact replay, historical
 selection and independent experiment prefixes are checked. The workbench
 exposes exposure and independent governing authority separately.
+
+## S3d.6: Norm persistence interval cases
+
+Use `norm_sequence` with an explicit baseline and at least two subsequent
+committed rounds. The index identifies a norm_proposal or norm_alternative
+in sorted information record ID order at the end tick. The existing
+case/fork contract and CLI/live endpoint are reused. The workbench shows
+reception and latest expression buckets, new communication and actual
+authority separately. The evidence case retains exact start/end anchors,
+clipped authority intervals and every quiet frame. Extend the constitution
+fixture to distinguish repeated endorsement, subsequent disagreement by
+all prior endorsers, continued formal authority and activity under that
+constitution, and eventual independent replacement. Validate historical
+selection, baseline clipping, exact fork and invalid norm index.
