@@ -2766,6 +2766,20 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(ended["after"]["alliances"],[])
         self.assertEqual(ended["after"]["stances"],[])
         self.assertEqual(ended["relationship_changes"],[])
+        from sociolab import agent_experiments as experiments
+        from itertools import combinations
+        ordered_pairs=list(combinations(sorted(n["id"] for n in networks[2]["nodes"]),2))
+        chosen=tuple(conflict["organizations"])
+        interval=experiments.select_phenomenon(journal,tick=12,kind="organization_sequence",
+            index=ordered_pairs.index(chosen),anchor=frames[12]["journal_hash"],start_tick=2)
+        steps={s["tick"]:s for s in interval["observation"]["steps"]}
+        self.assertIsNone(steps[2]["pair_context"])
+        self.assertEqual(steps[8]["pair_change"],conflict)
+        self.assertEqual(steps[8]["pair_context"]["alliances"],[networks[8]["alliances"][0]["offer_record_id"]])
+        self.assertIsNone(steps[9]["pair_change"])
+        self.assertEqual(steps[9]["pair_context"],steps[8]["pair_context"])
+        self.assertEqual(steps[10]["pair_change"],ended)
+        self.assertIsNone(steps[10]["pair_context"])
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="A")
             for f in frames[:10]],[0]*9+[2])
         self.assertEqual(networks[10]["alliances"][0]["status"],"active")
@@ -4367,6 +4381,35 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(case["observation"],joined)
         self.assertEqual(case["before"],frames[11])
         self.assertEqual(case["after"],frames[12])
+        selector={"tick":21,"kind":"organization_sequence","index":0,
+            "anchor":frames[21]["journal_hash"],"start_tick":10}
+        interval=experiments.select_phenomenon(journal,**selector)
+        self.assertEqual(interval["observation"]["organizations"],pair_ids)
+        steps={s["tick"]:s for s in interval["observation"]["steps"]}
+        self.assertEqual(list(steps),list(range(10,22)))
+        self.assertIsNone(steps[10]["pair_context"])
+        self.assertEqual(steps[10]["member_evolution"],[])
+        self.assertEqual(steps[12]["pair_context"],joined["after"])
+        self.assertEqual(steps[12]["pair_change"],joined)
+        self.assertTrue(any(s["actor"]=="C" and s["personal_changes"]["behavior"]["after"]==2
+            for s in steps[12]["member_evolution"]))
+        self.assertIsNone(steps[14]["pair_change"])
+        self.assertEqual(steps[14]["pair_context"],steps[13]["pair_context"])
+        self.assertIsNone(steps[21]["pair_context"])
+        self.assertEqual(steps[21]["pair_change"],dissolved)
+        self.assertEqual(next(g for g in steps[21]["organizations"] if g["name"]=="library")["status"],"dissolved")
+        self.assertEqual(interval["before"],frames[10])
+        self.assertEqual(interval["after"],frames[21])
+        self.assertEqual(interval["intermediate_frames"],frames[11:21])
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,interval,
+            run_id="fictional-organization-sequence-fork",bodies=bodies)
+        self.assertEqual(fork.records,journal.records[:frames[10]["receipt_cutoff"]])
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        with self.assertRaisesRegex(ValueError,"formed baseline pair"):
+            experiments.select_phenomenon(journal,**{**selector,"index":1})
+        with self.assertRaisesRegex(ValueError,"formed baseline pair"):
+            experiments.select_phenomenon(journal,**{**selector,"start_tick":0})
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         forged=journal.to_dict()
         withdrawal=next(r for r in forged["records"] if r["kind"]=="collective.response.observed"
@@ -4377,6 +4420,8 @@ class AgentSocietyTest(unittest.TestCase):
         html=render_society_html(report)
         self.assertIn("Open membership admissions",html)
         self.assertIn("Organization pair evolution",html)
+        self.assertIn("Organization pair evolution sequence",html)
+        self.assertIn("--kind organization_sequence",html)
         summary={"actual_model_inference":False,"ticks":[f["tick"] for f in frames],
             "studio_members":[group(t,"studio")["members"] for t in range(1,23)],
             "library_members":[group(t,"library")["members"] for t in range(1,23)],

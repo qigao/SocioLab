@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v27"
+SCHEMA="sociolab.agent-society-observation.v28"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -652,13 +652,15 @@ def _organization_pair_context(frame):
                     "target_organizations":sorted(right&{a,b})})
     for value in pairs.values():
         value["personal_connections"].sort(key=lambda e:(e["layer"],e["source"],e["target"]))
-    return pairs
+    return [{"organizations":list(pair),"context":pairs[pair]} for pair in sorted(pairs)]
 
 
 def _organization_pair_changes(previous,frame):
     """Separate changing pair context from actual individual relationships."""
-    before=_organization_pair_context(previous)
-    after=_organization_pair_context(frame)
+    before={tuple(row["organizations"]):row["context"]
+        for row in previous["phenomena"]["state"]["organization_pair_contexts"]}
+    after={tuple(row["organizations"]):row["context"]
+        for row in frame["phenomena"]["state"]["organization_pair_contexts"]}
     transitions=frame["phenomena"]["transitions"]
     empty={"shared_members":[],"agreements":[],"stances":[],"alliances":[],
         "resource_flows":[],"personal_connections":[]}
@@ -733,6 +735,7 @@ def _frame(dataset,tick,records,history,replay):
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
             "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
             for r in records]}
+    phenomena["state"]["organization_pair_contexts"]=_organization_pair_context(frame)
     if previous is not None:
         phenomena["transitions"]["organization_formations"]=_formation_contexts(history,frame)
         phenomena["transitions"]["organization_activity_feedback"]=_activity_feedback(previous,frame)

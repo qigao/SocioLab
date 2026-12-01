@@ -340,3 +340,24 @@ changes and population boundaries. Membership can alter cross-organization
 context without altering a personal tie; dissolution can remove the
 projection while the relationship survives. No aggregate score, inferred
 formal relation or cause is assigned. The original resolver is unchanged.
+
+## S3c.5: Organization pair trajectories and member evolution
+
+Observation v28 materializes the same sparse pair context once per
+committed frame; adjacent changes and interval observations reuse it.
+A researcher selects two organizations already formed at the baseline,
+ordered by their original formation record IDs. The interval retains
+each committed frame, including quiet rounds, active and dissolved
+organization status, actual rosters, pair layers, and each current
+member's declared state. A missing pair context means no connection
+in the six observed layers, not missing coverage. Dissolution does not
+erase historical transfers or the organizations' original identities.
+
+Member evolution includes the union of preceding and current members
+for each step, with membership and population changes separately
+reported. It can include an actor's interactions outside the selected
+pair; it does not imply an organization caused that behavior. Joint
+activity feedback is scoped to actual executions involving both parties,
+including next-round observations. The baseline is state only; its
+preceding transition is outside the selected interval. No score,
+policy, model evaluation or additional persistence is introduced.
