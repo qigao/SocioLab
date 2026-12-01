@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v26"
+CASE="sociolab.society-phenomenon-case.v27"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -69,6 +69,41 @@ def _sequence(frames,start,tick,index):
         raise ValueError("sequence requires changes across two dimensions and distinct ticks")
     return {"actor":actor,"start_tick":start,"end_tick":tick,"dimensions":dimensions,
         "steps":steps,"meaning":"ORDERED_OBSERVED_CHANGES_NOT_CAUSAL_PATH"}
+
+
+def _pair_connection_changes(previous,frame,pair_change):
+    """Link changed pair context to actual individual ties at both instants."""
+    if pair_change is None or "personal_connections" not in pair_change["changed_layers"]:
+        return []
+    def key(row):
+        return row["layer"],row["source"],row["target"]
+    before={key(r):r for r in pair_change["before"]["personal_connections"]}
+    after={key(r):r for r in pair_change["after"]["personal_connections"]}
+    def edges(observation):
+        result={}
+        for layer,graph in (("cooperation","relation"),("trust","trust")):
+            for row in observation["graphs"][graph]["edges"]:
+                a,b=row["source"],row["target"]
+                if layer=="cooperation":
+                    a,b=sorted((a,b))
+                result[layer,a,b]=row
+        return result
+    old_edges,new_edges=edges(previous),edges(frame)
+    changes={key(r):r for r in pair_change["relationship_changes"]}
+    result=[]
+    for identity in sorted(before.keys()|after.keys()):
+        old,new=before.get(identity),after.get(identity)
+        if old==new:
+            continue
+        layer,a,b=identity
+        result.append({"layer":layer,"source":a,"target":b,
+            "before_context":old,"after_context":new,
+            "before_edge":old_edges.get(identity),"after_edge":new_edges.get(identity),
+            "relationship_change":changes.get(identity),
+            "membership_changes":[r for r in pair_change["membership_changes"] if r["person"] in (a,b)],
+            "population_arrivals":[p for p in pair_change["population_arrivals"] if p in (a,b)],
+            "population_departures":[p for p in pair_change["population_departures"] if p in (a,b)]})
+    return result
 
 
 def _organization_sequence(frames,start,tick,index):
@@ -256,6 +291,10 @@ def _organization_sequence(frames,start,tick,index):
             "affiliations":sorted(m["organization"] for m in network["memberships"] if m["person"]==a),
             "pair_ballots":ballots.get(a,[]),"pair_credited_contributions":credits.get(a,[]),
             "participation":participation.get(a,[])} for a in sorted(scope)]
+        pair_change=None if change is None else next((row for row in change["organization_pair_changes"]
+            if row["organizations"]==pair),None)
+        connection_changes=[] if change is None else _pair_connection_changes(
+            frames[frame["tick"]-first-1],frame,pair_change)
         left,right=(set(g["members"]) for g in groups)
         steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
             "member_commitments":member_commitments,
@@ -272,8 +311,7 @@ def _organization_sequence(frames,start,tick,index):
             "other_member_membership_changes":other_membership_changes,
             "other_member_formation_refs":other_formation_refs,
             "other_member_norm_exposures":other_norm_exposures,
-            "pair_change":None if change is None else next((row for row in change["organization_pair_changes"]
-                if row["organizations"]==pair),None),
+            "pair_change":pair_change,"pair_connection_changes":connection_changes,
             "member_evolution":[] if change is None else [s for s in change["actor_evolution"]
                 if s["actor"] in scope],
             "membership_changes":[] if change is None else [m for m in change["organization_membership_changes"]
