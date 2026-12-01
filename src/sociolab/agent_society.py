@@ -370,8 +370,8 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     execute in a normal round. No synthetic withdrawal votes or graph writes.
     """
     tick=max(r["occurred_at"] for r in dataset.records)+1
-    replay=SocietyReplay() if _replay is None else _replay
-    before=replay.observe(dataset,tick-1)
+    observe=observe_society if _replay is None else _replay.observe
+    before=observe(dataset,tick-1)
     known,active=population.roster(dataset.as_known())
     following=population.validate_transition(known,active,arrivals,departures)
     for value in arrivals.values():
@@ -408,7 +408,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     updated=ingest_records(dataset,raw,received_at=received_at)
     # Resolve the resulting boundary through the same canonical replay before
     # exposing a new journal to callers.
-    replay.observe(updated,tick)
+    observe(updated,tick)
     audit["journal_hash"]=updated.content_hash
     return updated,audit,dict(bodies)
 
@@ -453,8 +453,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     memory=_message_memory(dataset,bodies,actors)
     before_tick=max(r["occurred_at"] for r in records)
     tick=before_tick+1
-    replay=SocietyReplay() if _replay is None else _replay
-    before=replay.observe(dataset,before_tick)
+    observe=observe_society if _replay is None else _replay.observe
+    before=observe(dataset,before_tick)
     organization_context=collectives.organization_relations.public_context(before["organization_network"])
     advice=collectives.organization_strategy.recommend(organization_policy,before["collectives"],
         before,tick,public_context,organization_context)

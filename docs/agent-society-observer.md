@@ -294,3 +294,16 @@ No private message bodies or run evidence enter the observation. Exported
 JSON remains a standalone observation and research-case input, not a second
 run-state persistence path. The SQL file itself contains private evidence;
 do not share the database as a public export.
+
+
+### Incremental organization replay (S2b.6d.3a)
+
+The read-only observer retains a derived organization replay owner in
+addition to its previously published frames. Both historical rebuild and
+live catch-up call the same organization batch resolver. A closed tick is
+resolved once per continuous observer lineage; a new multi-tick suffix is
+staged and only becomes current when all requested frames pass admission.
+An invalid tail does not modify earlier organization state or frames.
+Exact historical network/treasury/authority evidence and frame hashes are
+preserved. General network snapshot construction still materializes from
+the canonical journal and is not yet fully incremental.

@@ -608,7 +608,8 @@ class CollectiveReplay:
     def fork(self):
         other=CollectiveReplay()
         other._records=self._records
-        other._groups=deepcopy(self._groups)
+        # refresh uses copy-on-write; no resolver mutates this retained state.
+        other._groups=self._groups
         other._tick=self._tick
         return other
 
@@ -627,12 +628,12 @@ class CollectiveReplay:
             rows=list(batch)
             if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
                 raise ValueError("collective replay requires consecutive append-only rounds")
-            _apply_round(groups,at,rows)
+            _apply_round(groups,at,deepcopy(rows))
             expected+=1
         if expected!=tick+1:
             raise ValueError("collective replay tick does not match its event suffix")
         self._groups=groups
-        self._records=records
+        self._records=(*self._records,*deepcopy(tail))
         self._tick=tick
         return _materialize(groups)
 
