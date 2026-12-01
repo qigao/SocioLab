@@ -134,7 +134,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
-    "cooperation_circle_changes","organization_formations"];
+    "cooperation_circle_changes","organization_formations","organization_activity_feedback"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -222,6 +222,16 @@ function showPhenomena(frame){
     " · Prior founder ties: "+context.founder_ties.length+
     " · Acceptance records: "+item.acceptances.map(a=>a.actor+" T"+a.tick).join(", ")+
     " · Coattendance: "+item.coattendance.length+" · Goal changes: "+item.founder_goal_changes.length]);
+  }
+  for(const item of change.organization_activity_feedback){
+   const a=item.execution;
+   const structure=item.party_structure.map(p=>p.organization+": "+p.before.cooperation_ties.length+" → "+
+    p.after.cooperation_ties.length+" ties · "+p.before.circle_overlaps.length+" → "+p.after.circle_overlaps.length+" circle overlaps").join(" / ");
+   tableRow(body,["Collective activity feedback · "+a.activity_type+" · "+item.phase.replaceAll("_"," "),
+    "Executed T"+a.tick+" · "+a.authority_kind+" · "+a.status+" · Attended: "+(a.attended.join(", ")||"None")+
+    " · Invited: "+a.invited.join(", ")+" · Cooperation actions: "+a.cooperation_actions.length+
+    " · Member changes: "+item.member_changes.length+" · Relationship changes: "+item.relationship_changes.length+
+    " · "+structure+" · Temporal observation, not an attributed effect"]);
   }
   for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);

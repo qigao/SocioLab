@@ -320,3 +320,21 @@ Tests verify source participation and acceptance records, goal changes,
 proposal/formation anchors, exact replay, historical selection, and an
 alternative that declines to propose. Cancelled proposals are not reported
 as formations. No real-model or empirical causality claim is made.
+
+## S3c.3: Collective activity feedback cases
+
+The organization_activity_feedback selector exposes an execution phase and
+one next-round phase after the subsequent round actually commits. Quiet
+follow-ups, cancelled offers and activities without mutual cooperation are
+retained rather than treated as missing or failed observations. An activity
+case starts just before execution, preserving the actual authority already
+committed at that point; a follow-up case also includes the execution frame.
+Alternative executions may change attendance and personal choices, not
+retroactively change the inherited authorization. No future outcomes are
+included in an execution observation. The existing case/fork API is reused.
+
+The existing deterministic governance, joint-activity and delegation tests
+exercise resource-denied attendance, partial and empty participation,
+internal and cross-organization cooperation, repeated delegated execution,
+next-round declared behavior changes, exact replay and anchored experiment
+selection. The association is temporal, not an identified causal effect.

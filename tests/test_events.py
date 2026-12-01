@@ -2251,6 +2251,29 @@ class AgentSocietyTest(unittest.TestCase):
             "balance":4,"available":4,"frozen":False})
         self.assertEqual(audits[6]["activities"][0]["denied"],[
             {"actor":"C","reason":"RESOURCE_BUDGET"}])
+        feedback=lambda tick:frames[tick]["phenomena"]["transitions"]["organization_activity_feedback"]
+        self.assertEqual([f["tick"] for f in frames[1:] if feedback(f["tick"])],[7,8,14,15])
+        first=feedback(7)[0]
+        self.assertEqual(first["phase"],"execution")
+        self.assertEqual(first["execution"]["authority_kind"],"activity")
+        self.assertEqual(first["execution"]["authority_record_id"],groups[7]["motions"][0]["motion_record_id"])
+        self.assertEqual(first["execution"]["execution_record_id"],groups[7]["motions"][0]["execution_record_id"])
+        self.assertEqual([(m["actor"],m["attendance"]) for m in first["execution"]["members"]],
+            [("A","attended"),("B","attended"),("C","not_attended")])
+        self.assertEqual([(r["source"],r["target"]) for r in first["execution"]["cooperation_actions"]],
+            [("A","B"),("B","A")])
+        relation=first["relationship_changes"][0]
+        self.assertEqual((relation["source"],relation["target"],relation["attendance_context"]),
+            ("A","B","both_attended"))
+        self.assertEqual(relation["shared_organizations"],[groups[7]["proposal_record_id"]])
+        self.assertEqual(first["party_structure"][0]["before"]["cooperation_ties"],[])
+        self.assertEqual(len(first["party_structure"][0]["after"]["cooperation_ties"]),1)
+        self.assertEqual(feedback(8)[0]["phase"],"next_round")
+        self.assertEqual(feedback(8)[0]["execution"],first["execution"])
+        self.assertEqual(feedback(8)[0]["relationship_changes"],[])
+        self.assertEqual(feedback(14)[0]["execution"]["attended"],["A"])
+        self.assertEqual(feedback(14)[0]["execution"]["cooperation_actions"],[])
+        self.assertEqual(feedback(14)[0]["relationship_changes"],[])
         self.assertEqual(groups[9]["motions"][1]["status"],"rejected")
         self.assertEqual(groups[11]["motions"][2]["status"],"cancelled_membership")
         self.assertEqual(groups[11]["members"],["A","C"])
@@ -2914,6 +2937,40 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(joint(19)[1]["status"],"executed")
         self.assertEqual(joint(19)[1]["attended"],[])
         self.assertEqual(joint(19)[1]["resource_used"],0)
+        feedback=lambda tick:frames[tick]["phenomena"]["transitions"]["organization_activity_feedback"]
+        cross=feedback(14)[0]
+        self.assertEqual(cross["execution"]["authority_kind"],"joint_activity_offer")
+        self.assertEqual(cross["execution"]["attended"],["A","C"])
+        self.assertEqual(len(cross["execution"]["organizations"]),2)
+        self.assertEqual(cross["relationship_changes"][0]["shared_organizations"],[])
+        self.assertEqual(cross["relationship_changes"][0]["attendance_context"],"both_attended")
+        self.assertEqual([p["after"]["cooperation_ties"] for p in cross["party_structure"]],[[],[]])
+        later=feedback(15)[0]
+        self.assertEqual(later["phase"],"next_round")
+        self.assertEqual(later["execution"]["tick"],14)
+        self.assertEqual(later["member_changes"][0]["actor"],"C")
+        self.assertEqual(later["member_changes"][0]["attendance"],"attended")
+        self.assertEqual(later["member_changes"][0]["personal_changes"]["behavior"]["after"],3)
+        empty=feedback(19)[0]
+        self.assertEqual(empty["execution"]["status"],"cancelled")
+        self.assertEqual(empty["execution"]["attended"],[])
+        self.assertEqual(empty["execution"]["resource_used"],0)
+        self.assertEqual(empty["execution"]["cooperation_actions"],[])
+        self.assertEqual(feedback(20)[0]["execution"],empty["execution"])
+        self.assertEqual([f["tick"] for f in frames[21:] if feedback(f["tick"])],[])
+        from sociolab import agent_experiments as experiments
+        candidate=next(c for c in experiments.discover_phenomena(journal)["candidates"]
+            if c["kind"]=="organization_activity_feedback" and c["tick"]==15)
+        case=experiments.select_phenomenon(journal,**{k:candidate[k] for k in ("tick","kind","index","anchor")})
+        self.assertEqual(case["observation"],later)
+        self.assertEqual(case["before"],frames[13])
+        self.assertEqual(case["intermediate_frames"],[frames[14]])
+        self.assertEqual(case["after"],frames[15])
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-joint-activity-feedback-fork",bodies=bodies)
+        self.assertEqual(fork.records,journal.records[:frames[13]["receipt_cutoff"]])
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
         self.assertEqual(accounts(19),accounts(14))
         self.assertEqual([a["status"] for a in joint(32)],
             ["executed","executed","unfunded","declined","cancelled_relation"])
@@ -2936,6 +2993,7 @@ class AgentSocietyTest(unittest.TestCase):
             observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Cross-organization joint activities",html)
+        self.assertIn("Collective activity feedback",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
             "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
             "activities":joint(32),"accounts":accounts(32),
@@ -3339,6 +3397,20 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(mandates(12)[0]["status"],"exhausted")
         self.assertEqual(mandates(12)[0]["spent_units"],6)
         self.assertEqual([v["resource_used"] for v in mandates(12)[0]["delegated_executions"]],[4,0,2])
+        feedback=lambda tick:frames[tick]["phenomena"]["transitions"]["organization_activity_feedback"]
+        delegated=[item for tick in range(1,32) for item in feedback(tick)
+            if item["phase"]=="execution" and item["execution"]["authority_kind"]=="mandate_grant"]
+        self.assertEqual([item["execution"]["tick"] for item in delegated],[10,11,12,15,16])
+        self.assertEqual(delegated[0]["execution"]["authority_record_id"],mandates(9)[0]["motion_record_id"])
+        self.assertEqual(delegated[0]["execution"]["attended"],["A","B"])
+        self.assertEqual(delegated[1]["execution"]["status"],"cancelled")
+        self.assertEqual(delegated[1]["execution"]["cooperation_actions"],[])
+        later=next(item for item in feedback(11) if item["phase"]=="next_round")
+        self.assertEqual(later["execution"],delegated[0]["execution"])
+        self.assertEqual(later["member_changes"][0]["actor"],"B")
+        self.assertEqual(later["member_changes"][0]["personal_changes"]["behavior"]["after"],2)
+        self.assertEqual(delegated[2]["execution"]["attended"],["C"])
+        self.assertEqual(delegated[2]["execution"]["cooperation_actions"],[])
         self.assertEqual(group(16)["treasury"]["balance"],4)
         self.assertEqual(mandates(16)[1]["status"],"revoked")
         self.assertEqual(mandates(16)[1]["spent_units"],2)
