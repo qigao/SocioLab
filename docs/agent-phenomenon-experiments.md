@@ -239,3 +239,19 @@ IDs, endpoints and ticks. Independent equal-content utterances remain
 separate roots. The HTML workbench displays the delivered chain; private
 message bodies do not enter case/report exports. A subsequent behavioral
 change is a separate observation, not automatically inferred adoption.
+
+
+## S3b.2 — Expressed opinion changes and restatement cases
+
+The existing selector and workbench expose information_stance_changes
+and information_restatements. A stance case includes exact before/after
+delivered expression sets, reference and speech record IDs, and audiences.
+An information root follows only exact forwarding links; a restated
+message has a new root with explicit source evidence, not an inferred
+equivalent idea. Actor evolution sequences can include a stance revision
+even if numerical behavior and goals are unchanged. No private message
+text enters the report. The six-round deterministic fixture covers
+first expression, disagreement, changed and simultaneous stances,
+repeated unchanged stance, silence, a distinct restatement and its
+later relay, blocked delivery, and independent trust/behavior updates.
+These are observed fictional acts, not empirical belief measurements.

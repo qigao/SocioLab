@@ -998,3 +998,36 @@ an acceptance, a new proposal, an inferred endorsement or forced spread.
 Normal contact and attendance admission still applies. Failed delivery
 does not become memory. Only the original content-addressed body is
 needed. No storage provider or propagation model is added.
+
+
+### S3b.2 — Expressed information stance and restatement
+
+Personal agents may choose endorse, disagree or uncertain to communicate
+their own explicit stance on an earlier received message, or restate
+to express new wording. All four bind the exact received speech-act ID
+and preserve its topic. Ordinary contact admission determines delivery;
+blocked intentions do not enter observation or recipient memory. A
+proposal response remains a separate accept/reject/counterproposal
+contract. Forward remains exact retransmission, while restate requires
+different text and may use another language. The restatement is an
+independent new information root linked to its source; the observer
+does not assert semantic equivalence.
+
+The observer records latest delivered expression sets by active actor
+and exact information root. Only forward chains resolve to the same
+root. A restatement or a stance expression has its own content and
+is not silently identified with the claim it references. A stance
+revision is a changed set of expressed stance acts; simultaneous
+different expressions retain every exact record and audience rather
+than a last-write-wins label. Repeating the same set updates its
+evidence but is not a revision. Silence creates no new stance, and
+population departure does not invent a reversal. These are public
+speech observations, not inferred private beliefs.
+
+Information stance changes contribute to the existing actor evolution
+steps as observed personal expressions. Numeric behavior, goals, trust,
+cooperation, membership and conflict remain independently chosen and
+resolved. Source revision/round audit v21, LLM config/run v22 and
+observer v22 replace the preceding contracts without a compatibility
+layer. No new storage, semantic classifier, forced diffusion model or
+model evaluation is introduced.

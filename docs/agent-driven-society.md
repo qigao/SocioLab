@@ -217,3 +217,16 @@ delivery does not establish belief adoption or automatically change
 behavior, trust, cooperation or membership. Deterministic experiments
 compare realized relay and capacity-blocked alternatives; no predictive
 diffusion model, ranking, or automatic causal claim is added.
+
+
+### S3b.2 — Expression, disagreement and information transformation
+
+Receiving or forwarding information does not imply acceptance. Agents
+choose explicit endorsement, disagreement, uncertainty and new wording
+through their existing speech actions. The observer retains the exact
+reference chain and compares delivered stance expressions over time;
+multiple simultaneous expressions are preserved. Restatement links a
+new expression to its source without assuming semantic identity. An
+actor's declared behavior, relationship and organization decisions
+remain independent. The researcher can select and investigate actual
+stance changes and restatements through the existing phenomenon cases.

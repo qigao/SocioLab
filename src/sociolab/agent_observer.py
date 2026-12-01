@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v21"
+SCHEMA="sociolab.agent-society-observation.v22"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -75,7 +75,7 @@ def _organization_transitions(current,previous,personal,behavior_changes):
         "simultaneous_membership_behavior_changes":joint,"environment_changes":environment_changes}
 
 
-def _actor_evolution(personal,previous,records,cooperation,trust,member_changes):
+def _actor_evolution(personal,previous,records,cooperation,trust,member_changes,stance_changes):
     """Describe committed cross-dimensional changes, never an inferred effect."""
     old={p["actor"]:p for p in previous["personal"]}
     new={p["actor"]:p for p in personal}
@@ -125,11 +125,12 @@ def _actor_evolution(personal,previous,records,cooperation,trust,member_changes)
                     goals.append({"actor":actor,**change})
         ties=[e for e in relationships if actor in (e["source"],e["target"])]
         affiliations=[m for m in member_changes if m["person"]==actor]
-        dimensions=[name for name,present in (("behavior",changed),
+        expressions=[c for c in stance_changes if c["actor"]==actor]
+        dimensions=[name for name,present in (("behavior",changed or expressions),
             ("relationships",ties),("organization",affiliations)) if present]
         if dimensions:
             steps.append({"actor":actor,"dimensions":dimensions,"personal_changes":changed,
-                "relationship_changes":ties,"membership_changes":affiliations,
+                "stance_changes":expressions,"relationship_changes":ties,"membership_changes":affiliations,
                 "cooperation_degree":{"before":old[actor]["cooperation_degree"],
                     "after":new[actor]["cooperation_degree"]}})
     # Store each actor's observed change once. Same-tick coevolution is
@@ -137,7 +138,7 @@ def _actor_evolution(personal,previous,records,cooperation,trust,member_changes)
     return {"goal_changes":goals,"relationship_changes":relationships,"actor_evolution":steps}
 
 
-def _phenomena(graph,personal,previous,observed,records,changes,trust_changes):
+def _phenomena(graph,personal,previous,observed,records,changes,trust_changes,information):
     """Describe observable changes; no ranking, causal attribution or forecast."""
     components=sorted(sorted(group) for group in nx.connected_components(graph))
     bridges=sorted(sorted(edge) for edge in nx.bridges(graph))
@@ -149,7 +150,8 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes):
     state={"components":components,"bridges":bridges,"articulation_points":articulation,
         "isolated_actors":isolates,
         "behavior_distribution":[{"level":level,"count":values.count(level)} for level in range(5)],
-        "behavior_pairwise_absolute_distance":{"sum":distance,"pair_count":pairs}}
+        "behavior_pairwise_absolute_distance":{"sum":distance,"pair_count":pairs},
+        "expressed_information_stances":information["state"]}
     transitions=None
     if previous is not None:
         old=previous["phenomena"]["state"]
@@ -188,39 +190,85 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes):
             "population_changes":([observed["population_transition"]]
                 if observed["population_transition"] is not None else [])}
         transitions.update(_organization_transitions(observed,previous,personal,behavior_changes))
+        transitions.update(information["transitions"])
         transitions.update(_actor_evolution(personal,previous,records,changes,trust_changes,
-            transitions["organization_membership_changes"]))
+            transitions["organization_membership_changes"],transitions["information_stance_changes"]))
     return {"state":state,"transitions":transitions,
         "component_meaning":"CONNECTED_COMPONENT_NOT_INFERRED_SOCIAL_COMMUNITY",
         "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
 
 
-def _information_relays(dataset,speech):
-    """Trace only explicit delivered forwards, never textual similarity."""
-    forwards=[m for m in speech if m["act"]=="forward"]
-    if not forwards:
-        return []
-    by_id={r["record_id"]:r for r in dataset.records}
-    result=[]
-    for message in forwards:
-        key=message["speech_act_record_id"]
-        path=[]
-        while True:
-            record=by_id[key]
-            payload=record["payload"]
-            content=by_id[payload["content_record_id"]]["payload"]
-            interaction=by_id[content["interaction_record_id"]]["payload"]
-            path.append({"tick":record["occurred_at"],"speech_act_record_id":key,
-                "sender":interaction["actor"],"target":interaction["target"],"act":payload["act"]})
-            if payload["act"]!="forward":
-                break
-            key=payload["reference_record_id"]
-        path.reverse()
-        result.append({"root_speech_act_record_id":path[0]["speech_act_record_id"],
-            "content_hash":message["content_hash"],"topic":message["topic"],
-            "language":message["language"],"forward_count":len(path)-1,
-            "path":path,"meaning":"EXPLICIT_DELIVERED_RETRANSMISSION_NOT_BELIEF_ADOPTION"})
-    return result
+def _relay_path(by_id,key):
+    """Follow only exact retransmissions; new wording starts a new root."""
+    path=[]
+    while True:
+        record=by_id[key]
+        payload=record["payload"]
+        content=by_id[payload["content_record_id"]]["payload"]
+        interaction=by_id[content["interaction_record_id"]]["payload"]
+        path.append({"tick":record["occurred_at"],"speech_act_record_id":key,
+            "sender":interaction["actor"],"target":interaction["target"],"act":payload["act"]})
+        if payload["act"]!="forward":
+            break
+        key=payload["reference_record_id"]
+    path.reverse()
+    return path
+
+
+def _information_observations(dataset,speech,previous,actors):
+    """Derive delivered expressions, not private beliefs or semantic equivalence."""
+    active=set(actors)
+    latest={} if previous is None else {
+        (row["actor"],row["information_record_id"]):row
+        for row in previous["phenomena"]["state"]["expressed_information_stances"]
+        if row["actor"] in active}
+    relays=[]
+    restatements=[]
+    changes=[]
+    grouped={}
+    relevant=[m for m in speech if m["act"] in society.INFORMATION_ACTS]
+    if relevant:
+        by_id={r["record_id"]:r for r in dataset.records}
+        for message in relevant:
+            act=message["act"]
+            if act=="forward":
+                path=_relay_path(by_id,message["speech_act_record_id"])
+                relays.append({"root_speech_act_record_id":path[0]["speech_act_record_id"],
+                    "content_hash":message["content_hash"],"topic":message["topic"],
+                    "language":message["language"],"forward_count":len(path)-1,
+                    "path":path,"meaning":"EXPLICIT_DELIVERED_RETRANSMISSION_NOT_BELIEF_ADOPTION"})
+                continue
+            path=_relay_path(by_id,message["reference_record_id"])
+            root=path[0]["speech_act_record_id"]
+            original=by_id[by_id[root]["payload"]["content_record_id"]]["payload"]
+            if act=="restate":
+                restatements.append({"actor":message["sender"],"target":message["target"],
+                    "speech_act_record_id":message["speech_act_record_id"],
+                    "reference_record_id":message["reference_record_id"],
+                    "source_information_record_id":root,"source_content_hash":original["content_hash"],
+                    "content_hash":message["content_hash"],"topic":message["topic"],
+                    "language":message["language"],
+                    "meaning":"EXPLICIT_RESTATEMENT_NOT_ASSERTED_SEMANTIC_EQUIVALENCE"})
+                continue
+            key=(message["sender"],root)
+            row=grouped.setdefault(key,{"actor":key[0],"information_record_id":root,
+                "content_hash":original["content_hash"],"topic":message["topic"],
+                "tick":message["tick"],"expressions":[]})
+            row["expressions"].append({"act":act,"target":message["target"],
+                "speech_act_record_id":message["speech_act_record_id"],
+                "reference_record_id":message["reference_record_id"]})
+    for key,row in sorted(grouped.items()):
+        # Same-tick competing expressions remain explicit, not last-write-wins.
+        row["stances"]=sorted({item["act"] for item in row["expressions"]})
+        before=latest.get(key)
+        if before is None or before["stances"]!=row["stances"]:
+            changes.append({"actor":key[0],"information_record_id":key[1],
+                "before":before,"after":row,
+                "meaning":"DELIVERED_STANCE_EXPRESSIONS_NOT_PRIVATE_BELIEF"})
+        latest[key]=row
+    return {"state":[latest[key] for key in sorted(latest)],"transitions":{
+        "information_relays":relays,"information_restatements":restatements,
+        "information_stance_changes":changes}}
 
 
 def _frame(dataset,tick,records,previous,replay):
@@ -256,10 +304,9 @@ def _frame(dataset,tick,records,previous,replay):
         degree[edge["target"]]+=1
     personal=[{"actor":a,"behavior":observed["behavior"][a],"goal":observed["goals"][a],
         "cooperation_degree":degree[a]} for a in actors]
+    information=_information_observations(dataset,observed["speech_acts"],previous,actors)
     phenomena=_phenomena(observed["relation"].to_graph(),personal,previous,observed,
-        records,changes,trust_changes)
-    if previous is not None:
-        phenomena["transitions"]["information_relays"]=_information_relays(dataset,observed["speech_acts"])
+        records,changes,trust_changes,information)
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],

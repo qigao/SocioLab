@@ -8,14 +8,14 @@ from copy import deepcopy
 from hashlib import sha256
 from itertools import combinations
 
-from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
+from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS, INFORMATION_ACTS, STANCE_ACTS
 from .snapshots import content_hash
 from .agent_state import SocietyState
 from . import agent_collectives as collectives
 from . import agent_environment as environment
 from . import agent_population as population
 
-REVISION="agent-society.v20"
+REVISION="agent-society.v21"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -293,12 +293,17 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             if (proposal["act"] not in {"proposal","counterproposal"} or
                     proposal["sender"]!=target or proposal["topic"]!=message["topic"]):
                 raise ValueError("response must address its exact received proposal and topic")
-        elif act=="forward":
+        elif act in INFORMATION_ACTS:
             if type(reply) is not str or reply not in received:
-                raise ValueError("forward requires a received prior message")
+                raise ValueError(f"{act} requires a received prior message")
             original=received[reply]
-            if target==original["sender"] or any(message[k]!=original[k] for k in ("text","language","topic")):
-                raise ValueError("forward must preserve exact received content and address a third party")
+            if act=="forward":
+                if target==original["sender"] or any(message[k]!=original[k] for k in ("text","language","topic")):
+                    raise ValueError("forward must preserve exact received content and address a third party")
+            elif message["topic"]!=original["topic"]:
+                raise ValueError("information expression requires an exact received message and its topic")
+            elif act=="restate" and message["text"]==original["text"]:
+                raise ValueError("restatement requires newly expressed content")
         elif reply is not None:
             raise ValueError("unreferenced speech act cannot bind a prior message")
     updates=value["trust_updates"]
@@ -372,7 +377,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     if collectives.approved_activities(before["collectives"]):
         raise ValueError("population boundary requires settlement of previously approved activities")
     replay.message_memory(bodies,active)
-    audit={"schema":"sociolab.agent-society-round.v20","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v21","tick":tick,
         "previous_journal_hash":dataset.content_hash,"kind":"population_transition",
         "arrivals":deepcopy(arrivals),"departures":sorted(departures),"active":following,
         "scope":"FICTIONAL_AGENT_ACTIONS_NOT_HUMAN_OBSERVATIONS"}
@@ -563,7 +568,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v20","tick":tick,"kind":"decisions",
+    audit={"schema":"sociolab.agent-society-round.v21","tick":tick,"kind":"decisions",
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_limits":deepcopy(institution_limits),
         "institution_decisions":institution_decisions,
