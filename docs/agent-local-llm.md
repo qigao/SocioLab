@@ -770,3 +770,29 @@ invitation to the same candidate. No personal tie or resource contribution
 is created by admission. Dissolution cannot be reversed. Society population
 remains fixed in this stage. Journal v18, LLM v16, observer v17 and case/live
 v10 replace the prior contracts.
+
+
+### S2b.6c.1 — explicit dynamic population boundaries
+
+The current runner configuration requires population_schedule (an object keyed
+by decimal tick strings). Empty means no lifecycle input. Each entry contains
+arrivals (fresh actor ID to behavior, goal, persona profile) and departures
+(active actor IDs). The caller declares these exogenous boundary decisions;
+no inference chooses them yet. Population boundaries consume one closed tick,
+with no personal, institution, environment or organization policy invocation.
+Previously approved activities must have executed before such a boundary;
+otherwise the run stops at its previous committed head. Scheduled context
+must be null at a boundary tick. Surviving personal state is carried unchanged,
+new profiles start without personal ties or private history, and departing
+persons are never invoked again. New entrants become decision agents the
+following normal round. The lifetime identity budget is 64, with at least
+two active persons; retired identities are not recycled. Institution capacity
+ceilings are bounded by the current active population. Existing organizational
+membership, pending requests, frozen electorates and delegated authority
+resolve against departure evidence. No historical messages, completed
+activities or resource transfers are deleted. Public observations retain the
+actual active population and exact entry/exit records. Behavior dispersion
+compares mean pairwise differences, not sums across changing populations.
+Journal v19, LLM v17, observation v18 and case/live v11 replace prior versions.
+Autonomous admission/departure policy and long-lived execution remain future
+work; there is no guessed schedule or automatic postponement on failure.

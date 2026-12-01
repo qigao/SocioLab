@@ -14,7 +14,7 @@ from . import agent_collectives as collectives
 from . import agent_environment as environment
 from . import agent_population as population
 
-REVISION="agent-society.v18"
+REVISION="agent-society.v19"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"

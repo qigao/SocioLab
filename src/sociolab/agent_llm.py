@@ -11,12 +11,13 @@ from pathlib import Path
 
 from . import agent_society as society
 from . import agent_environment as environment
+from . import agent_population as population
 from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v16"
-RUN="sociolab.agent-llm-run.v16"
+CONFIG="sociolab.agent-llm-society.v17"
+RUN="sociolab.agent-llm-run.v17"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
@@ -505,8 +506,16 @@ def _environment_schema(ceilings):
             for name,bounds in ceilings.items()})})
 
 
+def _personal_profile(p):
+    if type(p) is not dict or set(p)!={"behavior","goal","persona"}:
+        raise ValueError("personal agent requires explicit behavior, goal and persona")
+    society._level(p["behavior"])
+    society._text(p["goal"],"goal",1024)
+    society._text(p["persona"],"persona",2048)
+
+
 def _configuration(config):
-    if type(config) is not dict or set(config)!={"schema","run_id","rounds","personal_agents","social_agents","memory_ticks","environment","organization_advisor"} or config["schema"]!=CONFIG:
+    if type(config) is not dict or set(config)!={"schema","run_id","rounds","personal_agents","social_agents","memory_ticks","environment","organization_advisor","population_schedule"} or config["schema"]!=CONFIG:
         raise ValueError("explicit fictional LLM society configuration required")
     society._text(config["run_id"],"run identity",128)
     if type(config["rounds"]) is not int or not 1<=config["rounds"]<=MAX_ROUNDS:
@@ -535,11 +544,23 @@ def _configuration(config):
     if type(people) is not dict or not 2<=len(people)<=society.MAX_ACTORS:
         raise ValueError("bounded personal agent roster required")
     for p in people.values():
-        if type(p) is not dict or set(p)!={"behavior","goal","persona"}:
-            raise ValueError("personal agent requires explicit behavior, goal and persona")
-        society._level(p["behavior"])
-        society._text(p["goal"],"goal",1024)
-        society._text(p["persona"],"persona",2048)
+        _personal_profile(p)
+    schedule=config["population_schedule"]
+    if type(schedule) is not dict or any(type(k) is not str or k not in {str(t) for t in range(1,config["rounds"]+1)} for k in schedule):
+        raise ValueError("population schedule requires exact tick keys within the execution horizon")
+    known=set(people)
+    active=set(people)
+    for tick in sorted(schedule,key=int):
+        change=schedule[tick]
+        if type(change) is not dict or set(change)!={"arrivals","departures"}:
+            raise ValueError("population schedule requires arrivals and departures")
+        arrivals,departures=change["arrivals"],change["departures"]
+        active=set(population.validate_transition(known,active,arrivals,departures))
+        known.update(arrivals)
+        for profile in arrivals.values():
+            _personal_profile(profile)
+        if env["mode"]=="scheduled" and env["agenda"][int(tick)-1] is not None:
+            raise ValueError("population boundary cannot also contain scheduled public context")
     if type(orgs) is not dict or len(orgs)>society.MAX_SOCIAL_AGENTS:
         raise ValueError("bounded external social agent roster required")
     for organizer,p in orgs.items():
@@ -549,7 +570,7 @@ def _configuration(config):
             raise ValueError("social agent requires explicit charter and resource/capacity limits")
         society._text(p["charter"],"charter",2048)
         if (type(p["resource_limit"]) is not int or not 0<=p["resource_limit"]<=society.MAX_RESOURCE_UNITS or
-                type(p["capacity_limit"]) is not int or not 1<=p["capacity_limit"]<=len(people)):
+                type(p["capacity_limit"]) is not int or not 1<=p["capacity_limit"]<=society.MAX_ACTORS):
             raise ValueError("invalid institutional resource/capacity limits")
     return deepcopy(config)
 
@@ -561,7 +582,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
     evidence. No policy is silently substituted after an inference error.
     """
     config=_configuration(config)
-    people,orgs=config["personal_agents"],config["social_agents"]
+    people,orgs=dict(config["personal_agents"]),config["social_agents"]
     ceilings={name:{k:p[k] for k in ("resource_limit","capacity_limit")} for name,p in orgs.items()}
     env=config["environment"]
     journal=society.initialize_society(config["run_id"],
@@ -574,22 +595,41 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
             "model_evaluation_required":False,"causal_effect_identified":False}
         result["evidence_hash"]=content_hash(result)
         return result
+    def retain_round(tick,audit,traces):
+        round_evidence={"tick":tick,"journal_hash":journal.content_hash,
+            "decision_audit":audit,"inference_traces":traces}
+        round_evidence["round_evidence_hash"]=content_hash(round_evidence)
+        rounds.append(round_evidence)
+        if publish is not None:
+            publish(journal,evidence())
     if publish is not None:
         publish(journal,evidence())
     for tick in range(1,config["rounds"]+1):
         traces=[]
+        if str(tick) in config["population_schedule"]:
+            change=config["population_schedule"][str(tick)]
+            journal,audit,bodies=society.advance_population(journal,
+                arrivals={a:{k:p[k] for k in ("behavior","goal")} for a,p in change["arrivals"].items()},
+                departures=change["departures"],bodies=bodies,received_at=received_at)
+            for a in change["departures"]:
+                del people[a]
+            people.update(change["arrivals"])
+            retain_round(tick,audit,traces)
+            continue
         start=max(0,tick-config["memory_ticks"])
+        active_ceilings={a:{**p,"capacity_limit":min(p["capacity_limit"],len(people))}
+            for a,p in ceilings.items()}
         if env["mode"]=="adaptive":
             observed=society.observe_society(journal,tick-1)
-            view=environment.perception(observed,ceilings,env["charter"],tick)
-            value,trace=provider.decide("environment","environment",tick,view,_environment_schema(ceilings))
-            environment.validate_decision(value,ceilings)
+            view=environment.perception(observed,active_ceilings,env["charter"],tick)
+            value,trace=provider.decide("environment","environment",tick,view,_environment_schema(active_ceilings))
+            environment.validate_decision(value,active_ceilings)
             traces.append(trace)
             context=value["public_context"]
             limits=deepcopy(value["institution_limits"])
         else:
             context=env["agenda"][tick-1]
-            limits=deepcopy(ceilings)
+            limits=deepcopy(active_ceilings)
         def personal(actor,profile):
             def choose(view):
                 scoped={**view,"memory_start_tick":start,
@@ -635,12 +675,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
             bodies=bodies,public_context=context,received_at=received_at,
             organization_policy=organization if config["organization_advisor"] else None,
             institution_limits=limits)
-        round_evidence={"tick":tick,"journal_hash":journal.content_hash,
-            "decision_audit":audit,"inference_traces":traces}
-        round_evidence["round_evidence_hash"]=content_hash(round_evidence)
-        rounds.append(round_evidence)
-        if publish is not None:
-            publish(journal,evidence())
+        retain_round(tick,audit,traces)
     return journal,evidence()
 
 
