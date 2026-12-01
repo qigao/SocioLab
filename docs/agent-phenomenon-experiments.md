@@ -1592,3 +1592,35 @@ and joint-activity tests against their committed observations. No extra
 simulation, decision policy, state owner, storage, dependency, model
 evaluation or CI workflow. The projection describes scripted fictional
 observations, not causal attribution or actual LLM inference.
+
+
+## S3f.23: Direct and indirect connections across organization network layers
+
+Based on merged [#234](https://github.com/qigao/SocioLab/pull/234)
+(`c6af719b`), [native CI #265](https://github.com/qigao/SocioLab/actions/runs/46668566532)
+passed its deterministic agent society job; the bridge job was skipped.
+The existing four-organization member cooperation fixture observes
+actual merge, split, reorganization and rewiring after independent
+personal collaborator choices. At T4 organizations A and G share the
+A-C-E-G connected component without a direct edge. At T7 A-G is an
+actual member-cooperation edge. Formal cooperation and shared membership
+remain absent in that fixture. These are committed scripted fictional
+observations, not empirical causal estimates or actual LLM inference.
+
+Migrate the existing organization_sequence to case v28. Enrich each
+existing organization_network_context layer with direct, indirect,
+disconnected or inactive pair connectivity, an explicit before/after
+transition only when connectivity changes, and the indices of canonical
+organization_structure_changes touching either selected organization.
+The inactive state is distinct from a formed but disconnected pair.
+The existing complete component rows and their actual ties remain the
+evidence; an indirect connection is not a new formal agreement, personal
+relationship, or a claim of transmission. Component rewiring can be
+observed with unchanged pair connectivity. The baseline has no change
+or transition references. Each reference resolves within the same
+committed frame, not a new inferred structure event.
+
+Migrate the existing timeline and extend the existing four-organization
+structure and open-membership fixtures, without another simulation,
+observer state owner, storage, model evaluation, dependency or CI
+workflow. Exact-head native CI required before merge.
