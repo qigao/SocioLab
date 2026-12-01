@@ -855,21 +855,33 @@ class _DiskReceiptFile:
                 record_id TEXT NOT NULL UNIQUE,
                 source_system TEXT NOT NULL,
                 fact_id TEXT NOT NULL,
+                tick INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                actor TEXT,
+                target TEXT,
                 canonical TEXT NOT NULL
             );
             CREATE INDEX receipt_fact ON receipts(source_system,fact_id,seq);
+            CREATE INDEX receipt_tick ON receipts(tick,seq);
+            CREATE INDEX receipt_actor ON receipts(actor,tick,seq);
+            CREATE INDEX receipt_target ON receipts(target,tick,seq);
         """)
 
     @staticmethod
     def encode(record):
+        kind = record["kind"]
+        payload = record["payload"]
+        actor = payload.get("actor") if record["operation"] == "assert" and kind in (
+            "actor.attribute.observed", "participation.observed", "interaction.observed") else None
+        target = payload.get("target") if actor is not None and kind == "interaction.observed" else None
         return (record["ingest_seq"], record["record_id"], *_fact_key(record),
-                _canonical_json(record))
+                record["occurred_at"], kind, actor, target, _canonical_json(record))
 
     def rows(self, after, cutoff):
         while after < cutoff:
             with self._lock:
                 page = self._db.execute(
-                    "SELECT seq,record_id,source_system,fact_id,canonical FROM receipts "
+                    "SELECT seq,record_id,source_system,fact_id,tick,kind,actor,target,canonical FROM receipts "
                     "WHERE seq>? AND seq<=? ORDER BY seq LIMIT ?",
                     (after, cutoff, self.PAGE_SIZE)).fetchall()
             if not page:
@@ -901,11 +913,11 @@ class _DiskReceiptFile:
             if cutoff != self._count:
                 target = _DiskReceiptFile()
                 with target._db:
-                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?)",
+                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?)",
                                            self.rows(0, cutoff))
                 target._count = cutoff
             with target._db:
-                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?)", rows)
+                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?)", rows)
             target._count = cutoff + count
             return target
 
@@ -1046,14 +1058,36 @@ class EventDataset:
         return self._canonical.startswith(prefix) and (
             not previous._receipt_count or self._canonical[len(prefix)] in ",]")
 
+    def _iter_receipt_range(self, after, cutoff):
+        """Internal bounded receipt range on the admitted tick-simulation file."""
+        if not 0 <= after <= cutoff <= self._receipt_count:
+            raise ValueError("receipt range must identify an admitted prefix")
+        for row in self._disk.rows(after, cutoff):
+            yield json.loads(row[-1])
+
+    def _cutoff_at_tick(self, tick):
+        return self._disk.one("SELECT COALESCE(MAX(seq),0) FROM receipts WHERE tick<=? AND seq<=?",
+                              (tick, self._receipt_count))[0]
+
+    def _iter_tick_receipts(self, start, end, cutoff):
+        for raw, in self._disk.query(
+                "SELECT canonical FROM receipts WHERE tick>=? AND tick<=? AND seq<=? ORDER BY seq",
+                (start, end, cutoff)):
+            yield json.loads(raw)
+
+    def _iter_actor_receipts(self, actor, start, cutoff):
+        for raw, in self._disk.query(
+                "SELECT canonical FROM receipts WHERE (actor=? OR target=?) AND tick>=? "
+                "AND seq<=? ORDER BY seq", (actor, actor, start, cutoff)):
+            yield json.loads(raw)
+
     def _iter_receipts_after(self, previous=None):
         """Decode an admitted prefix or suffix one canonical record at a time."""
         if self._disk is not None:
             if previous is not None and not self._extends(previous):
                 raise ValueError("journal does not extend the exact committed prefix")
             cutoff = 0 if previous is None else previous._receipt_count
-            for row in self._disk.rows(cutoff, self._receipt_count):
-                yield json.loads(row[-1])
+            yield from self._iter_receipt_range(cutoff, self._receipt_count)
             return
         if previous is None:
             # Canonical sorted v1 envelope: clock, dataset_id, origin,

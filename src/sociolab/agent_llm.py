@@ -582,7 +582,7 @@ def _adaptive_population_decision(config,provider,observed,people,bodies,ceiling
     graph=observed["relation"].to_graph()
     decisions={}
     for actor in sorted(active):
-        history,attributes=replay.actor_history(actor)
+        history,attributes=replay.actor_history(actor,start)
         own={"tick":tick,"actor":actor,"persona":people[actor]["persona"],
             "behavior":observed["behavior"][actor],"goal":observed["goals"][actor],
             "neighbors":sorted(graph.neighbors(actor)),
@@ -914,7 +914,7 @@ def _run_local_society(config,provider,received_at,publish,checkpoint,steps,inde
             {a:personal(a,p) for a,p in people.items()},
             bodies=bodies,public_context=context,received_at=received_at,
             organization_policy=organization if config["organization_advisor"] else None,
-            institution_limits=limits,_replay=replay)
+            institution_limits=limits,_replay=replay,_history_start=start)
         retain_round(tick,audit,traces,population_decision)
     return journal,evidence()
 

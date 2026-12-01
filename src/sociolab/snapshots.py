@@ -14,7 +14,7 @@ import networkx as nx
 
 from ._json import unique_object
 from .dataset import ORIGINS
-from .events import EventDataset, parse_time, _entity_state
+from .events import EventDataset, parse_time, _entity_state, _canonical_json
 from . import relation_blocks as blocks
 from .annotation_schema import LABELS, validate_method, validate_taxonomy
 
@@ -602,19 +602,47 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
 
 def _snapshot_prefix(dataset: EventDataset, records, cutoff: int):
     """Canonical metadata for one complete receipt prefix, reusable by views."""
-    prefix = list(records[:cutoff])
-    if cutoff == len(records):
-        dataset_hash = dataset.content_hash
-    else:
-        prefix_dataset = dataset.to_dict()
-        prefix_dataset["records"] = prefix
-        dataset_hash = content_hash(prefix_dataset)
-    history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
+    if records is None:
+        # Owned tick-simulation journals provide canonical receipt pages.
+        # Stream both hashes; retain only the required compact provenance.
+        prefix = dataset._iter_receipt_range(0, cutoff)
+        known_hash = sha256(b"[")
+        envelope_hash = None
+        if cutoff != dataset._receipt_count:
+            header = dataset._header()
+            del header["schema"], header["source_revision"]
+            envelope_hash = sha256((_canonical_json(header)[:-1] + ',"records":[').encode("utf-8"))
+        history = []
+        for index, r in enumerate(prefix):
+            encoded = (("," if index else "") + _canonical_json(r)).encode("utf-8")
+            known_hash.update(encoded)
+            if envelope_hash is not None:
+                envelope_hash.update(encoded)
+            history.append({"record_id": r["record_id"], "fact_id": r["fact_id"],
                 "source_system": r["source"]["system"], "operation": r["operation"],
-                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]})
+        known_hash.update(b"]")
+        known_records_hash = "sha256:" + known_hash.hexdigest()
+        if envelope_hash is None:
+            dataset_hash = dataset.content_hash
+        else:
+            envelope_hash.update(dataset._hash_suffix.encode("utf-8"))
+            dataset_hash = "sha256:" + envelope_hash.hexdigest()
+    else:
+        prefix = list(records[:cutoff])
+        if cutoff == len(records):
+            dataset_hash = dataset.content_hash
+        else:
+            prefix_dataset = dataset.to_dict()
+            prefix_dataset["records"] = prefix
+            dataset_hash = content_hash(prefix_dataset)
+        history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
+                    "source_system": r["source"]["system"], "operation": r["operation"],
+                    "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+        known_records_hash = content_hash(prefix)
     metadata = {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
                 "source_revision": dataset.source_revision, "clock": dataset.clock,
-                "content_hash": dataset_hash, "known_records_hash": content_hash(prefix)}
+                "content_hash": dataset_hash, "known_records_hash": known_records_hash}
     return metadata, history
 
 

@@ -36,7 +36,8 @@ def _append(index,key,value):
 
 class SocietyState:
     def __init__(self):
-        self._records=()
+        self._journal=None
+        self._cutoff=0
         self.tick=-1
         self.known=set()
         self.active=set()
@@ -45,9 +46,6 @@ class SocietyState:
         self.coverage={}
         self.behavior={}
         self.goals={}
-        self.history={}
-        self.attributes={}
-        self.by_tick={}
         self.speech=()
         self.current_speech=()
         self._expected_bodies=set()
@@ -61,12 +59,13 @@ class SocietyState:
         # Dictionary values are immutable tuples/owned record dictionaries.
         # Mutations replace entries; no historical event is changed.
         other=SocietyState()
-        other._records=self._records
+        other._journal=self._journal
+        other._cutoff=self._cutoff
         other.tick=self.tick
         other.known=set(self.known)
         other.active=set(self.active)
         for key in ("membership","relations","coverage","behavior","goals",
-                "history","attributes","by_tick","_bound_bodies","_messages"):
+                "_bound_bodies","_messages"):
             setattr(other,key,dict(getattr(self,key)))
         other.speech=self.speech
         other.current_speech=self.current_speech
@@ -105,16 +104,10 @@ class SocietyState:
                     a,b=b,a
                 _latest(self.relations,(layer,a,b),row)
             elif k=="actor.attribute.observed":
-                _append(self.attributes,p["actor"],row)
                 if p["name"]==BEHAVIOR:
                     self.behavior[p["actor"]]=p["value"]
                 elif p["name"]==GOAL:
                     self.goals[p["actor"]]=p["value"]
-            elif k=="participation.observed":
-                _append(self.history,p["actor"],row)
-            elif k=="interaction.observed":
-                for actor in (p["actor"],p["target"]):
-                    _append(self.history,actor,row)
             elif k=="content.observed":
                 content[row["record_id"]]=p
         # Joining speech/content/interaction is local to a closed round;
@@ -123,24 +116,22 @@ class SocietyState:
         self.current_speech=tuple(entries)
         self._expected_bodies.update(e["content_hash"] for e in entries)
         self.speech=(*self.speech,*((e,content[e["content_record_id"]]["content_ref"]) for e in entries))
-        self.by_tick[at]=tuple(rows)
         self.points=tuple(rows)
         self.transition=transition
         self.tick=at
 
-    def refresh(self,records,tick,layers):
-        records=tuple(records)
-        if records[:len(self._records)]!=self._records or tick<self.tick:
+    def refresh(self,dataset,tick,layers,cutoff):
+        if (self._journal is not None and not dataset._extends(self._journal) or
+                cutoff<self._cutoff or tick<self.tick):
             raise ValueError("society state requires the exact append-only journal prefix")
-        if not records or records[-1]["occurred_at"]!=tick:
+        if not cutoff or dataset._receipt_at(cutoff)["occurred_at"]!=tick:
             raise ValueError("society state requires a closed current tick")
-        tail=records[len(self._records):]
-        if not tail:
+        if cutoff==self._cutoff:
             return self
         expected=self.tick+1
         staged=self.fork()
-        owned_tail=deepcopy(tail)
-        for at,batch in groupby(owned_tail,key=lambda r:r["occurred_at"]):
+        tail=dataset._iter_receipt_range(self._cutoff,cutoff)
+        for at,batch in groupby(tail,key=lambda r:r["occurred_at"]):
             rows=list(batch)
             if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
                 raise ValueError("society state requires consecutive append-only rounds")
@@ -148,13 +139,14 @@ class SocietyState:
             expected+=1
         if expected!=tick+1:
             raise ValueError("society state tick does not match event suffix")
-        staged._records=(*self._records,*owned_tail)
+        staged._journal=dataset
+        staged._cutoff=cutoff
         return staged
 
-    def snapshots(self,dataset,views,cutoff,records):
+    def snapshots(self,dataset,views,cutoff):
         # Complete provenance/hash metadata is constructed once and shared
         # across all six independently materialized network layers.
-        prefix=_snapshot_prefix(dataset,records,cutoff)
+        prefix=_snapshot_prefix(dataset,None,cutoff)
         entities={a:"person" for a in self.known}
         membership=[r for rows in self.membership.values() for r in rows]
         result=[]
@@ -173,11 +165,14 @@ class SocietyState:
             result.append(_materialize_from_temporal(dataset,view,temporal,cutoff,prefix))
         return result
 
-    def actor_history(self,actor):
-        return deepcopy(list(self.history.get(actor,()))),deepcopy(list(self.attributes.get(actor,())))
+    def actor_history(self,actor,start=0):
+        history,attributes=[],[]
+        for row in self._journal._iter_actor_receipts(actor,start,self._cutoff):
+            (attributes if row["kind"]=="actor.attribute.observed" else history).append(row)
+        return history,attributes
 
     def recent(self,start):
-        return [r for at in range(max(0,start),self.tick+1) for r in self.by_tick[at]]
+        return list(self._journal._iter_tick_receipts(max(0,start),self.tick,self._cutoff))
 
     def message_memory(self,bodies,actors):
         """Validate newly bound content once; retained content must not change."""

@@ -187,8 +187,7 @@ class SocietyObserver:
         if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
                 dataset.source_revision!=society.REVISION or dataset.clock["kind"]!="ticks"):
             raise ValueError("society observer requires an admitted current fictional society journal")
-        records=dataset.records
-        if not records:
+        if not dataset._receipt_count:
             raise ValueError("society observer requires initialized actors")
         prior_count=0
         if self._dataset is not None:
@@ -201,9 +200,10 @@ class SocietyObserver:
         replay=self._replay.fork()
         cutoff=prior_count
         prefix=self._dataset
-        if prefix is None and records[-1]["occurred_at"]!=0:
+        if prefix is None and dataset._receipt_at(dataset._receipt_count)["occurred_at"]!=0:
             prefix=EventDataset.from_mapping({**dataset._header(),"records":[]})
-        for tick,items in groupby(records[prior_count:],key=lambda r:r["occurred_at"]):
+        for tick,items in groupby(dataset._iter_receipt_range(prior_count,dataset._receipt_count),
+                key=lambda r:r["occurred_at"]):
             batch=list(items)
             if tick!=expected or tick>=MAX_TICKS:
                 raise ValueError("society observer requires consecutive closed ticks within the replay budget")
@@ -212,7 +212,7 @@ class SocietyObserver:
             cutoff+=len(batch)
             # Catch-up builds each intermediate prefix from the preceding
             # admitted prefix, rather than revalidating every historical receipt.
-            prefix=dataset if cutoff==len(records) else prefix._extend_receipts(batch)
+            prefix=dataset if cutoff==dataset._receipt_count else prefix._extend_receipts(batch)
             prior=additions[-1] if additions else self._frames[-1] if self._frames else None
             additions.append(_frame(prefix,tick,batch,prior,replay))
             expected+=1
