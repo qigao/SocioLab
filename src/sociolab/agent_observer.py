@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v33"
+SCHEMA="sociolab.agent-society-observation.v34"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -955,6 +955,107 @@ def _norm_institutionalizations(dataset,frame,previous):
     return current,changes
 
 
+def _norm_organization_diffusion(frame,previous):
+    """Observe cross-organization exposure and independent constitutional decisions."""
+    if previous is None:
+        return [],[]
+    state=frame["phenomena"]["state"]
+    transitions=frame["phenomena"]["transitions"]
+    old_state=previous["phenomena"]["state"]
+    profiles={p["information_record_id"]:p for p in state["information_profiles"]
+        if p["root_act"] in society.NORM_PROPOSAL_ACTS}
+    old_profiles={p["information_record_id"]:p for p in old_state["information_profiles"]}
+    old={row["norm"]["record_id"]:row for row in old_state["norm_organization_diffusion"]}
+    affiliations={}
+    for row in previous["organization_network"]["memberships"]:
+        affiliations.setdefault(row["person"],set()).add(row["organization"])
+    nodes={n["id"]:n for n in frame["organization_network"]["nodes"]}
+    relays={r["path"][-1]["speech_act_record_id"]:r["root_speech_act_record_id"]
+        for r in transitions["information_relays"]}
+    deliveries={}
+    first={}
+    for message in frame["speech_acts"]:
+        act=message["act"]
+        if act in society.NORM_PROPOSAL_ACTS:
+            key=message["speech_act_record_id"]
+        elif act=="forward" and message["root_act"] in society.NORM_PROPOSAL_ACTS:
+            key=relays[message["speech_act_record_id"]]
+        else:
+            continue
+        source,target=message["sender"],message["target"]
+        left,right=affiliations.get(source,set()),affiliations.get(target,set())
+        if not (left or right):
+            continue
+        delivery={"tick":frame["tick"],"anchor":frame["journal_hash"],
+            "speech_act_record_id":message["speech_act_record_id"],"act":act,
+            "reference_record_id":message["reference_record_id"],"sender":source,"target":target,
+            "affiliation_tick":previous["tick"],"source_organizations":sorted(left),
+            "target_organizations":sorted(right),"shared_organizations":sorted(left&right),
+            "cross_organization_pairs":[[a,b] for a in sorted(left) for b in sorted(right) if a!=b]}
+        deliveries.setdefault(key,[]).append(delivery)
+        for organization in sorted(right):
+            first.setdefault((key,organization),delivery)
+    motions={}
+    governing={}
+    for row in state["norm_institutionalizations"]:
+        key,organization=row["norm"]["record_id"],row["organization"]
+        motions.setdefault(key,{}).setdefault(organization,[]).append({
+            "motion_record_id":row["motion_record_id"],"proposed_tick":row["proposed_tick"],
+            "approved_tick":row["approved_tick"],"status":row["status"],"governing":row["governing"]})
+        if row["governing"]:
+            governing.setdefault(key,[]).append({"organization":organization,
+                "motion_record_id":row["motion_record_id"]})
+    for rows in governing.values():
+        rows.sort(key=lambda r:r["organization"])
+    related={}
+    for key,profile in profiles.items():
+        parent=profile["alternative_to"]
+        if parent is not None:
+            related.setdefault(parent,set()).add(key)
+            related.setdefault(key,set()).add(parent)
+    current=[]
+    changes=[]
+    for key,profile in sorted(profiles.items()):
+        prior=old.get(key)
+        prior_rows={} if prior is None else {r["organization"]:r for r in prior["organizations"]}
+        receptions={r["actor"]:r for r in profile["receptions"]}
+        scopes={s["organization"]:s for s in profile["scopes"] if s["scope"]=="organization"}
+        by_org=motions.get(key,{})
+        organizations=set(prior_rows)|set(scopes)|set(by_org)|{org for root,org in first if root==key}
+        if prior is None and not organizations and key not in deliveries:
+            continue
+        rows=[]
+        for org in sorted(organizations):
+            earlier=prior_rows.get(org)
+            receipt=None if earlier is None else earlier["first_affiliated_delivery"]
+            if receipt is None:
+                receipt=first.get((key,org))
+            scope=scopes.get(org)
+            rows.append({"organization":org,"organization_status":nodes[org]["status"],
+                "first_affiliated_delivery":receipt,
+                "current_received_members":[] if scope is None else sorted(set(scope["members"])&receptions.keys()),
+                "current_expression_groups":None if scope is None else scope["groups"],
+                "motions":sorted(by_org.get(org,[]),key=lambda m:(m["proposed_tick"],m["motion_record_id"]))})
+        value={"norm":{"record_id":key,"tick":profile["root_tick"],"sender":profile["root_sender"],
+            "act":profile["root_act"],"alternative_to":profile["alternative_to"]},
+            "organizations":rows,"governing_organizations":governing.get(key,[]),
+            "linked_alternative_authorities":[{"norm_record_id":other,"governing_organizations":governing[other]}
+                for other in sorted(related.get(key,set())) if other in governing],
+            "meaning":"OBSERVED_MEMBER_EXPOSURE_AND_INDEPENDENT_AUTHORITY_NOT_AUTOMATIC_DIFFUSION"}
+        current.append(value)
+        new_deliveries=deliveries.get(key,[])
+        if prior==value and not new_deliveries:
+            continue
+        prior_receipts={r["actor"]:r for r in old_profiles[key]["receptions"]} if key in old_profiles else {}
+        membership_exposure=[{**m,"receipt":prior_receipts[m["person"]]}
+            for m in transitions["organization_membership_changes"]
+            if m["organization"] in organizations and m["change"]=="joined" and m["person"] in prior_receipts]
+        changes.append({"norm":value["norm"],"before":prior,"after":value,
+            "deliveries":new_deliveries,"membership_exposure":membership_exposure,
+            "meaning":"OBSERVED_TRANSMISSION_MEMBERSHIP_AND_AUTHORIZATION_NOT_CAUSAL_INSTITUTIONAL_TRANSFER"})
+    return current,changes
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -1017,6 +1118,10 @@ def _frame(dataset,tick,records,history,replay):
     phenomena["state"]["norm_institutionalizations"]=institutions
     if previous is not None:
         phenomena["transitions"]["norm_institutionalization_changes"]=institution_changes
+    diffusion,diffusion_changes=_norm_organization_diffusion(frame,previous)
+    phenomena["state"]["norm_organization_diffusion"]=diffusion
+    if previous is not None:
+        phenomena["transitions"]["norm_organization_diffusion_changes"]=diffusion_changes
     structures,structure_changes=_organization_structure(frame,previous)
     phenomena["state"]["organization_structure"]=structures
     if previous is not None:
