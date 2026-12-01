@@ -419,3 +419,14 @@ text, forwarding, simultaneous support for both norms, stance change,
 withdrawal and trust removal, conduct reporting against the alternative,
 quiet observations, population departure and exact historical forks.
 Runtime and journal admission reject references to ordinary statements.
+
+## S3d.4: Norm institutionalization cases
+
+The norm_institutionalization_changes selector preserves the source norm,
+actual motion, decision, adoption and subsequent linked activity observations.
+Its baseline precedes the referenced norm root. The existing constitution
+fixture exercises rejection of an alternative, adoption of a received norm,
+subsequent member behavior, realized activity and cooperation under the
+adopted constitution, forwarded provenance, replacement by an independent
+amendment, historical replay and independent forks. Invalid ordinary
+speech references fail at runtime and journal admission.

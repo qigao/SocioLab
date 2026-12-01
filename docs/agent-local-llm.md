@@ -493,7 +493,11 @@ There is one collective motion API: a motion has proposal_record_id,
 kind and terms. An activity motion has kind `activity` and terms
 (activity_type, capacity, resource_budget, resource_per_attendee).
 A constitution motion has kind `constitution` and terms
-(charter, activity_rule). Current callers migrate directly. A motion
+(charter, activity_rule, norm_reference_record_id). The last field is null
+for an independent amendment, otherwise an exact earlier norm proposal or
+forward actually received by the proposer. This is explicit provenance,
+not a semantic equivalence judgment or a shortcut to authorization.
+Current callers migrate directly. A motion
 freezes the eligible electorate, the governing constitution record ID
 and the applicable approval rule at admission.
 

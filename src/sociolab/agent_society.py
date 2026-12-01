@@ -320,7 +320,13 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             raise ValueError("declared trust level must be an integer in [0,4]")
     collectives.validate_decision(value["collective_proposal"],value["collective_responses"],
         actor,reachable,groups)
-    collectives.validate_governance_decision(value["collective_motion"],value["collective_votes"],actor,groups)
+    motion=value["collective_motion"]
+    collectives.validate_governance_decision(motion,value["collective_votes"],actor,groups)
+    if motion is not None and motion["kind"]=="constitution":
+        reference=motion["terms"]["norm_reference_record_id"]
+        if reference is not None and (reference not in received or
+                received[reference]["root_act"] not in NORM_PROPOSAL_ACTS):
+            raise ValueError("constitution norm reference requires an exact earlier received norm proposal")
     return deepcopy(value)
 
 

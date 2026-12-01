@@ -21,7 +21,7 @@ KINDS=("component_splits","component_merges","articulation_gained",
     "goal_changes","relationship_changes","actor_coevolution","information_relays",
     "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
-    "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes")
+    "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes")
 
 
 def _values(frame,kind):
@@ -147,6 +147,8 @@ def _case(report,tick,kind,index,anchor,*,start_tick=None):
             start=observation["report"]["norm"]["tick"]-1
         elif kind=="norm_alternative_changes":
             start=observation["original"]["tick"]-1
+        elif kind=="norm_institutionalization_changes":
+            start=observation["norm"]["tick"]-1
     # One case contract retains the entire selected interval, including
     # quiet ticks and other actors. No future frames or private body bytes.
     result={"schema":CASE,"profile":"PRIVATE_FICTIONAL_PHENOMENON_CASE",

@@ -277,7 +277,9 @@ def _validate_payload(kind: str, payload: object) -> None:
                 raise ValueError("collective motion electorate must be distinct and include proposer")
             terms=payload["terms"]
             if payload["kind"]=="constitution":
-                _fields(terms,{"charter","activity_rule"},"constitution terms")
+                _fields(terms,{"charter","activity_rule","norm_reference_record_id"},"constitution terms")
+                if terms["norm_reference_record_id"] is not None:
+                    _text(terms["norm_reference_record_id"],"constitution norm reference")
                 _text(terms["charter"],"collective charter")
                 _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
                 if payload["approval_rule"]!="unanimous":
@@ -451,6 +453,11 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             raise ValueError(f"annotation/content target must be an asserted {kind} record")
         return parent["payload"]
 
+    def speech_root(speech):
+        while speech["act"]=="forward":
+            speech=target(speech["reference_record_id"],"speech_act.observed")
+        return speech
+
     payload = record["payload"]
     if record["kind"] == "content.observed":
         interaction = target(payload["interaction_record_id"], "interaction.observed")
@@ -469,6 +476,16 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
                     parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
                 raise ValueError("collective motion must reference a prior constitution of the same group")
+        if record["kind"]=="collective.motion.observed" and payload["kind"]=="constitution":
+            reference=payload["terms"]["norm_reference_record_id"]
+            if reference is not None:
+                speech=target(reference,"speech_act.observed")
+                content=target(speech["content_record_id"],"content.observed")
+                interaction=target(content["interaction_record_id"],"interaction.observed")
+                if (speech_root(speech)["act"] not in NORM_PROPOSAL_ACTS or
+                        interaction["target"]!=payload["proposer"] or
+                        parse_time(records_by_id[reference]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                    raise ValueError("constitution norm reference requires an exact earlier received norm proposal")
         if record["kind"]=="collective.motion.observed" and payload["authority"] is not None:
             authority=payload["authority"]
             decision=target(authority["decision_record_id"],organization_strategy.ADVICE)
@@ -694,10 +711,7 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             elif payload["act"] == "restate" and content["content_hash"] == prior_content["content_hash"]:
                 raise ValueError("restatement requires newly expressed content")
             elif payload["act"] in NORM_REFERENCE_ACTS:
-                root=prior
-                while root["act"]=="forward":
-                    root=target(root["reference_record_id"],"speech_act.observed")
-                if root["act"] not in NORM_PROPOSAL_ACTS:
+                if speech_root(prior)["act"] not in NORM_PROPOSAL_ACTS:
                     raise ValueError("norm reference requires an exact received norm proposal")
                 if payload["act"]=="norm_alternative" and content["content_hash"]==prior_content["content_hash"]:
                     raise ValueError("norm alternative requires newly expressed content")
