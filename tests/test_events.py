@@ -6741,6 +6741,8 @@ class AgentSocietyTest(unittest.TestCase):
             baseline_pair_cases=[]
             inherited_organizations=sorted(g["proposal_record_id"]
                 for g in branch_frames[0]["collectives"] if g["status"]=="formed")
+            self.assertEqual(inherited_organizations,sorted(g["proposal_record_id"]
+                for g in baseline["collectives"] if g["status"]=="formed"))
             for index,pair in enumerate(combinations(inherited_organizations,2)):
                 item=retain(end,"organization_sequence",index,start_tick=branch_frames[0]["tick"])
                 observed=item["observation"]
