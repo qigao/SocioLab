@@ -678,3 +678,34 @@ not asserted to take a particular shape. Artifacts include membership-case,
 branch journals. Use the retained workspace-consent-accept.json as the
 parent for the existing society compare command. The experiment remains
 a seeded simulation rather than actual LLM inference.
+
+## S3f.5: Observed commitments and resource allocation
+
+[CI #225](https://github.com/qigao/SocioLab/actions/runs/46619667524) passed at
+HEAD `56f645248cdcec08385593076e3c8b31712f7a29`; retained
+[artifact 15472506665](https://github.com/qigao/SocioLab/actions/runs/46619667524/artifacts/15472506665).
+Historical comparison hash:
+`sha256:cb9e33881e86d351c4cdaa188e07ecb84c2b276d5ccab074966002a6140b7d7b`.
+Both branches retained D's memberships in agent:8:30 and agent:8:31 and
+cooperation with B and C throughout T11–T16. The T12 activity proposal
+(agent:12:27, branch-local) received two units at T13 in each branch;
+D's one-unit vote is agent:13:13 in AD and agent:13:14 in CD.
+At T14 the AD execution held with A attending and spent one unit; the CD
+execution was cancelled with no attendees and spent zero. At T16 AD had
+three units remaining in agent:8:30 (two reserved), zero in agent:8:31;
+CD had two units reserved in agent:8:30 and two available in agent:8:31.
+CD also acquired A→C trust of strength 2 at T14, unlike AD. Neither
+branch established agreements, alliances or interorganization resource
+transfers. These are realized simulated observations, not a wealth model,
+causal estimate, or ranking.
+
+Extend the existing organization_sequence case (v19) with per-group
+canonical treasury states, changes in motion status, actual new ballots,
+and credits only when the committed motion's credited_units increases.
+Individual pledges and credited contributions remain distinct. Activity
+feedback now includes both individual and joint organization executions,
+with the existing phase and exact authority/record IDs; follow-up is not
+another execution. The workbench uses the same historical pair selection.
+Validate against the actual nested experiment branches, preserving the
+original simulated decision policies. No additional state owner or
+resource model is introduced.
