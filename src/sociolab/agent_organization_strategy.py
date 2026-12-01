@@ -132,6 +132,8 @@ def perception(group,observed,tick,public_context,organization_context):
     return {"tick":tick,"organization":group["proposal_record_id"],"name":group["name"],
         "charter":group["charter"],"constitution_record_id":group["constitution_record_id"],
         "activity_rule":group["activity_rule"],"members":list(group["members"]),
+        "pending_admissions":[{k:r[k] for k in ("record_id","candidate","kind","proposed_tick")}
+            for r in group["admission_requests"] if r["status"]=="pending"],
         "current_strategy":current(group),"recent_strategies":group["strategy_history"][-4:],
         "previous_advice":group["strategy_advice"],"treasury":group["treasury"],
         "delegation":delegation.execution_options(group,tick,group["treasury"]["available"]),

@@ -13,7 +13,7 @@ from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
 from . import agent_environment as environment
 
-REVISION="agent-society.v17"
+REVISION="agent-society.v18"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -381,6 +381,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         institution_decisions.append({"organizer":item["organizer"],"action":"offer","activity":proposal["activity"]})
         executions.append({"motion_record_id":item["motion_record_id"],"activity":proposal["activity"]})
     decisions={}
+    groups_by_id={g["proposal_record_id"]:g for g in before["collectives"]}
     for actor in actors:
         history=[r for r in records if
             (r["kind"]=="participation.observed" and r["payload"]["actor"]==actor) or
@@ -390,7 +391,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
             "goal":before["goals"][actor],"neighbors":neighbors,"contacts":sorted(prior_contacts[actor]),
             "trust":prior_trust[actor],"history":history,
-            "collectives":collectives.personal_collectives(before["collectives"],actor),
+            "collectives":collectives.personal_collectives(before["collectives"],actor,actors),
+            "membership_options":collectives.membership.public_options(before["collectives"],actor),
             "organization_context":organization_context,
             "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
                 and r["payload"]["actor"]==actor],
@@ -461,11 +463,12 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             else:
                 group_proposals.append(entry)
         for key,response in sorted(d["collective_responses"].items()):
-            group_responses.append({"proposal_record_id":key,"actor":actor,"response":response})
+            group_responses.append({"proposal_record_id":key,"actor":actor,"response":response,
+                "reference_record_id":collectives.membership.reference(groups_by_id[key],actor,response)})
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v17","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v18","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_limits":deepcopy(institution_limits),
         "institution_decisions":institution_decisions,

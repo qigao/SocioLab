@@ -12,6 +12,7 @@ from . import agent_joint_activities as joint_activities
 from . import agent_organization_strategy as organization_strategy
 from . import agent_organization_delegation as organization_delegation
 from . import agent_organization_negotiation as organization_negotiation
+from . import agent_collective_membership as membership
 
 MAX_INVITEES=7
 MAX_RESPONSES=8
@@ -34,8 +35,8 @@ def allowed_responses(group,actor):
             return ["accept","reject"]
         if consent=="accepted":
             return ["withdraw"]
-    elif group["status"]=="formed" and consent=="accepted":
-        return ["withdraw"]
+    elif group["status"]=="formed":
+        return membership.responses(group,actor)
     return []
 
 
@@ -53,6 +54,9 @@ def can_vote(motion,actor):
 
 def _motion_terms(motion,members):
     terms=motion["terms"]
+    if motion["kind"] in membership.KINDS:
+        membership.validate_terms(motion["kind"],terms)
+        return
     if motion["kind"] in organization_negotiation.KINDS:
         organization_negotiation.validate_terms(motion["kind"],terms)
         return
@@ -113,6 +117,7 @@ def _vote_terms(vote,motion):
         raise ValueError("invalid collective approval or resource pledge")
     if motion["kind"]!="activity" and units!=0:
         raise ValueError("constitution votes cannot pledge resources" if motion["kind"]=="constitution"
+            else "membership votes cannot pledge resources" if motion["kind"] in membership.KINDS
             else "negotiation mandate votes cannot pledge resources" if motion["kind"] in organization_negotiation.KINDS
             else "mandate votes cannot pledge resources" if motion["kind"] in organization_delegation.KINDS
             else "strategy votes cannot pledge resources" if motion["kind"]==organization_strategy.KIND
@@ -156,6 +161,9 @@ def agreement_options(groups,group_id):
 
 def _external_relation_reference(motion,groups):
     kind=motion["kind"]
+    if kind in membership.KINDS:
+        membership.validate_reference(motion,groups[motion["proposal_record_id"]])
+        return
     if kind in organization_negotiation.KINDS:
         organization_negotiation.validate_reference(motion,groups)
         return
@@ -435,6 +443,8 @@ def _resolve_governance(groups,motions,votes,proposals,at):
             approvals=sum(v["approve"] for v in motion["votes"].values())
             if approvals<=len(motion["electorate"])//2:
                 motion["status"]="rejected"
+            elif motion["kind"] in membership.KINDS:
+                membership.resolve_motion(group,motion,at)
             elif motion["kind"]==organization_strategy.KIND:
                 organization_strategy.adopt(group,motion,at)
             elif motion["kind"]=="constitution":
@@ -490,6 +500,8 @@ def collective_state(records,tick):
             key,actor,action=p["proposal_record_id"],p["actor"],p["response"]
             if key not in groups or action not in allowed_responses(groups[key],actor):
                 raise ValueError("collective response is not eligible at the prior committed tick")
+            if p["reference_record_id"]!=membership.reference(groups[key],actor,action):
+                raise ValueError("collective response must bind exact prior membership evidence")
             by_actor=responses.setdefault(key,{})
             if actor in by_actor:
                 raise ValueError("one collective response per actor per tick required")
@@ -497,9 +509,13 @@ def collective_state(records,tick):
         for key,by_actor in responses.items():
             group=groups[key]
             for actor,(action,record_id) in sorted(by_actor.items()):
+                if action not in ("accept","reject","withdraw"):
+                    continue
                 group["consents"][actor]={"accept":"accepted","reject":"rejected","withdraw":"withdrawn"}[action]
                 group["response_records"].append(record_id)
-            group["last_change_tick"]=at
+                group["last_change_tick"]=at
+                if action=="withdraw":
+                    group["member_admissions"].pop(actor,None)
             if group["status"]=="pending":
                 if any(v in {"rejected","withdrawn"} for v in group["consents"].values()):
                     group["status"]="cancelled"
@@ -513,7 +529,10 @@ def collective_state(records,tick):
                     group["status"]="dissolved"
                     group["closed_tick"]=at
                     group["members"]=[]
+            membership.apply_responses(group,by_actor,at)
         _resolve_governance(groups,motions,votes,proposals,at)
+        for group in groups.values():
+            membership.invalidate(group,at)
         organization_negotiation.resolve_authorities(groups,at)
         for row,units in delegated:
             p=row["payload"]
@@ -543,6 +562,7 @@ def collective_state(records,tick):
                 "constitution_history":[{"record_id":key,"effective_tick":at,
                     "charter":p["charter"],"activity_rule":"unanimous"}],
                 "strategy_history":[],"strategy_advice":None,
+                "admission_requests":[],"member_admissions":{},
                 "invitees":list(p["invitees"]),
                 "consents":{p["proposer"]:"accepted",**{a:"pending" for a in p["invitees"]}},
                 "members":[],"status":"pending","proposed_tick":at,"formed_tick":None,
@@ -556,10 +576,11 @@ def collective_state(records,tick):
     return list(groups.values())
 
 
-def personal_collectives(groups,actor):
+def personal_collectives(groups,actor,actors):
     """Expose only actionable groups and the actor's own allowed responses."""
     return [{**group,"allowed_responses":allowed_responses(group,actor),
         "can_propose_motion":can_propose_motion(group,actor),
+        "admission_options":membership.governance_options(group,actors),
         "strategy_advice_eligible":organization_strategy.eligible_advice(group),
         "delegation_options":organization_delegation.governance_options(group),
         "negotiation_options":organization_negotiation.governance_options(

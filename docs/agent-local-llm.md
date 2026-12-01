@@ -739,3 +739,34 @@ operator ceilings and provider decision traces remain in private run
 evidence. The initial configuration and a finite execution horizon
 do not prescribe the resulting social trajectory. No forecast,
 ranking, real-world causal claim or mandatory model evaluation.
+
+
+### S2b.6b — open membership within a fixed fictional population
+
+An existing group may admit a nonmember through either an independently
+committed application (apply) followed by a unanimous membership_admit
+motion, or a unanimous membership_invite motion followed by the named
+person's accept_invitation response. Applications can be withdrawn via
+cancel_application or rejected by membership_reject. Invitations can be
+rejected personally. Membership motions pledge zero units. The application
+consents to the current charter; invitations bind the prior charter and
+electorate. Rejoin after withdrawal requires fresh independent consent.
+The personal decision contract still uses collective_responses; its public
+membership_options list reveals own eligible outside-group actions without
+exposing other members' private votes. Members see admission_options for
+eligible candidates and pending application IDs. The canonical response
+fact now includes reference_record_id, null for founding responses or new
+applications, otherwise the exact prior application, invitation or admission
+as appropriate. No founding-roster-only restriction on future electorates;
+known-person references plus actual replay enforce current membership.
+The maximum remains eight members; simultaneously accepted invitations that
+exceed capacity all fail rather than assigning an ID-order winner. Exits
+precede invitation acceptances and governance settlement; membership changes
+invalidate frozen electorates and mandates, but do not undo prior committed
+activities or completed transfers. Pending applications survive member changes
+but not charter changes or dissolution. Pending invitations expire on any
+change to their authority. An intervening application supersedes a proposed
+invitation to the same candidate. No personal tie or resource contribution
+is created by admission. Dissolution cannot be reversed. Society population
+remains fixed in this stage. Journal v18, LLM v16, observer v17 and case/live
+v10 replace the prior contracts.
