@@ -6955,10 +6955,81 @@ class AgentSocietyTest(unittest.TestCase):
                     start_tick=min(frame["tick"]-1,end["tick"]-2))
                 self.assertTrue(any(r["motion_record_id"]==record["after"]["motion_record_id"]
                     and r["start_tick"]==frame["tick"] for r in item["observation"]["authority_intervals"]))
+            # Follow every actor observed with simultaneous memberships,
+            # including their single-membership and unaffiliated rounds.
+            # Membership is not evidence of attendance or a particular vote.
+            def affiliations(frame):
+                by_actor={}
+                for row in frame["organization_network"]["memberships"]:
+                    by_actor.setdefault(row["person"],[]).append(row["organization"])
+                return {actor:sorted(groups) for actor,groups in by_actor.items()}
+            affiliation_frames=[affiliations(frame) for frame in branch_frames]
+            multi_actors=sorted({actor for mapping in affiliation_frames
+                for actor,groups in mapping.items() if len(groups)>1})
+            multi_trajectories={actor:[] for actor in multi_actors}
+            for offset,observed in enumerate(branch_frames):
+                current_affiliations=affiliation_frames[offset]
+                previous_affiliations=None if offset==0 else affiliation_frames[offset-1]
+                personal={p["actor"]:p for p in observed["personal"]}
+                changes=observed["phenomena"]["transitions"] if offset else None
+                motions={m["motion_record_id"]:(g["proposal_record_id"],m)
+                    for g in observed["collectives"] for m in g["motions"]}
+                offers={activity["activity"]:activity for activity in observed["institutional"]}
+                executions={} if changes is None else {
+                    row["execution"]["activity"]:row["execution"]
+                    for row in changes["organization_activity_feedback"] if row["phase"]=="execution"}
+                events=[] if changes is None else observed["events"]
+                for actor in multi_actors:
+                    ballots=[]
+                    participation=[]
+                    for event in events:
+                        record=event["payload"]
+                        if record.get("actor")!=actor:
+                            continue
+                        if event["kind"]=="collective.vote.observed":
+                            organization,motion=motions[record["motion_record_id"]]
+                            ballots.append({"record_id":event["record_id"],"organization":organization,
+                                "vote":record,"motion_status":motion["status"],
+                                "motion_credited_units":motion["credited_units"]})
+                        elif event["kind"]=="participation.observed":
+                            offer=offers[record["activity"]]
+                            execution=executions.get(record["activity"])
+                            participation.append({"record_id":event["record_id"],"activity":record["activity"],
+                                "organizer":offer["organizer"],"opportunity_record_id":offer["evidence_record_id"],
+                                "status":record["status"],
+                                "organizations":[] if execution is None else execution["organizations"],
+                                "execution_record_id":None if execution is None else execution["execution_record_id"],
+                                "authority_record_id":None if execution is None else execution["authority_record_id"]})
+                    self.assertLessEqual(sum(p["status"]=="attended" for p in participation),1)
+                    actor_state=personal.get(actor)
+                    refs={} if changes is None else {
+                        "actor_evolution":[i for i,row in enumerate(changes["actor_evolution"])
+                            if row["actor"]==actor],
+                        "relationship_changes":[i for i,row in enumerate(changes["relationship_changes"])
+                            if actor in (row["source"],row["target"])],
+                        "organization_membership_changes":[i for i,row in enumerate(changes["organization_membership_changes"])
+                            if row["person"]==actor]}
+                    multi_trajectories[actor].append({"tick":observed["tick"],"anchor":observed["journal_hash"],
+                        "active":actor_state is not None,
+                        "behavior":None if actor_state is None else actor_state["behavior"],
+                        "goal":None if actor_state is None else actor_state["goal"],
+                        "cooperation_degree":None if actor_state is None else actor_state["cooperation_degree"],
+                        "prior_affiliations":None if previous_affiliations is None else previous_affiliations.get(actor,[]),
+                        "affiliations":current_affiliations.get(actor,[]),
+                        "relationships":{layer:[edge for edge in observed["graphs"][graph]["edges"]
+                            if actor in (edge["source"],edge["target"])]
+                            for layer,graph in (("cooperation","relation"),("trust","trust"))},
+                        "ballots":ballots,"participation":participation,"transition_indices":refs})
+            multi_affiliation_study=[{"actor":actor,"steps":multi_trajectories[actor]} for actor in multi_actors]
+            for entry in multi_affiliation_study:
+                self.assertEqual([(row["tick"],row["anchor"]) for row in entry["steps"]],
+                    [(f["tick"],f["journal_hash"]) for f in branch_frames])
+                self.assertTrue(any(len(row["affiliations"])>1 for row in entry["steps"]))
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
-                "baseline_pair_cases":baseline_pair_cases,"post_dissolution_formation_cases":regrouping_cases})
+                "baseline_pair_cases":baseline_pair_cases,"post_dissolution_formation_cases":regrouping_cases,
+                "multi_affiliation_study":multi_affiliation_study})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
