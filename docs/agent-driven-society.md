@@ -522,3 +522,17 @@ the endpoint's delivered expression changes. The references index the
 canonical transitions in the same committed frame; no additional state
 owner or duplicated evidence history is required. Co-observation is
 not a causal path, and affiliation projection is not a new personal tie.
+
+## S3e.2: Ordered cross-layer feedback context
+
+The cross_layer_sequence research case selects a committed cross-layer
+seed strictly between the baseline and the end tick. It retains every
+frame in the interval, including earlier and quiet rounds. The original
+relationship endpoints, seed organizations and norm roots stay fixed.
+The focus relationship is distinct from other incident ties and an absent
+endpoint is not a withdrawn tie. Organizational components and authority
+are observed context; structural transition references require the exact
+changed focus tie. Activity follow-up is linked by the original execution
+record ID. Endpoint changes are observed even without a new cross-layer
+case. No feedback effect, causal loop or ranking is inferred. Reuse the
+existing frames and case/fork mechanism; no new persistent state.
