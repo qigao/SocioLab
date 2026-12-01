@@ -3272,6 +3272,14 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(steps[11]["agreement_changes"],[])
         self.assertEqual(steps[12]["agreement_changes"][0]["after_status"],"terminated")
         self.assertEqual(steps[12]["agreement_changes"][0]["resource_transferred_delta"],0)
+        self.assertEqual(steps[5]["formal_cooperation_changes"],[])
+        self.assertEqual(steps[10]["formal_cooperation"]["resource_flows"],frames[10]["organization_network"]["resource_flows"])
+        transfer,=steps[10]["formal_cooperation_changes"]
+        self.assertEqual(transfer["kind"],"resource_flows")
+        self.assertIsNone(transfer["before"])
+        self.assertEqual(transfer["after"]["units"],3)
+        self.assertEqual(steps[12]["formal_cooperation_changes"],[])
+        self.assertEqual(steps[22]["formal_cooperation"]["resource_flows"],steps[10]["formal_cooperation"]["resource_flows"])
         self.assertEqual(sum(r["resource_transferred_delta"] for s in steps.values()
             for r in s["agreement_changes"]),3)
         self.assertEqual([a["status"] for a in steps[22]["agreements"]],
@@ -3768,6 +3776,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(steps[9]["pair_context"],steps[8]["pair_context"])
         self.assertEqual(steps[10]["pair_change"],ended)
         self.assertIsNone(steps[10]["pair_context"])
+        self.assertEqual(steps[8]["formal_cooperation"]["alliances"],[networks[8]["alliances"][0]])
+        self.assertEqual(steps[8]["formal_cooperation"]["stances"],[s for s in networks[8]["stances"]
+            if {s["source"],s["target"]}==set(chosen)])
+        self.assertEqual(steps[9]["formal_cooperation_changes"],[])
+        self.assertEqual(steps[10]["formal_cooperation"]["alliances"],[networks[10]["alliances"][0]])
+        self.assertEqual(steps[10]["formal_cooperation"]["alliances"][0]["status"],"active")
+        self.assertFalse(set(chosen)<=set(steps[10]["formal_cooperation"]["alliances"][0]["members"]))
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="A")
             for f in frames[:10]],[0]*9+[2])
         self.assertEqual(networks[10]["alliances"][0]["status"],"active")
@@ -4023,6 +4038,37 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(case["before"],frames[13])
         self.assertEqual(case["intermediate_frames"],[frames[14]])
         self.assertEqual(case["after"],frames[15])
+        from itertools import combinations
+        parties=cross["execution"]["organizations"]
+        pairs=list(combinations(sorted(g["proposal_record_id"] for g in frames[13]["collectives"]
+            if g["status"]=="formed"),2))
+        # Select the existing committed interval, without another replay.
+        pair_case=experiments._case(report,32,"organization_sequence",pairs.index(tuple(parties)),
+            frames[32]["journal_hash"],start_tick=13)
+        pair_steps={s["tick"]:s for s in pair_case["observation"]["steps"]}
+        self.assertEqual(pair_steps[13]["formal_cooperation_changes"],[])
+        self.assertEqual(pair_steps[13]["formal_cooperation"]["joint_activities"],[joint(13)[0]])
+        for tick,step in pair_steps.items():
+            network=frames[tick]["organization_network"]
+            self.assertEqual(step["formal_cooperation"]["joint_activities"],
+                [r for r in network["joint_activities"] if set(parties)<=r["allocations"].keys()])
+            for layer,row in step["organization_network_context"].items():
+                canonical=frames[tick]["phenomena"]["state"]["organization_structure"][layer]
+                self.assertEqual(row["components"],[r for r in canonical["components"] if set(parties).intersection(r["members"])])
+                self.assertEqual(row["isolated_organizations"],[r for r in canonical["isolated_organizations"] if r in parties])
+        settled=pair_steps[14]["formal_cooperation"]["joint_activities"][0]
+        self.assertEqual(settled["charges"],joint(14)[0]["charges"])
+        self.assertEqual(sorted(settled["charges"].values()),[1,3])
+        self.assertEqual(sum(settled["charges"].values()),settled["resource_used"])
+        change,=pair_steps[14]["formal_cooperation_changes"]
+        self.assertEqual((change["kind"],change["before"]["status"],change["after"]["status"]),
+            ("joint_activities","approved","executed"))
+        forum=pair_steps[19]["formal_cooperation"]["joint_activities"][1]
+        self.assertEqual(len(forum["allocations"]),3)
+        self.assertEqual(sum(forum["charges"].values()),0)
+        self.assertEqual(pair_steps[32]["formal_cooperation"]["joint_activities"],joint(32))
+        self.assertEqual(pair_steps[32]["formal_cooperation"]["resource_flows"],[])
+        self.assertEqual(pair_steps[32]["member_relationships"]["cooperation"],frames[32]["graphs"]["relation"]["edges"])
         fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
             run_id="fictional-joint-activity-feedback-fork",bodies=bodies)
         self.assertEqual(fork.records,journal.records[:frames[13]["receipt_cutoff"]])
@@ -4050,6 +4096,7 @@ class AgentSocietyTest(unittest.TestCase):
             observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
         html=render_society_html(report)
         self.assertIn("Cross-organization joint activities",html)
+        self.assertIn("Formal relations, resource flows and joint settlements",html)
         self.assertIn("Collective activity feedback",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE",
             "actual_model_inference":False,"ticks":[f["tick"] for f in frames],
@@ -4063,7 +4110,8 @@ class AgentSocietyTest(unittest.TestCase):
             root=Path(output_dir)/"joint-activities"
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
-                    ("observation.json",report),("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                    ("observation.json",report),("organization-pair-case.json",pair_case),
+                    ("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
                 (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
                     indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (root/"observer.html").write_text(html,encoding="utf-8")
