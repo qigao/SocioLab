@@ -7686,9 +7686,19 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(steps[21]["pair_change"],dissolved)
         self.assertEqual(steps[12]["organization_network_context"]["shared_membership"]["connectivity"],"direct")
         self.assertEqual(steps[13]["organization_network_context"]["shared_membership"]["connectivity"],"disconnected")
-        for row in steps[21]["organization_network_context"].values():
+        # C rejoins Studio at T17 while remaining a Library member.
+        # Dissolution ends the shared-membership edge, not an already
+        # disconnected pair. Other layers never acquired a direct tie.
+        shared="shared_membership"
+        self.assertEqual(steps[17]["organization_network_context"][shared]["connectivity_change"],
+            {"before":"disconnected","after":"direct"})
+        self.assertEqual(steps[20]["pair_context"]["shared_members"],["C"])
+        for layer,before in (("shared_membership","direct"),("formal_cooperation","disconnected"),
+                ("member_cooperation","disconnected")):
+            self.assertEqual(steps[20]["organization_network_context"][layer]["connectivity"],before)
+            row=steps[21]["organization_network_context"][layer]
             self.assertEqual(row["connectivity"],"inactive")
-            self.assertEqual(row["connectivity_change"],{"before":"disconnected","after":"inactive"})
+            self.assertEqual(row["connectivity_change"],{"before":before,"after":"inactive"})
         self.assertEqual(next(g for g in steps[21]["organizations"] if g["name"]=="library")["status"],"dissolved")
         self.assertEqual(interval["before"],frames[10])
         self.assertEqual(interval["after"],frames[21])
