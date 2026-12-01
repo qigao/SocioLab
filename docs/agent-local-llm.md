@@ -240,15 +240,16 @@ No mandatory emergence or model evaluation, no retries or substitute decisions.
 Every personal decision now explicitly includes `trust_updates`, an
 object mapping eligible actor IDs to self-declared integer trust
 levels 0–4. An empty object means no update. Messages explicitly
-declare `act` and `reply_to` in addition to target, exact text,
-language and topic. The six acts are statement, proposal, accept,
-reject, counterproposal and conflict. Accept/reject/counterproposal
+declare `act` and `reference_record_id` in addition to target, exact text,
+language and topic. The acts are statement, proposal, accept,
+reject, counterproposal, conflict and forward. Accept/reject/counterproposal
 must reference the exact received, earlier proposal or counterproposal
 speech-act record, with reversed sender/recipient and the same topic.
-Other acts use null reply_to. The original content and interaction
-records remain authoritative; a speech-act record binds their exact
-content ID and the prior proposal ID. No language classifier infers
-a speech act or sentiment.
+A forward references a received prior message, preserves its exact text,
+language and topic, and addresses an eligible third party. Other acts
+use a null reference_record_id. The original content and interaction
+records remain authoritative; no language classifier infers a speech
+act, sentiment or belief adoption.
 
 A previous cooperation tie or previously delivered message establishes
 a contact for subsequent communication even if there is no new
@@ -982,3 +983,18 @@ Deterministic CI exercises actual receipt suffix delivery to a test-only
 receiver, independent checkpoint reconstruction, resume equivalence, and
 failure propagation before further inference. It does not provision or
 test a production database.
+
+
+### S3b.1 — Explicit information relay
+
+The speech reference has one name, reference_record_id, across decision
+and committed event contracts; the former reply_to field is removed.
+Society source revision and round audit move to v20, LLM config/run to
+v21 and observer to v21. The JSON schema presents separate plain,
+proposal-response and exact-forward alternatives, including references
+from actually recalled messages. A relay is a voluntary third-party
+retransmission by a recipient of an earlier delivered message. It is not
+an acceptance, a new proposal, an inferred endorsement or forced spread.
+Normal contact and attendance admission still applies. Failed delivery
+does not become memory. Only the original content-addressed body is
+needed. No storage provider or propagation model is added.

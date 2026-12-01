@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v20"
+SCHEMA="sociolab.agent-society-observation.v21"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -195,6 +195,34 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes):
         "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
 
 
+def _information_relays(dataset,speech):
+    """Trace only explicit delivered forwards, never textual similarity."""
+    forwards=[m for m in speech if m["act"]=="forward"]
+    if not forwards:
+        return []
+    by_id={r["record_id"]:r for r in dataset.records}
+    result=[]
+    for message in forwards:
+        key=message["speech_act_record_id"]
+        path=[]
+        while True:
+            record=by_id[key]
+            payload=record["payload"]
+            content=by_id[payload["content_record_id"]]["payload"]
+            interaction=by_id[content["interaction_record_id"]]["payload"]
+            path.append({"tick":record["occurred_at"],"speech_act_record_id":key,
+                "sender":interaction["actor"],"target":interaction["target"],"act":payload["act"]})
+            if payload["act"]!="forward":
+                break
+            key=payload["reference_record_id"]
+        path.reverse()
+        result.append({"root_speech_act_record_id":path[0]["speech_act_record_id"],
+            "content_hash":message["content_hash"],"topic":message["topic"],
+            "language":message["language"],"forward_count":len(path)-1,
+            "path":path,"meaning":"EXPLICIT_DELIVERED_RETRANSMISSION_NOT_BELIEF_ADOPTION"})
+    return result
+
+
 def _frame(dataset,tick,records,previous,replay):
     observed=replay.observe(dataset,tick)
     actors=list(observed["relation"].persons)
@@ -228,12 +256,15 @@ def _frame(dataset,tick,records,previous,replay):
         degree[edge["target"]]+=1
     personal=[{"actor":a,"behavior":observed["behavior"][a],"goal":observed["goals"][a],
         "cooperation_degree":degree[a]} for a in actors]
+    phenomena=_phenomena(observed["relation"].to_graph(),personal,previous,observed,
+        records,changes,trust_changes)
+    if previous is not None:
+        phenomena["transitions"]["information_relays"]=_information_relays(dataset,observed["speech_acts"])
     return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],
         "organization_network":observed["organization_network"],
-        "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous,observed,
-            records,changes,trust_changes),
+        "phenomena":phenomena,
         "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
         "environment":observed["environment"],"population_transition":observed["population_transition"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],

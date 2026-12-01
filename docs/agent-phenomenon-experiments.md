@@ -228,3 +228,14 @@ Deterministic fixtures exercise a multi-tick behavior/relationship
 sequence, a three-dimensional sequence with quiet ticks, replayed
 case tampering, population departure exclusion, and actual independent
 scenario execution from a baseline earlier than the final transition.
+
+
+## S3b.1 — Information relay cases
+
+Select information_relays at a committed tick using the existing
+phenomenon selector. Each observation identifies its original speech
+act and chronological chain of delivered forwards, with exact record
+IDs, endpoints and ticks. Independent equal-content utterances remain
+separate roots. The HTML workbench displays the delivered chain; private
+message bodies do not enter case/report exports. A subsequent behavioral
+change is a separate observation, not automatically inferred adoption.

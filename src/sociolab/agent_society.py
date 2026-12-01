@@ -15,7 +15,7 @@ from . import agent_collectives as collectives
 from . import agent_environment as environment
 from . import agent_population as population
 
-REVISION="agent-society.v19"
+REVISION="agent-society.v20"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -269,7 +269,7 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
     reachable=set(contacts)|set(invited)
     received={m["speech_act_record_id"]:m for m in memory if m["target"]==actor}
     for message in messages:
-        if type(message) is not dict or set(message)!={"target","text","language","topic","act","reply_to"}:
+        if type(message) is not dict or set(message)!={"target","text","language","topic","act","reference_record_id"}:
             raise ValueError("message requires target, exact text, language, topic and explicit speech act")
         target=message["target"]
         if type(target) is not str or target==actor or target not in reachable:
@@ -285,7 +285,7 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
         act=message["act"]
         if type(act) is not str or act not in SPEECH_ACTS:
             raise ValueError("invalid personal speech act")
-        reply=message["reply_to"]
+        reply=message["reference_record_id"]
         if act in RESPONSE_ACTS:
             if type(reply) is not str or reply not in received:
                 raise ValueError("response requires a received prior proposal")
@@ -293,8 +293,14 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             if (proposal["act"] not in {"proposal","counterproposal"} or
                     proposal["sender"]!=target or proposal["topic"]!=message["topic"]):
                 raise ValueError("response must address its exact received proposal and topic")
+        elif act=="forward":
+            if type(reply) is not str or reply not in received:
+                raise ValueError("forward requires a received prior message")
+            original=received[reply]
+            if target==original["sender"] or any(message[k]!=original[k] for k in ("text","language","topic")):
+                raise ValueError("forward must preserve exact received content and address a third party")
         elif reply is not None:
-            raise ValueError("nonresponse speech act cannot reference a prior proposal")
+            raise ValueError("unreferenced speech act cannot bind a prior message")
     updates=value["trust_updates"]
     if (type(updates) is not dict or any(target==actor or target not in reachable|set(trust)
             for target in updates)):
@@ -333,7 +339,7 @@ def _speech_entries(records):
             "interaction_record_id":interaction["record_id"],"content_record_id":content_id,
             "tick":record["occurred_at"],"sender":action["actor"],"target":action["target"],
             "topic":action["topic"],"language":payload["language"],"content_hash":payload["content_hash"],
-            "length":payload["length"],"act":speech["act"],"reply_to":speech["reply_to"]})
+            "length":payload["length"],"act":speech["act"],"reference_record_id":speech["reference_record_id"]})
     if bound!=contents:
         raise ValueError("fictional content requires exactly one explicit speech act")
     return entries
@@ -366,7 +372,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     if collectives.approved_activities(before["collectives"]):
         raise ValueError("population boundary requires settlement of previously approved activities")
     replay.message_memory(bodies,active)
-    audit={"schema":"sociolab.agent-society-round.v19","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v20","tick":tick,
         "previous_journal_hash":dataset.content_hash,"kind":"population_transition",
         "arrivals":deepcopy(arrivals),"departures":sorted(departures),"active":following,
         "scope":"FICTIONAL_AGENT_ACTIONS_NOT_HUMAN_OBSERVATIONS"}
@@ -531,7 +537,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             target=message["target"]
             event={"sender":actor,"target":target,"content_hash":key,
                 "language":message["language"],"topic":message["topic"],
-                "act":message["act"],"reply_to":message["reply_to"]}
+                "act":message["act"],"reference_record_id":message["reference_record_id"]}
             if contact(actor,target):
                 delivered.append(event)
                 payloads[key]=body
@@ -557,7 +563,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v19","tick":tick,"kind":"decisions",
+    audit={"schema":"sociolab.agent-society-round.v20","tick":tick,"kind":"decisions",
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_limits":deepcopy(institution_limits),
         "institution_decisions":institution_decisions,
@@ -612,7 +618,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             "language":message["language"],
             "length":{"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}})
         add("speech_act.observed",{"content_record_id":content_id,"act":message["act"],
-            "reply_to":message["reply_to"]})
+            "reference_record_id":message["reference_record_id"]})
         if message["act"]=="conflict":
             add("interaction.observed",{"actor":message["sender"],"target":message["target"],
                 "action":"conflict","topic":message["topic"]})

@@ -17,8 +17,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v20"
-RUN="sociolab.agent-llm-run.v20"
+CONFIG="sociolab.agent-llm-society.v21"
+RUN="sociolab.agent-llm-run.v21"
 MAX_ROUNDS=MAX_TICKS-1
 MAX_MEMORY_TICKS=32
 MAX_INPUT_BYTES=32768
@@ -42,11 +42,15 @@ collaborate_with must be empty. Otherwise collaborators must be distinct
 invited people in that exact activity, not yourself. Message targets
 must be previous contacts or invited people in the selected activity,
 not yourself. Every message declares its act: statement, proposal,
-accept, reject, counterproposal, or conflict. For accept, reject and
-counterproposal, reply_to must be the exact received earlier proposal
-or counterproposal speech_act_record_id, with reversed endpoints and
-the same topic. For other acts reply_to is null. Express conflict only
-when explicitly choosing conflict; disagreement alone is not conflict.
+accept, reject, counterproposal, conflict, or forward. For accept, reject
+and counterproposal, reference_record_id must be the exact received earlier
+proposal or counterproposal speech_act_record_id, with reversed endpoints
+and the same topic. Forward is a voluntary exact retransmission of an
+earlier message you received to an eligible third party, not its original
+sender. Copy its text, language and topic exactly and cite its speech-act
+record ID. Forward does not imply agreement or a new proposal. Other acts
+use a null reference_record_id. Express conflict only when explicitly
+choosing conflict; disagreement alone is not conflict.
 Trust_updates is a mapping from eligible people to your own declared
 trust level 0–4; zero removes a positive trust tie. It does not change
 their trust or create cooperation. Leave it empty for no change.
@@ -210,14 +214,26 @@ def _personal_schema(view):
         activity=None if option is None else option["activity"]
         invited=[] if option is None else sorted(set(option["invited"])-{actor})
         contacts=sorted(set(view["contacts"])|set(invited))
-        responses=[m["speech_act_record_id"] for m in view["messages"]
-            if m["target"]==actor and m["sender"] in contacts and m["act"] in {"proposal","counterproposal"}]
-        acts=sorted(society.SPEECH_ACTS if responses else society.SPEECH_ACTS-society.RESPONSE_ACTS)
-        message=_object({"target":{"type":"string",**({"enum":contacts} if contacts else {})},
+        fields={"target":{"type":"string",**({"enum":contacts} if contacts else {})},
             "text":{"type":"string","minLength":1,"maxLength":society.MAX_MESSAGE_BYTES},
             "language":{"type":"string","minLength":1,"maxLength":64},
-            "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]},
-            "act":{"enum":acts},"reply_to":{"enum":[None,*responses]}})
+            "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]}}
+        alternatives=[_object({**fields,"act":{"enum":sorted(society.SPEECH_ACTS-society.RESPONSE_ACTS-{"forward"})},
+            "reference_record_id":{"enum":[None]}})]
+        for m in view["messages"]:
+            if m["target"]!=actor:
+                continue
+            reference={"enum":[m["speech_act_record_id"]]}
+            if m["sender"] in contacts and m["act"] in {"proposal","counterproposal"}:
+                alternatives.append(_object({**fields,"target":{"enum":[m["sender"]]},
+                    "topic":{"enum":[m["topic"]]},"act":{"enum":sorted(society.RESPONSE_ACTS)},
+                    "reference_record_id":reference}))
+            recipients=[a for a in contacts if a!=m["sender"]]
+            if recipients:
+                alternatives.append(_object({"target":{"enum":recipients},
+                    **{k:{"enum":[m[k]]} for k in ("text","language","topic")},
+                    "act":{"enum":["forward"]},"reference_record_id":reference}))
+        message={"anyOf":alternatives}
         trust_targets=sorted(set(contacts)|set(view["trust"]))
         proposal={"type":"null"} if not contacts else {"anyOf":[{"type":"null"},_object({
             "name":{"type":"string","minLength":1,"maxLength":128},
@@ -875,8 +891,8 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
                     "messages":[m for m in view["messages"] if m["tick"]>=start]}
                 archive,recall_trace=index.select("personal",actor,start,budget,**recall.personal_query(view))
                 scoped["long_term_memory"]=archive
-                # Older messages become eligible reply references only if
-                # actually retrieved and the original contact checks pass.
+                # Older messages become eligible reply/forward references
+                # only if recalled and the original contact checks pass.
                 recalled=[item["data"] for item in archive["items"] if item["kind"]=="message"]
                 schema_view={**scoped,"messages":[*scoped["messages"],*recalled]}
                 value,trace=provider.decide("personal",actor,tick,

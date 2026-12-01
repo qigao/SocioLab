@@ -41,7 +41,7 @@ _RECORD_FIELDS = frozenset({
 })
 _SOURCE_FIELDS = frozenset({"system", "record_id", "revision", "evidence_ref"})
 _ORIGINS = frozenset({"synthetic", "external_observation", "simulation_export"})
-SPEECH_ACTS = frozenset({"statement", "proposal", "accept", "reject", "counterproposal", "conflict"})
+SPEECH_ACTS = frozenset({"statement", "proposal", "accept", "reject", "counterproposal", "conflict", "forward"})
 RESPONSE_ACTS = frozenset({"accept", "reject", "counterproposal"})
 _PAYLOAD_FIELDS = {
     "entity.observed": {"entity_id", "entity_type"},
@@ -62,7 +62,7 @@ _PAYLOAD_FIELDS = {
     blocks.KIND: {"layer", "actors", "rows"},
     "coverage.observed": {"population", "layer", "actors", "status"},
     "content.observed": CONTENT_FIELDS,
-    "speech_act.observed": {"content_record_id", "act", "reply_to"},
+    "speech_act.observed": {"content_record_id", "act", "reference_record_id"},
     "collective.proposal.observed": {"proposer", "name", "charter", "invitees"},
     "collective.response.observed": {"proposal_record_id", "actor", "response", "reference_record_id"},
     "collective.motion.observed": {"proposal_record_id", "proposer", "electorate",
@@ -343,10 +343,10 @@ def _validate_payload(kind: str, payload: object) -> None:
         case "speech_act.observed":
             _text(payload["content_record_id"], "speech act content record")
             _choice(payload["act"], SPEECH_ACTS, "speech act")
-            if payload["act"] in RESPONSE_ACTS:
-                _text(payload["reply_to"], "prior proposal speech act")
-            elif payload["reply_to"] is not None:
-                raise ValueError("nonresponse speech act cannot reference a prior proposal")
+            if payload["act"] in RESPONSE_ACTS or payload["act"] == "forward":
+                _text(payload["reference_record_id"], "prior received speech act")
+            elif payload["reference_record_id"] is not None:
+                raise ValueError("unreferenced speech act cannot bind a prior message")
         case "annotation.recorded":
             validate_annotation_payload(payload)
 
@@ -663,18 +663,25 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         response = payload["act"] in RESPONSE_ACTS
         if interaction["action"] != ("reply" if response else "utterance"):
             raise ValueError("speech act must match its explicit utterance or reply action")
-        if response:
-            prior_id = payload["reply_to"]
+        if response or payload["act"] == "forward":
+            prior_id = payload["reference_record_id"]
             prior = target(prior_id, "speech_act.observed")
-            if prior["act"] not in {"proposal", "counterproposal"} or parse_time(
-                    records_by_id[prior_id]["occurred_at"], clock) >= at:
-                raise ValueError("response must reference an earlier proposal or counterproposal")
+            if parse_time(records_by_id[prior_id]["occurred_at"], clock) >= at:
+                raise ValueError("speech reference requires an earlier committed occurrence")
             prior_content = target(prior["content_record_id"], "content.observed")
             prior_interaction = target(prior_content["interaction_record_id"], "interaction.observed")
-            if (interaction["actor"] != prior_interaction["target"] or
-                    interaction["target"] != prior_interaction["actor"] or
-                    interaction["topic"] != prior_interaction["topic"]):
-                raise ValueError("response must reverse the proposal endpoints and preserve its topic")
+            if response:
+                if prior["act"] not in {"proposal", "counterproposal"}:
+                    raise ValueError("response must reference an earlier proposal or counterproposal")
+                if (interaction["actor"] != prior_interaction["target"] or
+                        interaction["target"] != prior_interaction["actor"] or
+                        interaction["topic"] != prior_interaction["topic"]):
+                    raise ValueError("response must reverse the proposal endpoints and preserve its topic")
+            elif (interaction["actor"] != prior_interaction["target"] or
+                    interaction["target"] == prior_interaction["actor"] or
+                    interaction["topic"] != prior_interaction["topic"] or
+                    any(content[k] != prior_content[k] for k in ("content_hash","language","length"))):
+                raise ValueError("forward must preserve exact received content and address a third party")
     elif record["kind"] == "annotation.recorded":
         content = target(payload["target_record_id"], "content.observed")
         if (payload["target_content_revision"] != content["content_revision"]

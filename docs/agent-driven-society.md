@@ -203,3 +203,17 @@ retains the intervening evidence and unchanged observations, and
 independent experiments start at that baseline. Temporal ordering
 alone does not imply an effect. This is descriptive analysis of
 realized fictional events, not a new model evaluation or storage system.
+
+
+### S3b.1 — Communication and actual information dissemination
+
+Agents may explicitly forward a previously received message to a
+reachable third party. A forward preserves exact content, language and
+topic and binds its earlier received speech act. The observer traces
+the committed sender/receiver chain through these explicit references.
+Identical independently produced text is not evidence of transmission.
+Actual later individual decisions may depend on received messages, but
+delivery does not establish belief adoption or automatically change
+behavior, trust, cooperation or membership. Deterministic experiments
+compare realized relay and capacity-blocked alternatives; no predictive
+diffusion model, ranking, or automatic causal claim is added.
