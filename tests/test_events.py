@@ -5323,6 +5323,42 @@ class AgentSocietyTest(unittest.TestCase):
                 for g in step["organizations"]:
                     self.assertEqual(g["treasury"],next(v["treasury"] for v in frame["collectives"]
                         if v["proposal_record_id"]==g["id"]))
+                members={r["actor"]:r for r in step["member_commitments"]}
+                self.assertEqual(set(members),set(step["historical_members"]))
+                for actor,row in members.items():
+                    self.assertEqual(row["affiliations"],sorted(m["organization"] for m in
+                        frame["organization_network"]["memberships"] if m["person"]==actor))
+                    if step["tick"]==11:
+                        self.assertIsNone(row["prior_affiliations"])
+                        self.assertEqual(row["pair_ballots"],[])
+                        self.assertEqual(row["pair_credited_contributions"],[])
+                        self.assertEqual(row["participation"],[])
+                        continue
+                    prior=branch["frames"][step["tick"]-12]
+                    self.assertEqual(row["prior_affiliations"],sorted(m["organization"] for m in
+                        prior["organization_network"]["memberships"] if m["person"]==actor))
+                    owners={m["motion_record_id"]:g["proposal_record_id"] for g in frame["collectives"]
+                        for m in g["motions"] if g["proposal_record_id"] in memberships}
+                    expected=[{"organization":owners[e["payload"]["motion_record_id"]],"record_id":e["record_id"],**e["payload"]}
+                        for e in frame["events"] if e["kind"]=="collective.vote.observed"
+                        and e["payload"]["actor"]==actor and e["payload"]["motion_record_id"] in owners]
+                    self.assertCountEqual(row["pair_ballots"],expected)
+                    expected_credits=[{"organization":g["organization"],"motion_record_id":m["motion_record_id"],**v}
+                        for g in step["governance"] for m in g["motions"] for v in m["credited_contributions"] if v["actor"]==actor]
+                    self.assertEqual(row["pair_credited_contributions"],expected_credits)
+                    offers={a["activity"]:a for a in frame["institutional"]}
+                    executions={r["execution"]["activity"]:r["execution"] for r in
+                        frame["phenomena"]["transitions"]["organization_activity_feedback"] if r["phase"]=="execution"}
+                    events=[e for e in frame["events"] if e["kind"]=="participation.observed" and e["payload"]["actor"]==actor]
+                    self.assertEqual([r["attendance_record_id"] for r in row["participation"]],[e["record_id"] for e in events])
+                    self.assertLessEqual(sum(r["status"]=="attended" for r in row["participation"]),1)
+                    for r,e in zip(row["participation"],events):
+                        offer=offers[e["payload"]["activity"]]
+                        execution=executions.get(offer["activity"])
+                        self.assertEqual((r["activity"],r["status"]),(offer["activity"],e["payload"]["status"]))
+                        self.assertEqual(r["resource_used_for_attendance"],offer["resource_per_attendee"] if r["status"]=="attended" else 0)
+                        self.assertEqual(r["organizations"],[] if execution is None else execution["organizations"])
+                        self.assertEqual(r["authority_record_id"],None if execution is None else execution["authority_record_id"])
                 if step["tick"]==11:
                     continue
                 self.assertEqual(step["activity_feedback"],[a for a in frame["phenomena"]["transitions"]["organization_activity_feedback"]
@@ -5343,7 +5379,15 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(execution["execution"]["organizations"],[target])
             self.assertEqual(execution["execution"]["resource_used"],1 if target==group_id else 0)
             self.assertEqual(execution["execution"]["attended"],["A"] if target==group_id else [])
-            self.assertIn("Governance and resource commitments",render_society_html(membership_comparison))
+            d13=next(r for r in resource_steps[13]["member_commitments"] if r["actor"]=="D")
+            credit=next(r for r in d13["pair_credited_contributions"] if r["motion_record_id"]==motion["record_id"])
+            self.assertEqual((credit["organization"],credit["resource_units"]),(target,1))
+            d14=next(r for r in resource_steps[14]["member_commitments"] if r["actor"]=="D")
+            attendance=next(r for r in d14["participation"] if r["authority_record_id"]==motion["record_id"])
+            self.assertEqual((attendance["status"],attendance["resource_used_for_attendance"]),("absent",0))
+            self.assertEqual(attendance["organizations"],[target])
+            self.assertEqual(d14["affiliations"],memberships)
+            self.assertIn("Individual ballots, credited resources and participation",render_society_html(membership_comparison))
             rows=[]
             for frame in branch["frames"]:
                 group_rows=[g for g in frame["collectives"] if g["proposal_record_id"] in memberships]
@@ -6633,7 +6677,8 @@ class AgentSocietyTest(unittest.TestCase):
                     "steps":[{"tick":s["tick"],"anchor":s["anchor"],
                         "organizations":s["organizations"],"roster_overlap":s["roster_overlap"],
                         "membership_changes":s["membership_changes"],"governance":s["governance"],
-                        "member_relationships":s["member_relationships"]}
+                        "member_relationships":s["member_relationships"],
+                        "member_commitments":s["member_commitments"]}
                         for s in steps]},sort_keys=True),flush=True)
             adoption=next(((f,r) for f in branch_frames[1:]
                 for r in f["phenomena"]["transitions"]["norm_institutionalization_changes"]
