@@ -295,3 +295,27 @@ distinct; coattendance is not an inferred cooperation tie or cause.
 The existing organization resolver remains solely responsible for
 proposal and consent. An organization may form without prior ties,
 or after a previously observed circle has disappeared.
+
+## S3c.3: Collective activity and member evolution
+
+Observation v26 distinguishes authorization, actual attendance, realized
+cooperation actions, and observed changes within the execution round and
+its next committed round. All ordinary ratified, joint, and delegated
+executions use one observation path bound to the original authority and
+execution records. Invited but nonattending members are distinct from
+members not invited. Public attendance does not expose private intent or
+claim that a nonattendee voluntarily declined rather than being denied.
+An executed offer can be cancelled with no attendees; a held activity
+can have no cooperation actions.
+
+The fixed scope is the union of participating organizations' actual
+pre-execution rosters. Directed cooperation and trust changes among
+these people retain the existing event evidence and identify whether
+both, one, or neither endpoint attended and any shared party membership.
+Declared behavior, goal, stance and membership changes remain separately
+observed. For each organization, compare actual positive cooperation ties
+and structural circle overlaps of the same continuously present execution
+cohort, retaining the actual before/after organization rosters and
+population departures separately. Cross-organization ties do not become
+internal ties merely because a joint activity took place. No new cohesion
+score, causal estimate, authorization or behavioral rule is introduced.

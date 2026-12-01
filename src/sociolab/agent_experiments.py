@@ -19,7 +19,7 @@ KINDS=("component_splits","component_merges","articulation_gained",
     "simultaneous_membership_behavior_changes","environment_changes","population_changes",
     "goal_changes","relationship_changes","actor_coevolution","information_relays",
     "information_restatements","information_stance_changes","information_group_changes",
-    "cooperation_circle_changes","organization_formations")
+    "cooperation_circle_changes","organization_formations","organization_activity_feedback")
 
 
 def _values(frame,kind):
@@ -94,6 +94,8 @@ def _case(report,tick,kind,index,anchor,*,start_tick=None):
             # Formation experiments include the independent proposal and every
             # later consent, not only the final accepting round.
             start=observation["proposal_tick"]-1
+        elif kind=="organization_activity_feedback":
+            start=observation["execution"]["tick"]-1
     # One case contract retains the entire selected interval, including
     # quiet ticks and other actors. No future frames or private body bytes.
     result={"schema":CASE,"profile":"PRIVATE_FICTIONAL_PHENOMENON_CASE",

@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v25"
+SCHEMA="sociolab.agent-society-observation.v26"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -504,6 +504,111 @@ def _formation_contexts(history,frame):
     return result
 
 
+def _activity_feedback(previous,frame):
+    """Observe actual collective execution and its next closed round.
+
+    Authorization, attendance, delivered cooperation and subsequent changes
+    are different observations. Scope is the prior committed party roster.
+    """
+    tick=frame["tick"]
+    old_groups={g["proposal_record_id"]:g for g in previous["collectives"]}
+    new_groups={g["proposal_record_id"]:g for g in frame["collectives"]}
+    transitions=frame["phenomena"]["transitions"]
+    old_people={p["actor"] for p in previous["personal"]}
+    new_people={p["actor"] for p in frame["personal"]}
+    result=[]
+
+    def observe(execution,phase):
+        members={m["actor"]:m for m in execution["members"]}
+        attended=set(execution["attended"])
+        member_changes=[]
+        for step in transitions["actor_evolution"]:
+            actor=step["actor"]
+            if actor in members and (step["personal_changes"] or step["stance_changes"] or step["membership_changes"]):
+                member_changes.append({"actor":actor,"attendance":members[actor]["attendance"],
+                    "personal_changes":step["personal_changes"],"stance_changes":step["stance_changes"],
+                    "membership_changes":step["membership_changes"]})
+        relationships=[]
+        for change in transitions["relationship_changes"]:
+            a,b=change["source"],change["target"]
+            if a not in members or b not in members:
+                continue
+            shared=sorted(set(members[a]["organizations"])&set(members[b]["organizations"]))
+            participation=len({a,b}&attended)
+            relationships.append({**change,"shared_organizations":shared,
+                "attendance_context":("both_attended","one_attended","neither_attended")[2-participation]})
+        parties=[]
+        for organization in execution["organizations"]:
+            cohort={m["actor"] for m in members.values() if organization in m["organizations"]}
+            common=cohort&old_people&new_people
+
+            def structure(observation):
+                return {"cooperation_ties":[e for e in observation["graphs"]["relation"]["edges"]
+                    if {e["source"],e["target"]}<=common],
+                    "circle_overlaps":[{"members":c["members"],"shared_members":sorted(common&set(c["members"]))}
+                        for c in observation["phenomena"]["state"]["cooperation_circles"]
+                        if len(common&set(c["members"]))>=2]}
+
+            parties.append({"organization":organization,"execution_roster":sorted(cohort),
+                "members_before":old_groups[organization]["members"],
+                "members_after":new_groups[organization]["members"],"comparable_people":sorted(common),
+                "before":structure(previous),"after":structure(frame)})
+        return {"phase":phase,"observed_tick":tick,"execution":execution,
+            "member_changes":member_changes,"relationship_changes":relationships,
+            "departed_since_previous_tick":sorted(set(members)&(old_people-new_people)),
+            "party_structure":parties,
+            "meaning":"OBSERVED_ACTIVITY_CONTEXT_AND_TEMPORAL_CHANGES_NOT_CAUSAL_EFFECT"}
+
+    # Follow-up is published only after its actual next round is committed.
+    if previous["phenomena"]["transitions"] is not None:
+        for item in previous["phenomena"]["transitions"]["organization_activity_feedback"]:
+            if item["phase"]=="execution":
+                result.append(observe(item["execution"],"next_round"))
+
+    executions=[e for e in frame["events"] if e["kind"]=="collective.motion.executed"]
+    if not executions:
+        return result
+    motions={m["motion_record_id"]:(g,m) for g in old_groups.values() for m in g["motions"]}
+    offers={a["activity"]:a for a in frame["institutional"]}
+    for record in executions:
+        payload=record["payload"]
+        group,motion=motions[payload["motion_record_id"]]
+        organizations=(sorted(motion["terms"]["allocations"]) if motion["kind"]=="joint_activity_offer"
+            else [group["proposal_record_id"]])
+        activity=offers[payload["activity"]]
+        attendees=set(activity["attended"])
+        attendance={e["payload"]["actor"]:e for e in frame["events"]
+            if e["kind"]=="participation.observed" and e["payload"]["activity"]==activity["activity"]}
+        roster={}
+        for organization in organizations:
+            for actor in old_groups[organization]["members"]:
+                roster.setdefault(actor,[]).append(organization)
+        members=[]
+        for actor,affiliations in sorted(roster.items()):
+            evidence=attendance.get(actor)
+            members.append({"actor":actor,"organizations":affiliations,
+                "attendance":("not_invited" if evidence is None else
+                    "attended" if evidence["payload"]["status"]=="attended" else "not_attended"),
+                "attendance_record_id":None if evidence is None else evidence["record_id"]})
+        # Each person can actually attend at most one activity in a round.
+        # Retain directed realized action records, not inferred mutual ties.
+        actions=[{"source":e["payload"]["actor"],"target":e["payload"]["target"],
+            "record_id":e["record_id"]} for e in frame["events"]
+            if e["kind"]=="interaction.observed" and e["payload"]["action"]=="cooperation"
+            and e["payload"]["topic"]==activity["activity_type"]
+            and {e["payload"]["actor"],e["payload"]["target"]}<=attendees]
+        execution={"tick":tick,"anchor":frame["journal_hash"],
+            "execution_record_id":record["record_id"],"authority_record_id":motion["motion_record_id"],
+            "authority_kind":motion["kind"],"organizations":organizations,
+            "activity":activity["activity"],"activity_type":activity["activity_type"],
+            "opportunity_record_id":activity["evidence_record_id"],"status":activity["status"],
+            "resource_budget":activity["resource_budget"],"resource_used":activity["resource_used"],
+            "invited":activity["invited"],"attended":activity["attended"],
+            "members":members,"cooperation_actions":actions}
+        result.append(observe(execution,"execution"))
+    return result
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -554,6 +659,7 @@ def _frame(dataset,tick,records,history,replay):
             for r in records]}
     if previous is not None:
         phenomena["transitions"]["organization_formations"]=_formation_contexts(history,frame)
+        phenomena["transitions"]["organization_activity_feedback"]=_activity_feedback(previous,frame)
     return frame
 
 
