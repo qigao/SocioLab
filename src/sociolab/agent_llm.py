@@ -701,7 +701,8 @@ def _restore(config,provider,journal,evidence):
             evidence["journal_hash"]!=journal.content_hash or evidence["model_evaluation_required"] is not False or
             evidence["causal_effect_identified"] is not False):
         raise ValueError("checkpoint evidence, configuration or provider identity mismatch")
-    report=SocietyObserver().refresh(journal)
+    observer=SocietyObserver()
+    report=observer.refresh(journal)
     frames=report["frames"]
     rounds=evidence["rounds"]
     if (type(rounds) is not list or len(rounds)!=len(frames)-1 or len(rounds)>config["rounds"] or
@@ -752,7 +753,7 @@ def _restore(config,provider,journal,evidence):
             raise ValueError("checkpoint active profiles do not match committed population")
         previous=frame["journal_hash"]
     society._message_memory(journal,evidence["bodies"],people)
-    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash
+    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash,observer._replay.fork()
 
 
 def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint=None,steps=None):
@@ -774,9 +775,10 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         bodies={}
         rounds=[]
         initial_hash=journal.content_hash
+        replay=society.SocietyReplay()
     else:
         journal,retained=checkpoint
-        people,bodies,rounds,initial_hash=_restore(config,provider,journal,retained)
+        people,bodies,rounds,initial_hash,replay=_restore(config,provider,journal,retained)
     remaining=config["rounds"]-len(rounds)
     if steps is None:
         steps=remaining
@@ -784,7 +786,6 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         raise ValueError("step budget must fit the remaining configured rounds")
     first_tick=len(rounds)+1
     index=recall.RecallIndex()
-    replay=society.SocietyReplay()
     budget=config["memory_recall"]
     def evidence():
         result={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),

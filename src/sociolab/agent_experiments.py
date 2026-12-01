@@ -188,7 +188,7 @@ def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=
         inherited=_inherited_bodies(prior,lineage,bodies)
         observer=SocietyObserver()
         observer.refresh(journal)
-        replay=society.SocietyReplay()
+        replay=observer._replay.fork()
         audits=[]
         for _ in range(rounds):
             journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],

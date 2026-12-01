@@ -4065,7 +4065,10 @@ class AgentSocietyTest(unittest.TestCase):
                 llm.run_local_society_directory(None,wrong,directory,resume=True,received_at=LATER)
             self.assertEqual(wrong.calls,[])
             second=Provider()
-            paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
+            with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as restored_round:
+                paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
+                # Resume admission and subsequent execution share one replay.
+                self.assertEqual([call.args[1] for call in restored_round.call_args_list],list(range(36)))
             self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",35))
             self.assertEqual({t for _,_,t in second.calls},{34})
             head35,evidence35=storage.load(directory)
