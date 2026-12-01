@@ -554,7 +554,7 @@ def _departure_schema():
         "reason":{"type":"string","minLength":1,"maxLength":1024}})
 
 
-def _adaptive_population_decision(config,provider,journal,observed,people,bodies,ceilings,tick,start,traces,index,budget):
+def _adaptive_population_decision(config,provider,observed,people,bodies,ceilings,tick,start,traces,index,budget,replay):
     """Independent decisions on the immutable prior prefix; no partial boundary."""
     if tick==1:
         return {"mode":"adaptive","status":"not_due","reason":"initial_state"}
@@ -562,7 +562,7 @@ def _adaptive_population_decision(config,provider,journal,observed,people,bodies
         return {"mode":"adaptive","status":"not_due","reason":"approved_activity_due"}
     if observed["population_transition"] is not None:
         return {"mode":"adaptive","status":"not_due","reason":"previous_boundary"}
-    known,active=population.roster(journal.as_known())
+    known,active=replay.roster()
     bound=min(config["max_arrivals"],population.MAX_PERSONS-len(known))
     view=environment.perception(observed,ceilings,config["charter"],tick)
     view.update(max_arrivals=bound,lifetime_identity_count=len(known),
@@ -578,11 +578,11 @@ def _adaptive_population_decision(config,provider,journal,observed,people,bodies
     traces.append(trace)
     # Arrival identity is assigned by the resolver, never by the model.
     arrivals={f"@entrant:{tick}:{i+1}":p for i,p in enumerate(arrival_decision["arrivals"])}
-    records=journal.as_known()
-    memory=society._message_memory(journal,bodies,active)
+    memory=replay.message_memory(bodies,active)
     graph=observed["relation"].to_graph()
     decisions={}
     for actor in sorted(active):
+        history,attributes=replay.actor_history(actor)
         own={"tick":tick,"actor":actor,"persona":people[actor]["persona"],
             "behavior":observed["behavior"][actor],"goal":observed["goals"][actor],
             "neighbors":sorted(graph.neighbors(actor)),
@@ -590,10 +590,8 @@ def _adaptive_population_decision(config,provider,journal,observed,people,bodies
                 "charter":g["charter"]} for g in observed["collectives"]
                 if g["status"]=="formed" and actor in g["members"]],
             "memory_start_tick":start,
-            "own_history":[r for r in records if start<=r["occurred_at"]<tick and
-                (r["kind"]=="actor.attribute.observed" and r["payload"]["actor"]==actor or
-                 r["kind"]=="participation.observed" and r["payload"]["actor"]==actor or
-                 r["kind"]=="interaction.observed" and actor in (r["payload"]["actor"],r["payload"]["target"]))],
+            "own_history":sorted((r for r in (*history,*attributes) if start<=r["occurred_at"]<tick),
+                key=lambda r:r["ingest_seq"]),
             "messages":[m for m in memory[actor] if m["tick"]>=start],
             "prior_public_context":observed["public_context"],
             "active_population":len(active),"minimum_active_population":population.MIN_PERSONS}
@@ -752,7 +750,7 @@ def _restore(config,provider,journal,evidence):
         if sorted(people)!=[p["actor"] for p in frame["personal"]]:
             raise ValueError("checkpoint active profiles do not match committed population")
         previous=frame["journal_hash"]
-    society._message_memory(journal,evidence["bodies"],people)
+    observer._replay.message_memory(evidence["bodies"],people)
     return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash,observer._replay.fork()
 
 
@@ -814,8 +812,8 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         observed=replay.observe(journal,tick-1)
         change=None
         if pop["mode"]=="adaptive":
-            population_decision=_adaptive_population_decision(pop,provider,journal,observed,
-                people,bodies,active_ceilings,tick,start,traces,index,budget)
+            population_decision=_adaptive_population_decision(pop,provider,observed,
+                people,bodies,active_ceilings,tick,start,traces,index,budget,replay)
             if population_decision["status"]=="decided":
                 proposed=population_decision["change"]
                 if proposed["arrivals"] or proposed["departures"]:
@@ -863,7 +861,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         def social(organizer,profile):
             def choose(dataset,at,public_context):
                 graph=observed["relation"].to_dict()
-                records=[r for r in dataset.as_known() if start<=r["occurred_at"]<at]
+                records=replay.recent(start)
                 outcomes={r["payload"]["activity"]:r["payload"]["status"] for r in records
                     if r["kind"]=="activity.observed"}
                 own_decisions=[{"tick":r["occurred_at"],**r["payload"],

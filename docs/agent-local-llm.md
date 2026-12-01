@@ -958,3 +958,28 @@ current observations per runner tick; general temporal graph snapshots,
 journal prefix verification, state copying, and private memory processing
 still have history-dependent cost. This stage does not raise the 255-round
 execution ceiling or claim constant-time total ticks.
+
+
+### S2b.6d.3b — incremental personal and network evidence
+
+The process-local SocietyState indexes closed receipt batches, carrying the
+active/lifetime roster, last effective membership and relation changes
+(including zero strength and every competing assertion at the latest tick),
+coverage, current attributes, endpoint-specific history, activity windows,
+and exact speech bindings. The existing temporal snapshot resolver consumes
+this compact effective evidence, not the entire historical event collection.
+Full receipt provenance and dataset hashes are unchanged and shared across
+all six snapshots of one observation. The indexed contract is restricted to
+owned, append-only fictional point events and open-ended coverage; generic
+external observation journals retain the unrestricted temporal API.
+Historical society reconstruction uses the same index built from its exact
+receipt prefix. Current observations, personal/departure histories and
+institution recent windows reuse the index. Newly encountered body bindings
+are verified; retained bodies must remain identical. No writable independent
+state or alternative graph semantics are introduced. The existing 36-round
+experiment measures state batch counts and compares snapshot contents,
+including source evidence, to the unrestricted materializer across decisive
+trust, activity and population boundaries. Conflicting simultaneous facts
+must still fail rather than silently select the last writer. Full prefix
+hashes, provenance serialization/validation and immutable journal ingestion
+still have history-dependent costs. Horizon and schemas remain unchanged.

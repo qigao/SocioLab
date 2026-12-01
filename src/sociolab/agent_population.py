@@ -9,9 +9,8 @@ MAX_PERSONS=64
 MIN_PERSONS=2
 
 
-def roster(records):
-    known=set()
-    active=set()
+def apply_roster(known,active,records):
+    """Apply population facts to a caller-owned prior roster."""
     for r in records:
         p=r["payload"]
         if r["kind"]=="entity.observed" and p["entity_type"]=="person":
@@ -21,6 +20,11 @@ def roster(records):
                 active.add(p["actor"])
             else:
                 active.discard(p["actor"])
+
+
+def roster(records):
+    known,active=set(),set()
+    apply_roster(known,active,records)
     return known,active
 
 
@@ -38,12 +42,10 @@ def validate_transition(known,active,arrivals,departures):
     return sorted(following)
 
 
-def boundary(records,tick,layers):
-    """Validate one historical boundary and return its explicit evidence."""
+def boundary(known,active,rows,tick,layers):
+    """Validate a closed population boundary against the prior roster."""
     if tick==0:
         return None
-    before=[r for r in records if r["occurred_at"]<tick]
-    rows=[r for r in records if r["occurred_at"]==tick]
     changes=[r for r in rows if r["kind"]=="membership.changed" and r["payload"]["population"]==POPULATION]
     declared=[r["payload"]["entity_id"] for r in rows if r["kind"]=="entity.observed"
         and r["payload"]["entity_type"]=="person"]
@@ -55,7 +57,6 @@ def boundary(records,tick,layers):
             or r["kind"]=="membership.changed" and r["payload"]["population"]!=POPULATION
             or r["kind"]=="entity.observed" and r["payload"]["entity_type"]!="person" for r in rows):
         raise ValueError("population boundary cannot contain concurrent social actions")
-    known,active=roster(before)
     arrivals={r["payload"]["actor"]:None for r in changes if r["payload"]["status"]=="present"}
     departures=[r["payload"]["actor"] for r in changes if r["payload"]["status"]=="absent"]
     if len(changes)!=len(arrivals)+len(departures) or sorted(declared)!=sorted(arrivals):

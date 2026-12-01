@@ -9,7 +9,8 @@ from hashlib import sha256
 from itertools import combinations
 
 from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
-from .snapshots import content_hash, materialize_snapshot
+from .snapshots import content_hash
+from .agent_state import SocietyState
 from . import agent_collectives as collectives
 from . import agent_environment as environment
 from . import agent_population as population
@@ -86,7 +87,7 @@ def _state_view(tick,layer,directed):
         "mode":"state","directed":directed,"at":tick}
 
 
-def observe_society(dataset,tick,*,_collective_replay=None):
+def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
     """Materialize the current society's independent observed layers."""
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
             dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
@@ -95,43 +96,33 @@ def observe_society(dataset,tick,*,_collective_replay=None):
         raise ValueError("observation tick must belong to the committed journal")
     # Historical point queries must not see person declarations received
     # in future ticks, which would otherwise create unknown membership.
-    cutoff=sum(r["occurred_at"]<=tick for r in dataset.records)
-    records=dataset.as_known(cutoff)
-    transition=population.boundary(records,tick,LAYERS)
-    _,active=population.roster(records)
-    population.require_active_actions([r for r in records if r["occurred_at"]==tick],active)
-    relation=materialize_snapshot(dataset,_state_view(tick,"cooperation",False),cutoff)
-    trust=materialize_snapshot(dataset,_state_view(tick,"trust",True),cutoff)
-    levels={}
-    goals={}
-    for record in records:
-        if record["kind"]=="actor.attribute.observed" and record["payload"]["actor"] in active:
-            payload=record["payload"]
-            if payload["name"]==BEHAVIOR:
-                levels[payload["actor"]]=payload["value"]
-            elif payload["name"]==GOAL:
-                goals[payload["actor"]]=payload["value"]
-    participation=None
-    interactions=None
-    communication=None
-    conflict=None
+    all_records=dataset.records
+    cutoff=sum(r["occurred_at"]<=tick for r in all_records)
+    records=all_records[:cutoff]
+    state=(SocietyState() if _state_replay is None else _state_replay).refresh(records,tick,LAYERS)
+    transition=state.transition
+    active=state.active
+    views=[_state_view(tick,"cooperation",False),_state_view(tick,"trust",True)]
+    if tick:
+        common={"schema":"sociolab.view.v1","population":POPULATION,"start":tick,"end":tick+1}
+        views.extend((
+            {**common,"layer":"participation","mode":"participation","directed":False},
+            {**common,"layer":"cooperation_actions","mode":"events","directed":True,"actions":["cooperation"]},
+            {**common,"layer":"communication","mode":"events","directed":True,"actions":["utterance","reply"]},
+            {**common,"layer":"conflict","mode":"events","directed":True,"actions":["conflict"]}))
+    relation,trust,*windows=state.snapshots(dataset,views,cutoff,all_records)
+    levels={actor:state.behavior[actor] for actor in state.behavior if actor in active}
+    goals={actor:state.goals[actor] for actor in state.goals if actor in active}
+    participation=interactions=communication=conflict=None
     speech_acts=[]
     institutional=[]
     institution_decisions=[]
     public_context=None
     conditions=None
     if tick:
-        common={"schema":"sociolab.view.v1","population":POPULATION,"start":tick,"end":tick+1}
-        participation=materialize_snapshot(dataset,{**common,"layer":"participation",
-            "mode":"participation","directed":False},cutoff)
-        interactions=materialize_snapshot(dataset,{**common,"layer":"cooperation_actions",
-            "mode":"events","directed":True,"actions":["cooperation"]},cutoff)
-        communication=materialize_snapshot(dataset,{**common,"layer":"communication",
-            "mode":"events","directed":True,"actions":["utterance","reply"]},cutoff)
-        conflict=materialize_snapshot(dataset,{**common,"layer":"conflict",
-            "mode":"events","directed":True,"actions":["conflict"]},cutoff)
-        points=[r for r in records if r["occurred_at"]==tick]
-        speech_acts=_speech_entries(points)
+        participation,interactions,communication,conflict=windows
+        points=state.points
+        speech_acts=deepcopy(list(state.current_speech))
         descriptions={r["payload"]["activity"]:r["payload"] for r in points
             if r["kind"]=="activity.observed"}
         participants={}
@@ -189,12 +180,14 @@ class SocietyReplay:
         self._dataset=None
         self._observed=None
         self._collectives=collectives.CollectiveReplay()
+        self._state=SocietyState()
 
     def fork(self):
         other=SocietyReplay()
         other._dataset=self._dataset
         other._observed=self._observed
         other._collectives=self._collectives.fork()
+        other._state=self._state.fork()
         return other
 
     def observe(self,dataset,tick):
@@ -212,11 +205,25 @@ class SocietyReplay:
         if not dataset.records or dataset.records[-1]["occurred_at"]!=tick:
             raise ValueError("society replay requires a closed current journal head")
         staged=self._collectives.fork()
-        observed=observe_society(dataset,tick,_collective_replay=staged)
+        state=self._state.refresh(dataset.records,tick,LAYERS)
+        observed=observe_society(dataset,tick,_collective_replay=staged,_state_replay=state)
         self._dataset=dataset
         self._observed=observed
         self._collectives=staged
+        self._state=state
         return deepcopy(observed)
+
+    def roster(self):
+        return set(self._state.known),set(self._state.active)
+
+    def actor_history(self,actor):
+        return self._state.actor_history(actor)
+
+    def recent(self,start):
+        return deepcopy(self._state.recent(start))
+
+    def message_memory(self,bodies,actors):
+        return self._state.message_memory(bodies,actors)
 
 
 def _opportunity(value,actors,organizer,tick,index):
@@ -337,29 +344,10 @@ def _speech_entries(records):
 
 
 def _message_memory(dataset,bodies,actors):
-    """Reconstruct local language memory from committed content bindings."""
-    if type(bodies) is not dict:
-        raise ValueError("fictional message bodies require a content-addressed mapping")
-    active=dataset.as_known()
-    by_id={r["record_id"]:r for r in active}
-    expected=set()
-    memory={a:[] for a in actors}
-    for entry in _speech_entries(active):
-        key=entry["content_hash"]
-        if key not in bodies:
-            raise ValueError("missing committed message body")
-        body=_text(bodies[key],"message",MAX_MESSAGE_BYTES)
-        payload=by_id[entry["content_record_id"]]["payload"]
-        if (payload["content_ref"]!=key or _message_hash(body)!=key or
-                entry["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
-            raise ValueError("committed message body differs from exact content binding")
-        expected.add(key)
-        for actor in (entry["sender"],entry["target"]):
-            if actor in memory:
-                memory[actor].append({**entry,"text":body})
-    if set(bodies)!=expected:
-        raise ValueError("message bodies must exactly match committed content")
-    return memory
+    """Historical reconstruction uses the same indexed message binding."""
+    records=dataset.records
+    state=SocietyState().refresh(records,records[-1]["occurred_at"],LAYERS)
+    return state.message_memory(bodies,actors)
 
 
 def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_replay=None):
@@ -370,9 +358,9 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     execute in a normal round. No synthetic withdrawal votes or graph writes.
     """
     tick=max(r["occurred_at"] for r in dataset.records)+1
-    observe=observe_society if _replay is None else _replay.observe
-    before=observe(dataset,tick-1)
-    known,active=population.roster(dataset.as_known())
+    replay=SocietyReplay() if _replay is None else _replay
+    before=replay.observe(dataset,tick-1)
+    known,active=replay.roster()
     following=population.validate_transition(known,active,arrivals,departures)
     for value in arrivals.values():
         if type(value) is not dict or set(value)!={"behavior","goal"}:
@@ -381,7 +369,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
         _text(value["goal"],"goal",1024)
     if collectives.approved_activities(before["collectives"]):
         raise ValueError("population boundary requires settlement of previously approved activities")
-    _message_memory(dataset,bodies,active)
+    replay.message_memory(bodies,active)
     audit={"schema":"sociolab.agent-society-round.v19","tick":tick,
         "previous_journal_hash":dataset.content_hash,"kind":"population_transition",
         "arrivals":deepcopy(arrivals),"departures":sorted(departures),"active":following,
@@ -408,7 +396,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     updated=ingest_records(dataset,raw,received_at=received_at)
     # Resolve the resulting boundary through the same canonical replay before
     # exposing a new journal to callers.
-    observe(updated,tick)
+    replay.observe(updated,tick)
     audit["journal_hash"]=updated.content_hash
     return updated,audit,dict(bodies)
 
@@ -434,7 +422,11 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             or dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
         raise ValueError("agent society requires its own fictional simulation journal")
     records=dataset.records
-    _,active=population.roster(dataset.as_known())
+    before_tick=records[-1]["occurred_at"]
+    tick=before_tick+1
+    replay=SocietyReplay() if _replay is None else _replay
+    before=replay.observe(dataset,before_tick)
+    _,active=replay.roster()
     actors=sorted(active)
     if type(personal_policies) is not dict or set(personal_policies)!=set(actors):
         raise ValueError("one explicit personal policy per active fictional actor required")
@@ -450,11 +442,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         _text(public_context,"public society context",2048)
         if public_context.strip()!=public_context:
             raise ValueError("public society context must be trimmed")
-    memory=_message_memory(dataset,bodies,actors)
-    before_tick=max(r["occurred_at"] for r in records)
-    tick=before_tick+1
-    observe=observe_society if _replay is None else _replay.observe
-    before=observe(dataset,before_tick)
+    memory=replay.message_memory(bodies,actors)
     organization_context=collectives.organization_relations.public_context(before["organization_network"])
     advice=collectives.organization_strategy.recommend(organization_policy,before["collectives"],
         before,tick,public_context,organization_context)
@@ -488,9 +476,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     decisions={}
     groups_by_id={g["proposal_record_id"]:g for g in before["collectives"]}
     for actor in actors:
-        history=[r for r in records if
-            (r["kind"]=="participation.observed" and r["payload"]["actor"]==actor) or
-            (r["kind"]=="interaction.observed" and actor in (r["payload"]["actor"],r["payload"]["target"]))]
+        history,attributes=replay.actor_history(actor)
         neighbors=sorted(graph.neighbors(actor))
         visible={key:p for key,p in opportunities.items() if actor in p["invited"]}
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
@@ -499,8 +485,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             "collectives":collectives.personal_collectives(before["collectives"],actor,actors),
             "membership_options":collectives.membership.public_options(before["collectives"],actor),
             "organization_context":organization_context,
-            "state_history":[r for r in records if r["kind"]=="actor.attribute.observed"
-                and r["payload"]["actor"]==actor],
+            "state_history":attributes,
             "public_context":public_context,
             "messages":memory[actor],"opportunities":list(visible.values())}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
