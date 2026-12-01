@@ -1169,3 +1169,30 @@ Member response/admission history, growing active organization state,
 complete observation reports and full checkpoint evidence still incur
 history-dependent costs. Durable schema v2, journal and full observer
 formats, and the 255-round horizon remain unchanged.
+
+
+### S2b.6d.3d.5d — terminal membership requests and response history
+
+The same immutable governance archive now stores resolved admission
+requests and per-round member response IDs. Carried organization state
+retains only pending requests, exact current membership/admission
+bindings, consent state, and current-round responses until they are
+archived. A closed application referenced by an unresolved admission
+motion retains the original cancellation semantics. Reconstruct full
+admission history in original creation order, including requests
+resolved in a different order. The compact LLM group projection exposes
+pending applications/invitations and the latest eight response IDs;
+historical responses remain available through observation and scoped
+recall. On alliance dissolution the resolver fetches the complete
+archived response chain plus current-round evidence exactly once for
+that departure, preserving the original full evidence record order.
+
+The existing membership fixture also exercises simultaneous applications,
+closure out of creation order, pending motion cancellation, re-entry,
+population/authority changes and exact full historical reconstruction.
+The existing alliance fixture checks dissolution evidence against
+independent full replay. No change to durable schema v2, event formats
+or full observer/evidence output. The number of live organizations,
+active obligations, full observation provenance and complete checkpoint
+restoration still have history-dependent costs. The 255-round horizon
+is unchanged.
