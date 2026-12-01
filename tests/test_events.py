@@ -3501,5 +3501,216 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_dynamic_population_boundaries_preserve_history_and_invalidate_authority(self):
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm
+        from sociolab import agent_experiments as experiments
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+        actors=tuple("ABCD")
+        observer=observation.SocietyObserver()
+        frames=[]
+
+        class ScriptedProvider:
+            identity={"scope":"DETERMINISTIC_FIXTURE_NOT_MODEL_INFERENCE"}
+
+            def decide(self,role,subject,tick,context,schema):
+                if tick in (10,17):
+                    raise AssertionError("population boundary invoked an agent policy")
+                if role=="social":
+                    roster=context["actors"]
+                    expected=list("ABCD" if tick<10 else "ACE" if tick<17 else "AC")
+                    if roster!=expected or context["capacity_limit"]!=len(expected):
+                        raise AssertionError("social policy observed a stale population")
+                    offer=None
+                    if tick in (1,11):
+                        offer={"activity_type":"shared learning",
+                            "invitation":{"first":roster[0],"additional":{a:True for a in roster[1:]}},
+                            "capacity":len(roster),"resource_budget":len(roster),"resource_per_attendee":1}
+                    value={"opportunity":offer}
+                elif role=="personal":
+                    value=personal(context["perception"])
+                elif role=="organization":
+                    if tick>10 and "B" in context["members"]:
+                        raise AssertionError("departed person retained organization authority")
+                    if tick>10 and context["delegation"] is not None:
+                        raise AssertionError("stale mandate survived population exit")
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            own={g["name"]:g for g in view["collectives"]}
+            outside={g["name"]:g for g in view["membership_options"]}
+            opportunities=view["opportunities"]
+            attend=tick==1 or tick==5 and actor in "AC" or tick==11 and actor in "CE"
+            value={"activity":opportunities[0]["activity"] if attend else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick>10:
+                self.assertNotIn(actor,"BD")
+                self.assertFalse({"B","D"}&set(view["contacts"]))
+                self.assertFalse({"B","D"}&set(view["neighbors"]))
+            if tick==1:
+                if actor in "AD":
+                    value["collective_proposal"]={"name":"studio" if actor=="A" else "library",
+                        "charter":"Voluntary learning","invitees":["B","C"] if actor=="A" else ["B"]}
+                if actor in "AB":
+                    value["collaborate_with"]=["B" if actor=="A" else "A"]
+                if actor=="B":
+                    value["messages"]=[{"target":"A","text":"I can help with learning.","language":"en",
+                        "topic":"learning","act":"statement","reply_to":None}]
+                    value["trust_updates"]={"A":2}
+            if tick==2 and actor in "BC":
+                value["collective_responses"]={g["proposal_record_id"]:"accept" for g in own.values()}
+            if tick==3 and actor=="D":
+                value["collective_responses"]={outside["studio"]["proposal_record_id"]:"apply"}
+            if tick==11 and actor=="E":
+                self.assertEqual(view["behavior"],3)
+                self.assertEqual(view["goal"],"new participant")
+                self.assertEqual(view["contacts"],[])
+                self.assertEqual(view["messages"],[])
+                self.assertEqual(view["history"],[])
+                value["collective_responses"]={outside["studio"]["proposal_record_id"]:"apply"}
+            if tick==11 and actor=="A":
+                self.assertEqual([m["sender"] for m in view["messages"]],["B"])
+                self.assertEqual(view["neighbors"],[])
+            if tick==11 and actor in "CE":
+                value["collaborate_with"]=["E" if actor=="C" else "C"]
+            if tick==12 and actor=="C":
+                self.assertIn("E",view["neighbors"])
+                value["behavior"]=2
+            kind=None
+            terms=None
+            if actor=="A":
+                if tick==3:
+                    kind="activity"
+                    terms={"activity_type":"funding workshop","capacity":3,"resource_budget":2,
+                        "resource_per_attendee":1}
+                elif tick==6:
+                    kind="strategy"
+                    terms={"goal":"learn together","strategy":"workshops","rationale":"member choice",
+                        "prior_strategy_record_id":None,"advice_record_id":None}
+                elif tick==8:
+                    kind="mandate_grant"
+                    terms={"strategy_record_id":own["studio"]["delegation_options"]["grant_strategy_record_id"],
+                        "activity_type":"workshop","max_capacity":2,"max_activity_budget":2,
+                        "total_budget":2,"max_actions":3,"duration_ticks":12}
+                elif tick==12:
+                    kind="membership_admit"
+                    options=own["studio"]["admission_options"]
+                    self.assertNotIn("B",options["invitees"])
+                    self.assertNotIn("D",options["invitees"])
+                    self.assertEqual([a["candidate"] for a in options["applications"]],["E"])
+                    terms={"application_record_id":options["applications"][0]["record_id"]}
+            if tick==14 and actor=="E":
+                self.assertEqual(own["studio"]["members"],["A","C","E"])
+                kind="activity"
+                terms={"activity_type":"new member workshop","capacity":3,"resource_budget":0,
+                    "resource_per_attendee":1}
+            if kind is not None:
+                value["collective_motion"]={"proposal_record_id":own["studio"]["proposal_record_id"],
+                    "kind":kind,"terms":terms}
+                self.assertIn(kind,json.dumps(llm._personal_schema(view)))
+            ballots={4:"ABC",7:"ABC",9:"ABC",13:"AC",15:"ACE"}
+            if actor in ballots.get(tick,""):
+                ids=own["studio"]["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                value["collective_votes"]={ids[0]:{"approve":True,"resource_units":2 if tick==4 else 0}}
+            return value
+
+        config={"schema":llm.CONFIG,"run_id":"fictional-dynamic-population","rounds":18,
+            "organization_advisor":True,"memory_ticks":16,
+            "environment":{"mode":"scheduled","agenda":[None]*18},
+            "population_schedule":{"10":{"arrivals":{"E":{"behavior":3,"goal":"new participant",
+                "persona":"new fictional participant"}},"departures":["B","D"]},
+                "17":{"arrivals":{},"departures":["E"]}},
+            "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
+                for a in actors},"social_agents":{"workshop":{"charter":"shared learning",
+                    "resource_limit":4,"capacity_limit":4}}}
+
+        def publish(journal,private):
+            frame=observer.refresh(journal)["frames"][-1]
+            frames.append(frame)
+            tick=frame["tick"]
+            if tick==4:
+                with self.assertRaisesRegex(ValueError,"settlement of previously approved activities"):
+                    society.advance_population(journal,arrivals={"F":{"behavior":0,"goal":"new arrival"}},
+                        departures=[],bodies=private["bodies"],received_at=LATER)
+            if tick==10:
+                with self.assertRaisesRegex(ValueError,"fresh identities"):
+                    society.advance_population(journal,arrivals={"B":{"behavior":0,"goal":"recycled"}},
+                        departures=[],bodies=private["bodies"],received_at=LATER)
+                with self.assertRaisesRegex(ValueError,"minimum active population"):
+                    society.advance_population(journal,arrivals={},departures=["A","C"],
+                        bodies=private["bodies"],received_at=LATER)
+                with self.assertRaisesRegex(ValueError,"one explicit personal policy per active"):
+                    society.advance_society(journal,{}, {a:personal for a in actors},
+                        bodies=private["bodies"],received_at=LATER)
+
+        journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(frames),19)
+        self.assertEqual(private["configuration"],config)
+        self.assertEqual([len(f["personal"]) for f in frames],[4]*10+[3]*7+[2]*2)
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],
+            [0]+[1]*9+[0]+[1]*6+[0]*2)
+        self.assertEqual([f["graphs"]["trust"]["persons"] for f in frames[10:17]],[["A","C","E"]]*7)
+        self.assertEqual(frames[10]["population_transition"]["arrivals"],["E"])
+        self.assertEqual(frames[10]["population_transition"]["departures"],["B","D"])
+        self.assertEqual(frames[17]["population_transition"]["departures"],["E"])
+        self.assertEqual([len(private["rounds"][i-1]["inference_traces"]) for i in (10,17)],[0,0])
+        self.assertEqual([r["tick"] for r in private["rounds"] if r["decision_audit"]["kind"]=="population_transition"],[10,17])
+        def group(tick,name):
+            return next(g for g in frames[tick]["collectives"] if g["name"]==name)
+        self.assertEqual(group(5,"studio")["treasury"]["balance"],4)
+        self.assertEqual(group(9,"studio")["members"],["A","B","C"])
+        self.assertEqual(group(10,"studio")["members"],["A","C"])
+        self.assertEqual(group(10,"library")["status"],"dissolved")
+        self.assertEqual(group(10,"studio")["consents"]["B"],"departed")
+        self.assertEqual(group(10,"studio")["admission_requests"][0]["status"],"cancelled_population")
+        self.assertEqual(next(m for m in group(10,"studio")["motions"] if m["kind"]=="mandate_grant")["status"],"cancelled_authority")
+        self.assertEqual(group(13,"studio")["members"],["A","C","E"])
+        self.assertEqual(group(15,"studio")["motions"][-1]["electorate"],["A","C","E"])
+        self.assertEqual(group(16,"studio")["motions"][-1]["status"],"executed")
+        self.assertEqual(group(17,"studio")["members"],["A","C"])
+        self.assertEqual(group(18,"studio")["treasury"]["balance"],4)
+        self.assertEqual(set(private["bodies"].values()),{"I can help with learning."})
+        self.assertEqual(society.observe_society(journal,9)["relation"].persons,tuple("ABCD"))
+        self.assertEqual(society.observe_society(journal,9)["relation"].content_hash,
+            frames[9]["graphs"]["relation"]["snapshot_hash"])
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        catalog=experiments.discover_phenomena(journal)
+        cases=[c for c in catalog["candidates"] if c["kind"]=="population_changes"]
+        self.assertEqual([c["tick"] for c in cases],[10,17])
+        case=experiments.select_phenomenon(journal,**{k:cases[0][k] for k in ("tick","kind","index","anchor")})
+        self.assertEqual(case["before"],frames[9])
+        self.assertEqual(case["after"],frames[10])
+        self.assertFalse(any(p["actor"]=="E" for p in frames[10]["phenomena"]["transitions"]["behavior_changes"]))
+        forged=journal.to_dict()
+        coverage=next(r for r in forged["records"] if r["kind"]=="coverage.observed" and r["occurred_at"]==10)
+        coverage["payload"]["actors"]=["A"]
+        with self.assertRaisesRegex(ValueError,"exact complete coverage"):
+            observation.SocietyObserver().refresh(EventDataset.from_mapping(forged))
+        html=render_society_html(report)
+        self.assertIn("Population boundary:",html)
+        self.assertIn("not present at this tick",html)
+        summary={"actual_model_inference":False,"population":[len(f["personal"]) for f in frames],
+            "transitions":[c["observation"] for c in cases],"final_active":frames[-1]["graphs"]["relation"]["persons"],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_DYNAMIC_POPULATION_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"dynamic-population"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("phenomena.json",catalog),("fixture-private-evidence.json",private)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
