@@ -2135,6 +2135,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(networks[17]["alliances"][2]["status"],"cancelled_authority")
         self.assertEqual(networks[17]["alliances"][0]["status"],"terminated")
         self.assertEqual(networks[17]["alliances"][0]["departures"][-1]["reason"],"dissolution")
+        dissolution=networks[17]["alliances"][0]["departures"][-1]
+        departed_group=next(g for g in frames[17]["collectives"]
+            if g["proposal_record_id"]==dissolution["organization"])
+        self.assertGreaterEqual(len(departed_group["response_records"]),2)
+        self.assertEqual(dissolution["evidence_record_ids"],departed_group["response_records"])
+        self.assertEqual(frames[17]["collectives"],
+            society.collectives.collective_state(journal.records[:frames[17]["receipt_cutoff"]],17))
         self.assertEqual(networks[17]["alliance_memberships"],[])
         for f in frames:
             self.assertEqual(f["graphs"]["relation"]["edges"],[])
@@ -3491,6 +3498,10 @@ class AgentSocietyTest(unittest.TestCase):
                 respond(group,"apply")
             if (actor,tick)==("F",9):
                 respond(outside["library"],"cancel_application")
+            if tick==21 and actor in "FG":
+                respond(outside["studio"],"apply")
+            if (actor,tick)==("G",22):
+                respond(outside["studio"],"cancel_application")
             if (actor,tick)==("G",5):
                 respond(outside["library"],"reject_invitation")
             if (actor,tick) in (("C",12),("F",15),("C",17)):
@@ -3550,13 +3561,27 @@ class AgentSocietyTest(unittest.TestCase):
             return result
 
         policies={a:policy for a in actors}
+        runtime=society.SocietyReplay(compact_governance=True)
         for tick in range(1,23):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,
-                received_at=LATER,organization_policy=organization)
+                received_at=LATER,organization_policy=organization,_replay=runtime)
             report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
+            compact=runtime.observe(journal,tick)
+            full=frames[-1]["collectives"]
+            self.assertEqual(runtime._collectives.materialize(),full)
+            self.assertEqual(full,society.collectives.collective_state(journal.records,tick))
+            for group,exact in zip(compact["collectives"],full,strict=True):
+                self.assertEqual(group["admission_requests"],
+                    [request for request in exact["admission_requests"] if request["status"]=="pending"])
+                self.assertEqual(group["response_records"],exact["response_records"][-8:])
+                for key in ("consents","members","member_admissions","treasury"):
+                    self.assertEqual(group[key],exact[key])
+                carried=runtime._collectives._groups[group["proposal_record_id"]]
+                self.assertEqual(carried["response_records"],[])
+                self.assertTrue(all(request["status"]=="pending" for request in carried["admission_requests"]))
             if tick==10:
                 studio=next(g for g in frames[-1]["collectives"] if g["name"]=="studio")
                 key=studio["motions"][-1]["motion_record_id"]
@@ -3602,6 +3627,16 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(group(21,"studio")["members"],["A","B","C"])
         self.assertEqual(group(22,"studio")["members"],["A","B"])
         self.assertEqual(group(22,"studio")["treasury"]["balance"],4)
+        # Two same-tick applications were appended in actor order. G
+        # cancels first while F is still pending; reconstruction must
+        # preserve creation order rather than archive insertion order.
+        self.assertEqual([(r["candidate"],r["status"]) for r in
+            group(22,"studio")["admission_requests"][-2:]],
+            [("F","pending"),("G","withdrawn")])
+        self.assertGreater(len(group(22,"library")["response_records"]),8)
+        self.assertEqual(runtime._collectives._archive.items(
+            runtime._collectives._version,group(22,"library")["proposal_record_id"],"response_records"),
+            group(22,"library")["response_records"])
         self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
         self.assertTrue(all(not f["organization_network"]["edges"] for f in frames))
         catalog=experiments.discover_phenomena(journal)

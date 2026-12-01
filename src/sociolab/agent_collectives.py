@@ -483,7 +483,7 @@ def _resolve_governance(groups,motions,votes,proposals,at):
             "executed_tick":None,"execution_record_id":None,"activity":None,"resource_used":None})
 
 
-def _apply_round(groups,at,rows):
+def _apply_round(groups,at,rows,response_history):
     """The single organization resolver for one committed event batch."""
     # Validate new decisions against the prior state, even if an approved
     # motion will be executed and membership changes in this same tick.
@@ -546,7 +546,7 @@ def _apply_round(groups,at,rows):
         group["motions"].append(motion)
         organization_negotiation.admit(group,motion,at,units)
     _resolve_agreements(groups,at)
-    organization_relations.resolve(groups,at)
+    organization_relations.resolve(groups,at,response_history)
     joint_activities.resolve(groups,at,_available)
     organization_delegation.resolve(groups,at)
     organization_negotiation.finish_tick(groups,at)
@@ -583,9 +583,17 @@ _PENDING_REFERENCE_FIELDS={"offer_record_id","declaration_record_id","relation_r
     "mandate_record_id"}
 RECENT_MOTIONS=6
 RECENT_GOVERNANCE=4
+RECENT_RESPONSES=8
 
 
-def _archive_closed(groups):
+def _admission_order(request):
+    # Applications are appended in actor order during responses, before
+    # the single possible ratified invitation in the same organization/tick.
+    # Closure order can differ from this original creation order.
+    return (request["proposed_tick"],request["kind"]=="invitation",request["candidate"])
+
+
+def _archive_closed(groups,at):
     """Archive terminal evidence only after all live references are settled."""
     protected={value for group in groups.values() for motion in group["motions"]
         if motion["status"] not in _TERMINAL_MOTIONS
@@ -599,6 +607,23 @@ def _archive_closed(groups):
             else:
                 keep.append(motion)
         group["motions"]=keep
+        # A terminal request is never eligible for a new response or
+        # admission. A pending motion referencing a closed application
+        # resolves as cancelled_request whether the request is terminal
+        # or no longer resident. Current admission evidence remains in
+        # member_admissions independently of its historical request.
+        pending=[]
+        for request in group["admission_requests"]:
+            if request["status"]=="pending":
+                pending.append(request)
+            else:
+                entries.append((key,"admission_requests",request["proposed_tick"],request))
+        group["admission_requests"]=pending
+        # Response order is resolver order, not lexical record-ID order:
+        # member responses, outside responses, then population departures.
+        entries.extend((key,"response_records",at,record_id)
+            for record_id in group["response_records"])
+        group["response_records"]=[]
         for field in ("constitution_history","strategy_history"):
             history=group[field]
             entries.extend((key,field,item["effective_tick"],item) for item in history[:-RECENT_GOVERNANCE])
@@ -617,7 +642,13 @@ def _materialize(groups,archive=None,version=None,*,compact=False):
             # tick (member or delegated), so proposed_tick is its order.
             group["motions"]=sorted([*archived,*group["motions"]],
                 key=lambda m:(m["proposed_tick"],m["motion_record_id"]))
+            responses=archive.items(version,key,"response_records",
+                RECENT_RESPONSES if compact else None)
+            group["response_records"]=[*responses,*group["response_records"]]
             if not compact:
+                group["admission_requests"]=sorted([
+                    *archive.items(version,key,"admission_requests"),*group["admission_requests"]],
+                    key=_admission_order)
                 for field in ("constitution_history","strategy_history"):
                     group[field]=[*archive.items(version,key,field),*group[field]]
         treasury=group["treasury"]
@@ -633,7 +664,7 @@ def collective_state(records,tick):
     groups={}
     source=(r for r in records if r["occurred_at"]<=tick)
     for at,batch in groupby(source,key=lambda r:r["occurred_at"]):
-        _apply_round(groups,at,list(batch))
+        _apply_round(groups,at,list(batch),lambda key:list(groups[key]["response_records"]))
     return _materialize(groups)
 
 
@@ -706,8 +737,13 @@ class CollectiveReplay:
                 rows=list(batch)
                 if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
                     raise ValueError("collective replay requires consecutive append-only rounds")
-                _apply_round(groups,at,deepcopy(rows))
-                version=archive.append(version,_archive_closed(groups))
+                def response_history(key):
+                    # Only an actual alliance dissolution requests this full
+                    # evidence chain; current-round responses are not archived yet.
+                    return [*archive.items(version,key,"response_records"),
+                        *groups[key]["response_records"]]
+                _apply_round(groups,at,deepcopy(rows),response_history)
+                version=archive.append(version,_archive_closed(groups,at))
                 expected+=1
             if expected!=tick+1:
                 raise ValueError("collective replay tick does not match its event suffix")
