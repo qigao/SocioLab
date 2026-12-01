@@ -192,3 +192,39 @@ directed trust declaration, followed by an unchanged tick. The
 population fixture ensures departures are not counted as observed
 tie withdrawals or new actors' behavior changes. These fixtures
 demonstrate the observation mechanics, not empirical social validity.
+
+
+## S3a.2 — Researcher-selected evolution sequences
+
+Observation v20 records one actor_evolution step per continuing actor
+with a changed behavior/goal, realized relationship or actual
+affiliation. The existing actor_coevolution selection is derived by
+filtering these steps to two or more dimensions in one tick. The
+observer does not create another independent trajectory or score.
+
+Select an explicit baseline, end tick and actor from the baseline
+roster. The index is the zero-based position in that frame's ordered
+personal roster, not a model-ranked result. The actor must be observed
+throughout the interval; at least two distinct ticks and two dimensions
+must have recorded changes. The interval may contain quiet ticks and
+has no automatically inferred lag, causal direction or time threshold.
+
+    python -m sociolab society case public-society.json --kind actor_sequence --start-tick 1 --tick 3 --index 1 --anchor sha256:REPLACE_WITH_END_FRAME_HASH
+
+The HTML viewer uses the focused actor, explicit baseline control and
+current end tick to show the same chronological steps. In live mode it
+links to the anchored case; in offline mode it shows the CLI selector.
+The case v12 format uses before, intermediate_frames and after for all
+selections (single-tick cases have no intermediate frames). The
+complete selected interval preserves other actors, events and anchors;
+it never includes future observations or private message bodies.
+Independent scenario execution and comparison start from the exact
+before frame rather than assuming end tick minus one. No second
+experiment engine, history database, prediction or scoring is added.
+The ordinary discovery catalog continues to enumerate actual single
+tick transitions; it does not enumerate all possible intervals.
+
+Deterministic fixtures exercise a multi-tick behavior/relationship
+sequence, a three-dimensional sequence with quiet ticks, replayed
+case tampering, population departure exclusion, and actual independent
+scenario execution from a baseline earlier than the final transition.

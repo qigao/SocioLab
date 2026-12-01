@@ -716,7 +716,7 @@ class AgentSocietyTest(unittest.TestCase):
             {"actor":"C","behavior_delta":1,"degree_delta":1}])
         # B changes both its declared goal and behavior and replaces a
         # partner without changing degree. Degree alone missed this case.
-        b=next(p for p in shift["actor_coevolution"] if p["actor"]=="B")
+        b=next(p for p in shift["actor_evolution"] if p["actor"]=="B")
         self.assertEqual(b["dimensions"],["behavior","relationships"])
         self.assertEqual(b["cooperation_degree"],{"before":1,"after":1})
         self.assertEqual([(r["source"],r["target"],r["before"],r["after"])
@@ -750,6 +750,28 @@ class AgentSocietyTest(unittest.TestCase):
         coupled_fork,_,_=experiments.fork_phenomenon_experiment(journal,coupled,
             run_id="same-degree-rewiring-case",bodies=bodies)
         self.assertEqual(coupled_fork.records,journals[1].records)
+        sequence_selector={"tick":3,"kind":"actor_sequence","index":1,
+            "anchor":frames[3]["journal_hash"],"start_tick":1}
+        sequence=experiments.select_phenomenon(journal,**sequence_selector)
+        self.assertEqual(sequence["before"],frames[1])
+        self.assertEqual(sequence["intermediate_frames"],frames[2:3])
+        self.assertEqual(sequence["after"],frames[3])
+        self.assertEqual(sequence["observation"]["actor"],"B")
+        self.assertEqual(sequence["observation"]["dimensions"],["behavior","relationships"])
+        self.assertEqual([step["tick"] for step in sequence["observation"]["steps"]],[2,3])
+        self.assertEqual(sequence["observation"]["steps"][0],
+            {"tick":2,"anchor":frames[2]["journal_hash"],**b})
+        self.assertEqual(sequence["observation"]["steps"][1]["dimensions"],["behavior"])
+        self.assertFalse(sequence["causal_effect_identified"])
+        with self.assertRaisesRegex(ValueError,"two rounds"):
+            experiments.select_phenomenon(journal,**{**sequence_selector,"start_tick":2})
+        with self.assertRaisesRegex(ValueError,"baseline participant"):
+            experiments.select_phenomenon(journal,**{**sequence_selector,"index":99})
+        changed=deepcopy(sequence)
+        changed["intermediate_frames"]=[]
+        changed["case_hash"]=content_hash({k:v for k,v in changed.items() if k!="case_hash"})
+        with self.assertRaisesRegex(ValueError,"does not replay exactly"):
+            experiments.fork_phenomenon_experiment(journal,changed,run_id="altered-interval",bodies=bodies)
         self.assertEqual(frames[3]["phenomena"]["state"]["articulation_points"],["C"])
         self.assertEqual(frames[3]["phenomena"]["transitions"]["articulation_gained"],["C"])
         self.assertEqual(frames[3]["phenomena"]["state"]["bridges"],[["A","C"],["B","C"],["C","D"]])
@@ -850,7 +872,7 @@ class AgentSocietyTest(unittest.TestCase):
                 "social_policies":{"alternative":institution},"organization_policy":None,
                 "personal_policies":{a:adaptive_policy for a in actors}}
         specs=[scenario_spec("multi-limited",2),scenario_spec("multi-expanded",4)]
-        artifacts,comparison=experiments.run_phenomenon_scenarios(journal,case,
+        artifacts,comparison=experiments.run_phenomenon_scenarios(journal,sequence,
             bodies=bodies,scenarios=specs,rounds=3,received_at=LATER)
         self.assertEqual(comparison["elapsed_ticks"],[0,1,2,3])
         self.assertEqual(comparison["start_tick"],1)
@@ -868,18 +890,18 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(journal.content_hash,source_hash)
         saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in artifacts]
         with patch.object(society,"advance_society",side_effect=AssertionError("replay executed a policy")):
-            self.assertEqual(experiments.compare_phenomenon_scenarios(journal,case,
+            self.assertEqual(experiments.compare_phenomenon_scenarios(journal,sequence,
                 scenarios=saved,rounds=3),comparison)
         with self.assertRaisesRegex(ValueError,"distinct"):
-            experiments.run_phenomenon_scenarios(journal,case,bodies=bodies,
+            experiments.run_phenomenon_scenarios(journal,sequence,bodies=bodies,
                 scenarios=[specs[0],specs[0]],rounds=3,received_at=LATER)
         with self.assertRaisesRegex(ValueError,"aligned completed rounds"):
-            experiments.compare_phenomenon_scenarios(journal,case,scenarios=saved,rounds=2)
+            experiments.compare_phenomenon_scenarios(journal,sequence,scenarios=saved,rounds=2)
         changed=deepcopy(saved[0]["lineage"])
         changed["source_prefix_hash"]="sha256:"+"0"*64
         changed["fork_hash"]=content_hash({k:v for k,v in changed.items() if k!="fork_hash"})
         with self.assertRaisesRegex(ValueError,"lineage or committed fork"):
-            experiments.compare_phenomenon_scenarios(journal,case,
+            experiments.compare_phenomenon_scenarios(journal,sequence,
                 scenarios=[{**saved[0],"lineage":changed},saved[1]],rounds=3)
         self.assertFalse(comparison["message_bodies_exported"])
         self.assertNotIn("实验合作",json.dumps(comparison,ensure_ascii=False))
@@ -892,6 +914,8 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertNotIn("observe </script>",data_text)
         self.assertIn("Network evolution",html)
         self.assertIn('id="trajectory"',html)
+        self.assertIn('id="sequence-start"',html)
+        self.assertIn('id="sequence-steps"',html)
         self.assertIn('id="tick"',html)
         with TemporaryDirectory() as directory:
             path=Path(directory)/"society.json"
@@ -910,7 +934,13 @@ class AgentSocietyTest(unittest.TestCase):
                     "--kind","component_splits","--index","0","--anchor",selector["anchor"]]),0)
             self.assertEqual(json.loads(output.getvalue()),case)
             case_path=Path(directory)/"case.json"
-            case_path.write_text(json.dumps(case,ensure_ascii=False),encoding="utf-8")
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["society","case",str(path),"--tick","3",
+                    "--kind","actor_sequence","--index","1","--start-tick","1",
+                    "--anchor",sequence_selector["anchor"]]),0)
+            self.assertEqual(json.loads(output.getvalue()),sequence)
+            case_path.write_text(json.dumps(sequence,ensure_ascii=False),encoding="utf-8")
             entries=[]
             for a in saved:
                 name=a["run_id"]+".json"
@@ -988,6 +1018,9 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertEqual(status,200)
                     self.assertEqual(delta["frames"],frames[3:])
                     self.assertEqual(delta["report_hash"],report_view["report_hash"])
+                    status,body=get("/case?"+urlencode(sequence_selector))
+                    self.assertEqual(status,200)
+                    self.assertEqual(json.loads(body),sequence)
                     self.assertEqual(updates(4,frames[3]["journal_hash"])[1]["frames"],[])
                 finally:
                     server.shutdown()
@@ -3383,7 +3416,14 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(case3["after"],frames[2])
         self.assertEqual(case3["before"],frames[1])
         self.assertFalse(case3["causal_effect_identified"])
-        self.assertEqual(frames[3]["phenomena"]["transitions"]["actor_coevolution"],[])
+        interval=experiments.select_phenomenon(journal,tick=4,kind="actor_sequence",
+            index=1,anchor=frames[4]["journal_hash"],start_tick=0)
+        self.assertEqual(interval["observation"]["dimensions"],["behavior","relationships","organization"])
+        self.assertEqual([s["tick"] for s in interval["observation"]["steps"]],[1,2])
+        self.assertEqual(interval["intermediate_frames"],frames[1:4])
+        self.assertEqual(interval["after"],frames[4])
+        self.assertFalse(interval["future_frames_included"])
+        self.assertEqual(frames[3]["phenomena"]["transitions"]["actor_evolution"],[])
         formation=next(p for p in found if p["kind"]=="organization_changes"
             and p["observation"]["kind"]=="organization_status" and p["observation"]["after"]=="formed")
         selector={k:formation[k] for k in ("tick","kind","index","anchor")}
@@ -3844,10 +3884,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(case["before"],frames[9])
         self.assertEqual(case["after"],frames[10])
         self.assertFalse(any(p["actor"]=="E" for p in frames[10]["phenomena"]["transitions"]["behavior_changes"]))
+        with self.assertRaisesRegex(ValueError,"continuously observed actor"):
+            experiments.select_phenomenon(journal,tick=11,kind="actor_sequence",
+                index=1,anchor=frames[11]["journal_hash"],start_tick=9)
         for tick in (10,17):
             change=frames[tick]["phenomena"]["transitions"]
             self.assertEqual(change["relationship_changes"],[])
-            self.assertEqual(change["actor_coevolution"],[])
+            self.assertEqual([p for p in change["actor_evolution"] if len(p["dimensions"])>=2],[])
             self.assertEqual(change["goal_changes"],[])
         forged=journal.to_dict()
         coverage=next(r for r in forged["records"] if r["kind"]=="coverage.observed" and r["occurred_at"]==10)
