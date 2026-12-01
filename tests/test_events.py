@@ -597,17 +597,17 @@ class AgentSocietyTest(unittest.TestCase):
                 goal=view["goal"]
                 messages=[]
                 if tick==1 and actor=="A":
-                    messages=[{"target":"B","text":"一起合作吧。","language":"zh","topic":"joint task","act":"statement","reply_to":None}]
+                    messages=[{"target":"B","text":"一起合作吧。","language":"zh","topic":"joint task","act":"statement","reference_record_id":None}]
                 if tick==1 and actor=="C":
-                    messages=[{"target":"D","text":"Want to join?","language":"en","topic":None,"act":"statement","reply_to":None}]
+                    messages=[{"target":"D","text":"Want to join?","language":"en","topic":None,"act":"statement","reference_record_id":None}]
                 if tick==2 and actor=="B":
                     self.assertEqual([m["text"] for m in view["messages"]],["一起合作吧。"])
                     goal="find a new collaborator after the invitation"
-                    messages=[{"target":"C","text":"Can we work together?","language":"en","topic":"joint task","act":"statement","reply_to":None}]
+                    messages=[{"target":"C","text":"Can we work together?","language":"en","topic":"joint task","act":"statement","reference_record_id":None}]
                 if tick==2 and actor in ("C","D"):
                     self.assertEqual(view["messages"],[])
                 if tick==2 and actor=="C":
-                    messages=[{"target":"A","text":"Meet here?","language":"en","topic":"joint task","act":"statement","reply_to":None}]
+                    messages=[{"target":"A","text":"Meet here?","language":"en","topic":"joint task","act":"statement","reference_record_id":None}]
                 if tick==3 and actor=="C":
                     self.assertEqual([m["text"] for m in view["messages"]],["Can we work together?"])
                 if tick==3 and actor=="A":
@@ -859,7 +859,7 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertNotIn("Can we work together?",[m["text"] for m in view["messages"]])
             messages=[]
             if actor=="B" and view["tick"]==2:
-                messages=[{"target":"C","text":"实验合作","language":"zh","topic":"experiment","act":"statement","reply_to":None}]
+                messages=[{"target":"C","text":"实验合作","language":"zh","topic":"experiment","act":"statement","reference_record_id":None}]
             goal="continue realized cooperation" if together else view["goal"]
             return {"activity":choice,"behavior":min(4,view["behavior"]+int(together)),
                 "goal":goal,"collaborate_with":[partner] if choice is not None else [],
@@ -1141,7 +1141,7 @@ class AgentSocietyTest(unittest.TestCase):
                     actor=view["actor"]
                     messages=[]
                     if actor=="A" and view["tick"]==1:
-                        messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop","act":"statement","reply_to":None}]
+                        messages=[{"target":"B","text":"一起合作。","language":"zh","topic":"workshop","act":"statement","reference_record_id":None}]
                     received=any(m["sender"]=="A" and m["text"]=="一起合作。" for m in view["messages"])
                     activity=view["opportunities"][0] if view["opportunities"] else None
                     partner="B" if actor=="A" else "A"
@@ -1294,6 +1294,136 @@ class AgentSocietyTest(unittest.TestCase):
                 worker.join(timeout=10)
 
 
+    def test_explicit_information_relay_and_behavior_feedback(self):
+        from sociolab import agent_llm as llm,agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+
+        actors="ABCD"
+        text="An optional shared reading session."
+        def message(target,act="statement",reference=None):
+            return {"target":target,"text":text,"language":"en","topic":"reading",
+                "act":act,"reference_record_id":reference}
+
+        def idle(view):
+            return {"activity":None,"behavior":view["behavior"],"goal":view["goal"],
+                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+
+        class Provider:
+            identity={"scope":"DETERMINISTIC_RELAY_FIXTURE_NOT_MODEL_INFERENCE"}
+
+            def __init__(self,limited=False):
+                self.limited=limited
+
+            def decide(self,role,subject,tick,context,schema):
+                if role=="social":
+                    invited={1:"ABD",2:"BCD",3:"CD",4:""}[tick]
+                    capacity={1:3,2:1 if self.limited else 2,3:2,4:0}[tick]
+                    value={"opportunity":None if not invited else {"activity_type":"reading",
+                        "invitation":{"first":invited[0],"additional":{a:a in invited[1:]
+                            for a in actors if a!=invited[0]}},
+                        "capacity":capacity,"resource_budget":capacity,"resource_per_attendee":1}}
+                elif role=="personal":
+                    view=context["perception"]
+                    actor=view["actor"]
+                    value=idle(view)
+                    if view["opportunities"]:
+                        value["activity"]=view["opportunities"][0]["activity"]
+                    # D independently expresses exactly the same words;
+                    # it must never become A's relay ancestor.
+                    if tick==1 and actor in "AD":
+                        value["messages"]=[message("B" if actor=="A" else "A")]
+                    received=[m for m in view["messages"] if m["target"]==actor]
+                    if received and actor in "BCD":
+                        value["behavior"]=1
+                        value["goal"]="consider a reading session"
+                    if received and (actor,tick) in (("B",2),("C",3)):
+                        prior=received[-1]["speech_act_record_id"]
+                        self_test.assertIn(prior,json.dumps(schema))
+                        value["messages"]=[message("C" if actor=="B" else "D","forward",prior)]
+                        if actor=="B":
+                            value["messages"].append(message("D","forward",prior))
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        self_test=self
+        config={"schema":llm.CONFIG,"run_id":"fictional-relay","rounds":4,
+            "memory_ticks":4,"memory_recall":{"max_items":0,"max_bytes":0},
+            "organization_advisor":False,"environment":{"mode":"scheduled","agenda":[None]*4},
+            "population":{"mode":"scheduled","schedule":{}},
+            "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"} for a in actors},
+            "social_agents":{"reading":{"charter":"voluntary contact","resource_limit":3,"capacity_limit":3}}}
+        prefixes=[]
+        journal,evidence=llm.run_local_society(config,Provider(),received_at=LATER,
+            publish=lambda j,d:prefixes.append(j))
+        report=SocietyObserver().refresh(journal)
+        frames=report["frames"]
+        a,b=frames[1]["speech_acts"]
+        self.assertEqual((a["sender"],a["target"],b["sender"],b["target"]),("A","B","D","A"))
+        self.assertEqual(a["content_hash"],b["content_hash"])
+        self.assertEqual(frames[1]["phenomena"]["transitions"]["information_relays"],[])
+        relays=[r for f in frames[2:] for r in f["phenomena"]["transitions"]["information_relays"]]
+        self.assertEqual([r["forward_count"] for r in relays],[1,2])
+        self.assertEqual([r["root_speech_act_record_id"] for r in relays],[a["speech_act_record_id"]]*2)
+        self.assertEqual([(p["tick"],p["sender"],p["target"]) for p in relays[1]["path"]],
+            [(1,"A","B"),(2,"B","C"),(3,"C","D")])
+        self.assertEqual([p["act"] for p in relays[1]["path"]],["statement","forward","forward"])
+        self.assertEqual(relays[1]["path"][1]["speech_act_record_id"],
+            frames[3]["speech_acts"][0]["reference_record_id"])
+        self.assertEqual(evidence["rounds"][1]["decision_audit"]["blocked_messages"][0]["target"],"D")
+        self.assertEqual(len(evidence["bodies"]),1)
+        self.assertEqual([[p["behavior"] for p in f["personal"]] for f in frames],
+            [[0,0,0,0],[0,0,0,0],[0,1,0,0],[0,1,1,0],[0,1,1,1]])
+        self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
+        self.assertNotIn(text,json.dumps(report))
+        catalog=experiments.discover_phenomena(journal)
+        choices=[p for p in catalog["candidates"] if p["kind"]=="information_relays"]
+        self.assertEqual([p["tick"] for p in choices],[2,3])
+        selector={k:choices[1][k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selector)
+        self.assertEqual(case["observation"],relays[1])
+        self.assertEqual(case,experiments.select_phenomenon(prefixes[3],**selector))
+        self.assertIn("Delivered information relay",render_society_html(report))
+        # Only the receiving actor is authorized to relay the referenced
+        # event, even if another actor independently used identical text.
+        forged=journal.to_dict()
+        forward=next(r for r in forged["records"] if r["kind"]=="speech_act.observed"
+            and r["payload"]["act"]=="forward")
+        forward["payload"]["reference_record_id"]=b["speech_act_record_id"]
+        with self.assertRaisesRegex(ValueError,"exact received content"):
+            EventDataset.from_mapping(forged)
+        def institution(dataset,tick,context):
+            return {"activity_type":"reading","invited":["B","C","D"],"capacity":2,
+                "resource_budget":2,"resource_per_attendee":1}
+        def altered(view):
+            value=idle(view)
+            value["activity"]=view["opportunities"][0]["activity"]
+            value["messages"]=[{**message("C","forward",a["speech_act_record_id"]),"text":"Changed words"}]
+            return value
+        with self.assertRaisesRegex(ValueError,"exact received content"):
+            society.advance_society(prefixes[1],{"reading":institution},
+                {a:altered if a=="B" else idle for a in actors},
+                bodies=evidence["bodies"],received_at=LATER)
+        # Changing only the capacity prevents actual delivery and the
+        # receiving agents' subsequent scripted feedback, not by a rule
+        # that forces adoption, but because their local memory differs.
+        limited,private=llm.run_local_society({**config,"run_id":"fictional-relay-limited"},
+            Provider(limited=True),received_at=LATER)
+        limited_report=SocietyObserver().refresh(limited)
+        self.assertTrue(all(not f["phenomena"]["transitions"]["information_relays"]
+            for f in limited_report["frames"][1:]))
+        self.assertEqual([p["behavior"] for p in limited_report["frames"][-1]["personal"]],[0,1,0,0])
+        self.assertEqual(len(private["rounds"][1]["decision_audit"]["blocked_messages"]),2)
+        print("AGENT_INFORMATION_RELAY_JSON="+json.dumps({"actual_model_inference":False,
+            "relays":relays,"final_behavior":[p["behavior"] for p in frames[-1]["personal"]],
+            "limited_final_behavior":[p["behavior"] for p in limited_report["frames"][-1]["personal"]],
+            "independent_equal_content_not_linked":True,"journal_hash":journal.content_hash},
+            sort_keys=True),flush=True)
+
+
     def test_dialogue_trust_and_conflict_are_independent_observations(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html
@@ -1309,8 +1439,8 @@ class AgentSocietyTest(unittest.TestCase):
                 return None
             return {"activity_type":"discussion","invited":list(actors),"capacity":2,
                 "resource_budget":4,"resource_per_attendee":2}
-        def message(target,text,topic,act,reply_to=None):
-            return {"target":target,"text":text,"language":"en","topic":topic,"act":act,"reply_to":reply_to}
+        def message(target,text,topic,act,reference_record_id=None):
+            return {"target":target,"text":text,"language":"en","topic":topic,"act":act,"reference_record_id":reference_record_id}
         def policy(view):
             actor,tick=view["actor"],view["tick"]
             chosen=view["opportunities"][0]["activity"] if view["opportunities"] else None
@@ -1355,7 +1485,7 @@ class AgentSocietyTest(unittest.TestCase):
                 # unknown proposal; reject before committing the next tick.
                 def forged(view):
                     decision=policy(view)
-                    decision["messages"][0]["reply_to"]="agent:0:0"
+                    decision["messages"][0]["reference_record_id"]="agent:0:0"
                     return decision
                 before=journal.content_hash
                 with self.assertRaisesRegex(ValueError,"received prior proposal"):
@@ -1379,7 +1509,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         altered=journal.to_dict()
         reply=next(r for r in altered["records"] if r["kind"]=="speech_act.observed" and r["payload"]["act"]=="accept")
-        reply["payload"]["reply_to"]=frames[1]["speech_acts"][0]["speech_act_record_id"]
+        reply["payload"]["reference_record_id"]=frames[1]["speech_acts"][0]["speech_act_record_id"]
         with self.assertRaisesRegex(ValueError,"reverse the proposal endpoints"):
             EventDataset.from_mapping(altered)
         html=render_society_html(report)
@@ -3754,7 +3884,7 @@ class AgentSocietyTest(unittest.TestCase):
                     value["collaborate_with"]=["B" if actor=="A" else "A"]
                 if actor=="B":
                     value["messages"]=[{"target":"A","text":"I can help with learning.","language":"en",
-                        "topic":"learning","act":"statement","reply_to":None}]
+                        "topic":"learning","act":"statement","reference_record_id":None}]
                     value["trust_updates"]={"A":2}
             if tick==2 and actor in "BC":
                 value["collective_responses"]={g["proposal_record_id"]:"accept" for g in own.values()}
@@ -4191,7 +4321,7 @@ class AgentSocietyTest(unittest.TestCase):
                 value["collective_votes"]={ids[0]:{"approve":True,"resource_units":1}}
                 if actor=="B":
                     value["messages"]=[{"target":"A","text":"I will remember the workshop.",
-                        "language":"en","topic":"learning","act":"statement","reply_to":None}]
+                        "language":"en","topic":"learning","act":"statement","reference_record_id":None}]
             if tick==34 and actor=="A":
                 value["trust_updates"]={"C":2}
                 self.assertTrue(options[0]["organizer"].startswith("@collective:"))
@@ -4524,10 +4654,10 @@ class AgentSocietyTest(unittest.TestCase):
                 if actor=="A":
                     value["collective_proposal"]={"name":"studio","charter":"共享学习","invitees":["B"]}
                     value["messages"]=[{"target":"B","text":"AB_PRIVATE_PROPOSAL 共享学习","language":"zh",
-                        "topic":"共享学习","act":"proposal","reply_to":None}]
+                        "topic":"共享学习","act":"proposal","reference_record_id":None}]
                 elif actor=="C":
                     value["messages"]=[{"target":"D","text":"CD_PRIVATE_MESSAGE private seminar","language":"en",
-                        "topic":"private seminar","act":"statement","reply_to":None}]
+                        "topic":"private seminar","act":"statement","reference_record_id":None}]
             if tick==2 and actor=="B":
                 value["collective_responses"]={own["studio"]["proposal_record_id"]:"accept"}
             if tick==3 and actor=="A":
@@ -4548,7 +4678,7 @@ class AgentSocietyTest(unittest.TestCase):
                 proposal_ids.append(message["speech_act_record_id"])
                 value["messages"]=[{"target":"A","text":"I accept the earlier proposal.",
                     "language":"en","topic":message["topic"],"act":"accept",
-                    "reply_to":message["speech_act_record_id"]}]
+                    "reference_record_id":message["speech_act_record_id"]}]
             if tick==7 and actor==entrant:
                 self.assertEqual(view["long_term_memory"]["items"],[])
                 self.assertEqual(view["messages"],[])
@@ -4578,7 +4708,7 @@ class AgentSocietyTest(unittest.TestCase):
         report=SocietyObserver().refresh(actual)
         replies=[m for m in report["frames"][5]["speech_acts"] if m["act"]=="accept"]
         self.assertEqual(len(replies),1)
-        self.assertEqual(replies[0]["reply_to"],proposal_ids[0])
+        self.assertEqual(replies[0]["reference_record_id"],proposal_ids[0])
         records={r["record_id"]:r for r in actual.records}
         for row in retained["rounds"]:
             for trace in row["inference_traces"]:

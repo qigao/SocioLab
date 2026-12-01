@@ -56,7 +56,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Delegated organizational activities</h2><p class="muted">Member-ratified, strategy-bound mandates. Costs are actual attendance costs; unused authorized ceilings are not spent.</p><div class="scroll"><table><thead><tr><th>Organization / mandate</th><th>Authority / status</th><th>Budget / actions</th><th>Actual executions</th><th>Evidence</th></tr></thead><tbody id="organization-mandates"></tbody></table></div></section>
 <section class="panel wide"><h2>Organization negotiation mandates</h2><p class="muted">Commitment ceilings limit authority, not actual treasury spending. Delegated decisions carry their original grant and decision records.</p><div class="scroll"><table><thead><tr><th>Organization / counterparties</th><th>Status / scope</th><th>Commitment / actions</th><th>Negotiations</th><th>Evidence</th></tr></thead><tbody id="negotiation-mandates"></tbody></table></div></section>
 <section class="panel wide"><h2>Collective governance</h2><p class="muted">Member-approved activities and persistent fictional resource accounts. No real financial assets.</p><div class="scroll"><table><thead><tr><th>Group / motion / rule</th><th>Motion state</th><th>Electorate / votes</th><th>Requested / credited / spent</th><th>Execution</th><th>Source evidence</th></tr></thead><tbody id="governance"></tbody></table></div></section>
-<section class="panel wide"><h2>Dialogue and negotiation</h2><p class="muted">Explicit declared speech acts, not inferred sentiment. Message bodies remain private.</p><div class="scroll"><table><thead><tr><th>Sender → recipient</th><th>Speech act</th><th>Topic</th><th>Reply to</th><th>Source evidence</th></tr></thead><tbody id="dialogue"></tbody></table></div></section>
+<section class="panel wide"><h2>Dialogue and negotiation</h2><p class="muted">Explicit declared speech acts, not inferred sentiment. Message bodies remain private.</p><div class="scroll"><table><thead><tr><th>Sender → recipient</th><th>Speech act</th><th>Topic</th><th>Referenced speech act</th><th>Source evidence</th></tr></thead><tbody id="dialogue"></tbody></table></div></section>
 <section class="panel wide"><div class="row"><h2>Committed events</h2><label for="event-filter">Scope</label><select id="event-filter"><option value="all">All events at this tick</option><option value="actor">Focused actor</option></select></div><div class="scroll"><table><thead><tr><th>Receipt / record</th><th>Kind</th><th>Observed payload</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </div><p id="source" class="muted"></p>
 </main>
@@ -131,7 +131,7 @@ function drawTrajectory(frame){
 const caseKinds=["component_splits","component_merges","articulation_gained","articulation_lost",
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction",
  "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
- "goal_changes","relationship_changes","actor_coevolution"];
+ "goal_changes","relationship_changes","actor_coevolution","information_relays"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -188,6 +188,8 @@ function showPhenomena(frame){
    tableRow(body,["Coupled evolution: "+p.actor+" · "+p.dimensions.join(" + "),
     JSON.stringify({personal:p.personal_changes,relationships:p.relationship_changes,membership:p.membership_changes,degree:p.cooperation_degree})]);
   }
+  for(const relay of change.information_relays)tableRow(body,["Delivered information relay",
+   relay.path.map(p=>"T"+p.tick+" "+p.sender+" → "+p.target+" ("+p.act+")").join(" · ")+" · "+relay.root_speech_act_record_id]);
   for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);
  }
@@ -338,7 +340,7 @@ function showGovernance(frame){
 }
 function showDialogue(frame){
  const body=$("dialogue");body.replaceChildren();
- for(const m of frame.speech_acts)tableRow(body,[m.sender+" → "+m.target,m.act,m.topic??"—",m.reply_to??"—",m.speech_act_record_id]);
+ for(const m of frame.speech_acts)tableRow(body,[m.sender+" → "+m.target,m.act,m.topic??"—",m.reference_record_id??"—",m.speech_act_record_id]);
  if(!frame.speech_acts.length)tableRow(body,["—","No delivered speech acts","—","—","—"]);
 }
 function showEvents(frame){
