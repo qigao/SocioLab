@@ -4125,7 +4125,18 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(alternate_view["collectives"],
             society.collectives.collective_state(alternate.records,26))
         self.assertNotEqual(alternate_view["collectives"],original["collectives"])
-        self.assertEqual(owner.observe(complete,26),original)
+        # NetworkSnapshot deliberately has no object-value equality.
+        # Compare every field, including all six full canonical graph
+        # snapshots, rather than comparing deep-copied Python identities.
+        from sociolab.snapshots import NetworkSnapshot
+        def observation_value(view):
+            return {key:value.to_dict() if isinstance(value,NetworkSnapshot) else value
+                for key,value in view.items()}
+        self.assertEqual(observation_value(owner.observe(complete,26)),observation_value(original))
+        self.assertEqual(observation_value(original),
+            observation_value(society.observe_society(complete,26)))
+        self.assertEqual(observation_value(alternate_view),
+            observation_value(society.observe_society(alternate,26)))
         self.assertEqual(len(prior["collectives"][0]["motions"]),11)
         self.assertIs(owner._collectives._archive,sibling._collectives._archive)
         self.assertNotEqual(owner._collectives._version,sibling._collectives._version)
