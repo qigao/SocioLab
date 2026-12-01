@@ -542,3 +542,13 @@ at the selected tick. Extend the existing resource-divergence acceptance
 and add a shared-prefix experiment with an inherited organization dissolved
 in only one run, different positions toward an inherited norm, and matching
 branch-local IDs with different content. Verify independent journal replay.
+
+## S3f.1: Observe first, select later
+
+The open workspace configuration and seeded reactive CI experiment specify
+initial conditions and local policies, not the expected network or
+phenomenon. After execution, use the existing unranked phenomenon catalog
+and anchored case selection on the actual journal. The CI artifact contains
+observations, catalog and an example observed case if one exists; it does
+not make any particular emergence a passing criterion. Actual local LLM
+experiments remain distinct from this deterministic validation fixture.
