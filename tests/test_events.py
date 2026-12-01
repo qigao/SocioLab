@@ -5678,7 +5678,135 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"D retains or withdraws its existing trust toward C; no imposed cooperation, membership or norm",
             "branches":reconstruction_branches}
         print("AGENT_WORKSPACE_RECONSTRUCTION_STUDY_JSON="+json.dumps(reconstruction_study,sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case,reconstruction_case]
+        # S3f.10: CI #235 observed C and E form an organization at T29,
+        # with C's earlier receipt of D's norm and no receipt by E.
+        # Fork the entire formation episode (T27 prefix), then vary the
+        # first communication after formation, not the formation itself.
+        transfer_source=reconstruction_artifacts[0]["journal"]
+        transfer_source_hash=transfer_source.content_hash
+        transfer_frames={f["tick"]:f for f in reconstruction_comparison["scenarios"][0]["frames"]}
+        transfer_root="agent:18:22"
+        ce_id="agent:28:21"
+        formation_index=next(i for i,f in enumerate(transfer_frames[29]["phenomena"]["transitions"]["organization_formations"])
+            if f["organization"]==ce_id)
+        transfer_case=experiments.select_phenomenon(transfer_source,tick=29,
+            kind="organization_formations",index=formation_index,anchor=transfer_frames[29]["journal_hash"])
+        self.assertEqual(transfer_case["before"],transfer_frames[27])
+        def transfer_scenario(forward):
+            spec=reconstruction_scenario(False)
+            spec["run_id"]="workspace-norm-transfer-"+("forward" if forward else "silent")
+            spec["description"]="C forwards the earlier D norm to E at T30" if forward else "C sends no message at T30"
+            for actor in spec["personal_policies"]:
+                original=spec["personal_policies"][actor]
+                def personal(view,original=original):
+                    value=original(view)
+                    actor,tick=view["actor"],view["tick"]
+                    groups=view["collectives"]
+                    # Constitution votes express independent consent,
+                    # not contributions. Preserve the existing vote draw.
+                    for g in groups:
+                        for motion in g["motions"]:
+                            mid=motion["motion_record_id"]
+                            if motion["kind"]=="constitution" and mid in value["collective_votes"]:
+                                value["collective_votes"][mid]["resource_units"]=0
+                    if actor=="C" and tick==30:
+                        self.assertIn("E",view["contacts"])
+                        self.assertTrue(any(g["proposal_record_id"]==ce_id for g in groups))
+                        source=next(m for m in view["messages"] if m["target"]=="C"
+                            and m["speech_act_record_id"]==transfer_root)
+                        value["messages"]=[{"target":"E","act":"forward","text":source["text"],
+                            "language":source["language"],"topic":source["topic"],
+                            "reference_record_id":transfer_root}] if forward else []
+                    if actor=="E" and tick>30:
+                        # An actual receipt can open an independently
+                        # authorized proposal. Neither a membership nor
+                        # an observed receipt changes the charter itself.
+                        receipt=next((m for m in view["messages"] if m["target"]=="E"
+                            and m["sender"]=="C" and m["act"]=="forward"
+                            and m["reference_record_id"]==transfer_root),None)
+                        group=next((g for g in groups if g["proposal_record_id"]==ce_id
+                            and g["can_propose_motion"]),None)
+                        if (receipt is not None and group is not None
+                                and value["collective_motion"] is None
+                                and not any(m["kind"]=="constitution" for m in group["motions"])):
+                            value["collective_motion"]={"proposal_record_id":ce_id,"kind":"constitution",
+                                "terms":{"charter":"Members discuss how to share available resources.",
+                                    "activity_rule":"unanimous",
+                                    "norm_reference_record_id":receipt["speech_act_record_id"]}}
+                    return value
+                spec["personal_policies"][actor]=personal
+            return spec
+        transfer_rounds=8
+        transfer_artifacts,transfer_comparison=experiments.run_phenomenon_scenarios(
+            transfer_source,transfer_case,bodies=reconstruction_artifacts[0]["bodies"],
+            scenarios=[transfer_scenario(True),transfer_scenario(False)],rounds=transfer_rounds,received_at=LATER)
+        transfer_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in transfer_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(transfer_source,transfer_case,
+            scenarios=transfer_saved,rounds=transfer_rounds),transfer_comparison)
+        self.assertEqual(transfer_source.content_hash,transfer_source_hash)
+        transfer_branches=[]
+        for forward,artifact,branch in zip((True,False),transfer_artifacts,transfer_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],transfer_frames[27]["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:transfer_frames[27]["receipt_cutoff"]],
+                transfer_source.records[:transfer_frames[27]["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            frames={f["tick"]:f for f in branch["frames"]}
+            self.assertEqual(sorted(frames),list(range(27,36)))
+            formed=next(g for g in frames[29]["collectives"] if g["proposal_record_id"]==ce_id)
+            self.assertEqual((formed["status"],formed["members"]),("formed",["C","E"]))
+            baseline_profile=next(p for p in frames[29]["phenomena"]["state"]["information_profiles"]
+                if p["information_record_id"]==transfer_root)
+            self.assertIn("C",{r["actor"] for r in baseline_profile["receptions"]})
+            self.assertNotIn("E",{r["actor"] for r in baseline_profile["receptions"]})
+            forwarded=[m for m in frames[30]["speech_acts"] if m["sender"]=="C"
+                and m["target"]=="E" and m["act"]=="forward" and m["reference_record_id"]==transfer_root]
+            self.assertEqual(len(forwarded),int(forward))
+            if forward:
+                relay=next(r for r in frames[30]["phenomena"]["transitions"]["information_relays"]
+                    if r["path"][-1]["speech_act_record_id"]==forwarded[0]["speech_act_record_id"])
+                self.assertEqual(relay["root_speech_act_record_id"],transfer_root)
+            root_ids=sorted(p["information_record_id"] for p in frames[35]["phenomena"]["state"]["information_profiles"]
+                if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+            interval=experiments.select_phenomenon(artifact["journal"],tick=35,kind="norm_sequence",
+                index=root_ids.index(transfer_root),anchor=frames[35]["journal_hash"],start_tick=29)
+            rows=[]
+            for step in interval["observation"]["steps"]:
+                frame=frames[step["tick"]]
+                state=frame["phenomena"]["state"]
+                group=next(g for g in frame["collectives"] if g["proposal_record_id"]==ce_id)
+                institutions=[r for r in state["norm_institutionalizations"]
+                    if r["organization"]==ce_id and r["norm"]["record_id"]==transfer_root]
+                for record in institutions:
+                    self.assertEqual(record["proposer"],"E")
+                    self.assertEqual(record["norm"]["received_record_id"],forwarded[0]["speech_act_record_id"])
+                    self.assertTrue(all(v["resource_units"]==0 for v in record["votes"].values()))
+                    if record["approved_tick"] is not None:
+                        self.assertEqual(set(record["votes"]),set(record["electorate"]))
+                        self.assertTrue(all(v["approve"] for v in record["votes"].values()))
+                    self.assertEqual(record["governing"],group["status"]=="formed"
+                        and group["constitution_record_id"]==record["motion_record_id"])
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "organization":group,"norm_profile":step["profile"],
+                    "delivered_norm_record_ids":step["delivered_norm_record_ids"],
+                    "expressions":step["expressions"],"alternative_record_ids":step["alternative_record_ids"],
+                    "diffusion_changes":step["diffusion_changes"],"institutional_changes":step["institutional_changes"],
+                    "institutions":institutions,
+                    "personal":[p for p in frame["personal"] if p["actor"] in ("C","E")],
+                    "cooperation":[e for e in frame["graphs"]["relation"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))],
+                    "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))]})
+            transfer_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                "forwarded_record_ids":[m["speech_act_record_id"] for m in forwarded],
+                "authority_intervals":interval["observation"]["authority_intervals"],"steps":rows})
+        transfer_study={"actual_model_inference":False,"source_journal_hash":transfer_source_hash,
+            "source_prefix_hash":transfer_frames[27]["journal_hash"],"source_formation_anchor":transfer_frames[29]["journal_hash"],
+            "case_hash":transfer_case["case_hash"],"comparison_hash":transfer_comparison["comparison_hash"],
+            "organization":ce_id,"root":transfer_root,"intervention_tick":30,"fixed_external_ceilings":ceilings,
+            "intervention":"C forwards exact received D norm to E or sends no message; independent receipt-based E proposal and votes",
+            "branches":transfer_branches}
+        print("AGENT_WORKSPACE_NORM_TRANSFER_STUDY_JSON="+json.dumps(transfer_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -5761,6 +5889,25 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"reconstruction-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":reconstruction_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("norm-transfer-case.json",transfer_case),
+                    ("norm-transfer-study.json",transfer_study),
+                    ("norm-transfer-comparison.json",transfer_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"norm-transfer-comparison.html").write_text(
+                render_society_html(transfer_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in transfer_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"norm-transfer-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":transfer_rounds,
                 "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
