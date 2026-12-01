@@ -96,8 +96,9 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
         raise ValueError("observation tick must belong to the committed journal")
     # Historical point queries must not see person declarations received
     # in future ticks, which would otherwise create unknown membership.
-    cutoff=sum(r["occurred_at"]<=tick for r in dataset.records)
-    records=dataset.records[:cutoff]
+    all_records=dataset.records
+    cutoff=sum(r["occurred_at"]<=tick for r in all_records)
+    records=all_records[:cutoff]
     state=(SocietyState() if _state_replay is None else _state_replay).refresh(records,tick,LAYERS)
     transition=state.transition
     active=state.active
@@ -109,7 +110,7 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
             {**common,"layer":"cooperation_actions","mode":"events","directed":True,"actions":["cooperation"]},
             {**common,"layer":"communication","mode":"events","directed":True,"actions":["utterance","reply"]},
             {**common,"layer":"conflict","mode":"events","directed":True,"actions":["conflict"]}))
-    relation,trust,*windows=state.snapshots(dataset,views,cutoff,records)
+    relation,trust,*windows=state.snapshots(dataset,views,cutoff,all_records)
     levels={actor:state.behavior[actor] for actor in state.behavior if actor in active}
     goals={actor:state.goals[actor] for actor in state.goals if actor in active}
     participation=interactions=communication=conflict=None
@@ -121,7 +122,7 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
     if tick:
         participation,interactions,communication,conflict=windows
         points=state.points
-        speech_acts=_speech_entries(points)
+        speech_acts=deepcopy(list(state.current_speech))
         descriptions={r["payload"]["activity"]:r["payload"] for r in points
             if r["kind"]=="activity.observed"}
         participants={}

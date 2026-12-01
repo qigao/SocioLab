@@ -3922,7 +3922,8 @@ class AgentSocietyTest(unittest.TestCase):
     def test_resumable_society_preserves_exact_committed_state_beyond_32_rounds(self):
         from sociolab import agent_llm as llm, agent_store as storage, agent_society as society
         from sociolab.agent_observer import SocietyObserver
-        from sociolab.snapshots import content_hash
+        from sociolab.snapshots import content_hash,materialize_snapshot
+        from sociolab import agent_state
         from sociolab.agent_observer_live import _JournalObserver
         from tempfile import TemporaryDirectory
         from contextlib import closing
@@ -3985,11 +3986,14 @@ class AgentSocietyTest(unittest.TestCase):
                 "goal":view["goal"],"collaborate_with":[partner] if partner else [],
                 "withdraw_from":[],"messages":[],"trust_updates":{},
                 "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1 and actor in "AB":
+                value["trust_updates"]={"B":3} if actor=="A" else {"A":1}
             if tick==1 and actor=="A":
                 value["collective_proposal"]={"name":"studio","charter":"voluntary learning","invitees":["B","C"]}
             if tick==2 and actor in "BC":
                 value["collective_responses"]={own["studio"]["proposal_record_id"]:"accept"}
             if tick==32 and actor=="A":
+                value["trust_updates"]={"B":0}
                 value["collective_motion"]={"proposal_record_id":own["studio"]["proposal_record_id"],
                     "kind":"activity","terms":{"activity_type":"committed workshop",
                         "capacity":3,"resource_budget":2,"resource_per_attendee":1}}
@@ -4001,6 +4005,7 @@ class AgentSocietyTest(unittest.TestCase):
                     value["messages"]=[{"target":"A","text":"I will remember the workshop.",
                         "language":"en","topic":"learning","act":"statement","reply_to":None}]
             if tick==34 and actor=="A":
+                value["trust_updates"]={"C":2}
                 self.assertTrue(options[0]["organizer"].startswith("@collective:"))
                 self.assertEqual([m["text"] for m in view["messages"]],["I will remember the workshop."])
             if tick==36 and actor=="A":
@@ -4026,12 +4031,18 @@ class AgentSocietyTest(unittest.TestCase):
             "social_agents":{"workshop":{"charter":"voluntary learning","resource_limit":3,"capacity_limit":3}}}
         from unittest.mock import patch
         uninterrupted=Provider()
-        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as runner_round:
+        with (patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as runner_round,
+                patch.object(agent_state.SocietyState,"_apply",autospec=True,
+                    side_effect=agent_state.SocietyState._apply) as state_round,
+                patch.object(agent_state,"_snapshot_prefix",wraps=agent_state._snapshot_prefix) as prefix_build):
             expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
             # All decisions share one prior observation; each closed prior
             # organizational round is applied once, even with multiple roles.
             self.assertEqual([call.args[1] for call in runner_round.call_args_list],list(range(36)))
+            self.assertEqual([call.args[1] for call in state_round.call_args_list],list(range(36)))
+            self.assertEqual(prefix_build.call_count,36)
         runner_resolutions=runner_round.call_count
+        state_resolutions=state_round.call_count
         with TemporaryDirectory() as tmp:
             directory=Path(tmp)/"run"
             first=Provider()
@@ -4158,6 +4169,28 @@ class AgentSocietyTest(unittest.TestCase):
             state=society.collectives.collective_state(expected.as_known(frame["receipt_cutoff"]),frame["tick"])
             self.assertEqual(state,frame["collectives"])
             self.assertEqual(society.collectives.organization_network(state),frame["organization_network"])
+        # Compare all six exact snapshot hashes at the decisive lifecycle,
+        # trust removal and settlement boundaries against the unrestricted
+        # temporal materializer, including complete selected provenance.
+        for tick in (0,1,32,34,35,36):
+            frame=report["frames"][tick]
+            observed=society.observe_society(expected,tick)
+            for layer in ("relation","trust","communication","conflict","interactions","participation"):
+                indexed=observed[layer]
+                if indexed is None:
+                    self.assertIsNone(frame["graphs"][layer]["snapshot_hash"])
+                    continue
+                full=materialize_snapshot(expected,indexed.view,frame["receipt_cutoff"])
+                self.assertEqual(indexed.to_dict(),full.to_dict())
+                self.assertEqual(frame["graphs"][layer]["snapshot_hash"],full.content_hash)
+        removed_trust=next(r for r in expected.records if r["kind"]=="relation.changed"
+            and r["occurred_at"]==32 and r["payload"]["layer"]=="trust" and r["payload"]["strength"]==0)
+        trust32=society.observe_society(expected,32)["trust"].to_dict()
+        self.assertIn(removed_trust["record_id"],trust32["provenance"]["selected_records"])
+        self.assertFalse(any(e["source"]=="A" and e["target"]=="B" for e in trust32["edges"]))
+        trust35=society.observe_society(expected,35)["trust"].to_dict()
+        self.assertNotIn("B",trust35["persons"])
+        self.assertEqual([(e["source"],e["target"],e["strength"]) for e in trust35["edges"]],[("A","C",2)])
         # Staged replay must neither expose mutable state nor advance after
         # an invalid suffix. Use the original admitted journal plus a forged
         # partial T36 that still passes event admission but lacks personal state.
@@ -4167,6 +4200,21 @@ class AgentSocietyTest(unittest.TestCase):
         partial["records"].pop()
         with self.assertRaisesRegex(ValueError,"complete committed personal state"):
             replay.refresh(EventDataset.from_mapping(partial))
+        conflicting=expected.to_dict()
+        row=deepcopy(removed_trust)
+        row.update(record_id="agent:36:conflict",fact_id="agent:36:conflict",occurred_at=36,
+            ingest_seq=len(conflicting["records"])+1,recorded_at=conflicting["records"][-1]["recorded_at"])
+        row["source"]["record_id"]=row["record_id"]
+        # Two different strengths at one instant must not become last-write-wins.
+        row["payload"].update(source="A",target="C",strength=3)
+        conflicting["records"].append(row)
+        other=deepcopy(row)
+        other.update(record_id="agent:36:conflict-2",fact_id="agent:36:conflict-2",ingest_seq=row["ingest_seq"]+1)
+        other["source"]["record_id"]=other["record_id"]
+        other["payload"]["strength"]=1
+        conflicting["records"].append(other)
+        with self.assertRaisesRegex(ValueError,"conflicting simultaneous or overlapping relation assertions"):
+            replay.refresh(EventDataset.from_mapping(conflicting))
         with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as recovered:
             self.assertEqual(replay.refresh(head35),earlier)
             self.assertEqual(replay.refresh(expected),report)
@@ -4176,6 +4224,20 @@ class AgentSocietyTest(unittest.TestCase):
         pristine=deepcopy(view["collectives"])
         view["collectives"][0]["treasury"]["balance"]=-100
         self.assertEqual(owner.observe(head35,35)["collectives"],pristine)
+        self.assertEqual(owner.roster(),({"A","B","C","E"},{"A","C","E"}))
+        own_history,own_attributes=owner.actor_history("A")
+        self.assertEqual(own_history,[r for r in head35.records if
+            (r["kind"]=="participation.observed" and r["payload"]["actor"]=="A") or
+            (r["kind"]=="interaction.observed" and "A" in (r["payload"]["actor"],r["payload"]["target"]))])
+        self.assertEqual(own_attributes,[r for r in head35.records if r["kind"]=="actor.attribute.observed"
+            and r["payload"]["actor"]=="A"])
+        original=owner.message_memory(evidence35["bodies"],["A","C","E"])
+        self.assertEqual(len(original["A"]),1)
+        bad=dict(evidence35["bodies"])
+        bad[next(iter(bad))]="altered body"
+        with self.assertRaisesRegex(ValueError,"exact content binding"):
+            owner.message_memory(bad,["A","C","E"])
+        self.assertEqual(owner.message_memory(evidence35["bodies"],["A","C","E"]),original)
         with self.assertRaisesRegex(ValueError,"exact append-only journal prefix"):
             owner.observe(head33,33)
         self.assertEqual([p["actor"] for p in report["frames"][-1]["personal"]],["A","C","E"])
@@ -4185,6 +4247,8 @@ class AgentSocietyTest(unittest.TestCase):
             "exact_uninterrupted_journal":True,"exact_uninterrupted_evidence":True,
             "append_only_sql":True,"failed_transaction_rolled_back":True,"uncommitted_head_hidden":True,
             "runner_organization_round_resolutions":runner_resolutions,
+            "runner_personal_state_round_resolutions":state_resolutions,
+            "indexed_snapshot_provenance_matches_generic_materializer":True,
             "observer_organization_round_resolutions":rebuild.call_count,
             "incremental_organization_state_matches_full_replay":True,
             "journal_hash":expected.content_hash,"observer_report_hash":report["report_hash"]},

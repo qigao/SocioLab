@@ -307,3 +307,14 @@ An invalid tail does not modify earlier organization state or frames.
 Exact historical network/treasury/authority evidence and frame hashes are
 preserved. General network snapshot construction still materializes from
 the canonical journal and is not yet fully incremental.
+
+
+### Incremental personal and relation evidence (S2b.6d.3b)
+
+Each observation now retains the effective membership/coverage and dyadic
+state evidence plus current-window activity and interaction facts. It uses
+the existing general snapshot materializer, sharing full canonical prefix
+metadata across layers. Historical snapshot hashes, selected evidence,
+known zero and same-instant conflicts retain their original meaning.
+Population exit changes current eligibility without deleting old events.
+Invalid tails are staged and rejected without advancing the observed prefix.

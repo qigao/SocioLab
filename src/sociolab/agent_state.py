@@ -49,6 +49,8 @@ class SocietyState:
         self.attributes={}
         self.by_tick={}
         self.speech=()
+        self.current_speech=()
+        self._expected_bodies=set()
         self.transition=None
         self.points=()
         self._bound_bodies={}
@@ -67,6 +69,8 @@ class SocietyState:
                 "history","attributes","by_tick","_bound_bodies","_messages"):
             setattr(other,key,dict(getattr(self,key)))
         other.speech=self.speech
+        other.current_speech=self.current_speech
+        other._expected_bodies=set(self._expected_bodies)
         other.transition=self.transition
         other.points=self.points
         other._bound_count=self._bound_count
@@ -116,6 +120,8 @@ class SocietyState:
         # Joining speech/content/interaction is local to a closed round;
         # historical reply references are validated by EventDataset.
         entries=_speech_entries(rows)
+        self.current_speech=tuple(entries)
+        self._expected_bodies.update(e["content_hash"] for e in entries)
         self.speech=(*self.speech,*((e,content[e["content_record_id"]]["content_ref"]) for e in entries))
         self.by_tick[at]=tuple(rows)
         self.points=tuple(rows)
@@ -133,7 +139,8 @@ class SocietyState:
             return self
         expected=self.tick+1
         staged=self.fork()
-        for at,batch in groupby(deepcopy(tail),key=lambda r:r["occurred_at"]):
+        owned_tail=deepcopy(tail)
+        for at,batch in groupby(owned_tail,key=lambda r:r["occurred_at"]):
             rows=list(batch)
             if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):
                 raise ValueError("society state requires consecutive append-only rounds")
@@ -141,7 +148,7 @@ class SocietyState:
             expected+=1
         if expected!=tick+1:
             raise ValueError("society state tick does not match event suffix")
-        staged._records=(*self._records,*deepcopy(tail))
+        staged._records=(*self._records,*owned_tail)
         return staged
 
     def snapshots(self,dataset,views,cutoff,records):
@@ -177,7 +184,7 @@ class SocietyState:
         from .agent_society import _text,_message_hash,MAX_MESSAGE_BYTES
         if type(bodies) is not dict:
             raise ValueError("fictional message bodies require a content-addressed mapping")
-        expected={e["content_hash"] for e,_ in self.speech}
+        expected=self._expected_bodies
         if not expected<=set(bodies):
             raise ValueError("missing committed message body")
         if set(bodies)!=expected:
