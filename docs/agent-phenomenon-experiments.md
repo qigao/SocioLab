@@ -158,3 +158,37 @@ adds a real-server decision interface and incremental journal publication.
 Actual model inference acceptance and a larger independently acting
 society are next. Dedicated pre-R7 evaluation removal audit remains
 outstanding.
+
+
+## S3a.1 — Actor-centered coupled observations
+
+Observation v19 adds three selectable transition kinds:
+`goal_changes`, `relationship_changes`, and `actor_coevolution`.
+The first includes exact before/after declared goal record IDs.
+The second includes realized positive-edge additions, removals and
+weight changes in the cooperation and directed trust layers, with
+the current relation-change receipt IDs (including explicit zero
+declarations). A null endpoint strength means there is no positive
+edge in that observed state; it does not imply an inferred attitude.
+Evidence-only changes are excluded. Both endpoints must be present at
+both instants; the population boundary remains its own phenomenon.
+
+The actor-centered candidate requires changes in two or three of
+personal behavior/goal, relationships, and actual organization
+affiliation. It includes before/after cooperation degree so same-degree
+rewiring is visible, and keeps the directed source/target of trust.
+Organization affiliation may change because of other members' actions;
+no claim of individual choice or causal attribution is made. Each
+selection uses the original exact tick anchor, adjacent complete frames,
+and existing independent experiment fork API. No rank, prediction or
+model evaluation is added. The HTML workbench displays and selects
+these observations.
+
+The existing deterministic social-opportunity fixture exercises B's
+same-degree partner replacement with changed behavior and goal.
+The adaptive environment fixture exercises a three-dimensional
+coupled observation at B's voluntary membership acceptance and
+directed trust declaration, followed by an unchanged tick. The
+population fixture ensures departures are not counted as observed
+tie withdrawals or new actors' behavior changes. These fixtures
+demonstrate the observation mechanics, not empirical social validity.

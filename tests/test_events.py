@@ -714,6 +714,42 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(shift["simultaneous_behavior_degree_changes"],[
             {"actor":"A","behavior_delta":1,"degree_delta":-1},
             {"actor":"C","behavior_delta":1,"degree_delta":1}])
+        # B changes both its declared goal and behavior and replaces a
+        # partner without changing degree. Degree alone missed this case.
+        b=next(p for p in shift["actor_coevolution"] if p["actor"]=="B")
+        self.assertEqual(b["dimensions"],["behavior","relationships"])
+        self.assertEqual(b["cooperation_degree"],{"before":1,"after":1})
+        self.assertEqual([(r["source"],r["target"],r["before"],r["after"])
+            for r in b["relationship_changes"]],[("A","B",1,None),("B","C",None,1)])
+        self.assertEqual(b["personal_changes"]["behavior"]["before"],0)
+        self.assertEqual(b["personal_changes"]["behavior"]["after"],1)
+        self.assertEqual(b["personal_changes"]["goal"]["after"],snapshots[2]["goals"]["B"])
+        self.assertEqual(shift["goal_changes"],[{"actor":"B",**b["personal_changes"]["goal"]}])
+        by_id={r["record_id"]:r for r in journal.records}
+        for change in b["relationship_changes"]:
+            rows=[by_id[key] for key in change["evidence_record_ids"]]
+            self.assertTrue(rows)
+            self.assertTrue(all(r["kind"]=="relation.changed" and r["occurred_at"]==2 for r in rows))
+            self.assertEqual(rows[-1]["payload"]["strength"],change["after"] or 0)
+        for field,name in (("behavior",society.BEHAVIOR),("goal",society.GOAL)):
+            change=b["personal_changes"][field]
+            prior,current=[by_id[key] for key in change["evidence_record_ids"]]
+            self.assertEqual([prior["occurred_at"],current["occurred_at"]],[1,2])
+            self.assertEqual([prior["payload"]["name"],current["payload"]["name"]],[name,name])
+            self.assertEqual([prior["payload"]["value"],current["payload"]["value"]],
+                [change["before"],change["after"]])
+        candidate=next(p for p in experiments.discover_phenomena(journal)["candidates"]
+            if p["kind"]=="actor_coevolution" and p["tick"]==2 and p["observation"]["actor"]=="B")
+        coupled_selector={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        coupled=experiments.select_phenomenon(journal,**coupled_selector)
+        self.assertEqual(coupled["observation"],b)
+        self.assertEqual(coupled,experiments.select_phenomenon(journals[2],**coupled_selector))
+        self.assertEqual(coupled["before"],frames[1])
+        self.assertEqual(coupled["after"],frames[2])
+        self.assertFalse(coupled["causal_effect_identified"])
+        coupled_fork,_,_=experiments.fork_phenomenon_experiment(journal,coupled,
+            run_id="same-degree-rewiring-case",bodies=bodies)
+        self.assertEqual(coupled_fork.records,journals[1].records)
         self.assertEqual(frames[3]["phenomena"]["state"]["articulation_points"],["C"])
         self.assertEqual(frames[3]["phenomena"]["transitions"]["articulation_gained"],["C"])
         self.assertEqual(frames[3]["phenomena"]["state"]["bridges"],[["A","C"],["B","C"],["C","D"]])
@@ -3286,7 +3322,7 @@ class AgentSocietyTest(unittest.TestCase):
                     value={"activity":opportunities[0]["activity"] if willing else None,
                         "behavior":2 if responses else view["behavior"],"goal":view["goal"],
                         "collaborate_with":[("B" if a=="A" else "A")] if willing else [],
-                        "withdraw_from":[],"messages":[],"trust_updates":{},
+                        "withdraw_from":[],"messages":[],"trust_updates":{"A":2} if responses else {},
                         "collective_proposal":proposal,"collective_responses":responses,
                         "collective_motion":None,"collective_votes":{}}
                 elif role=="organization":
@@ -3331,6 +3367,23 @@ class AgentSocietyTest(unittest.TestCase):
         joined=next(p for p in found if p["kind"]=="simultaneous_membership_behavior_changes")
         self.assertEqual(joined["tick"],2)
         self.assertEqual(joined["observation"]["actor"],"B")
+        # B's voluntary consent, behavior change and directed trust
+        # declaration meet at the actual organization formation tick.
+        coupled=next(p for p in found if p["kind"]=="actor_coevolution"
+            and p["tick"]==2 and p["observation"]["actor"]=="B")
+        change=coupled["observation"]
+        self.assertEqual(change["dimensions"],["behavior","relationships","organization"])
+        self.assertEqual(change["cooperation_degree"],{"before":1,"after":1})
+        self.assertEqual([(r["layer"],r["source"],r["target"],r["before"],r["after"])
+            for r in change["relationship_changes"]],[("trust","B","A",None,2)])
+        self.assertEqual(change["membership_changes"],[{"person":"B",
+            "organization":frames[2]["collectives"][0]["proposal_record_id"],"change":"joined"}])
+        self.assertEqual(change["personal_changes"]["behavior"]["after"],2)
+        case3=experiments.select_phenomenon(journal,**{k:coupled[k] for k in ("tick","kind","index","anchor")})
+        self.assertEqual(case3["after"],frames[2])
+        self.assertEqual(case3["before"],frames[1])
+        self.assertFalse(case3["causal_effect_identified"])
+        self.assertEqual(frames[3]["phenomena"]["transitions"]["actor_coevolution"],[])
         formation=next(p for p in found if p["kind"]=="organization_changes"
             and p["observation"]["kind"]=="organization_status" and p["observation"]["after"]=="formed")
         selector={k:formation[k] for k in ("tick","kind","index","anchor")}
@@ -3343,6 +3396,8 @@ class AgentSocietyTest(unittest.TestCase):
         html=render_society_html(report)
         self.assertIn("environment-limits",html)
         self.assertIn("simultaneous_membership_behavior_changes",html)
+        self.assertIn("actor_coevolution",html)
+        self.assertIn("Coupled evolution:",html)
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/"society.json"
             source.write_text(json.dumps(journal.to_dict()),encoding="utf-8")
@@ -3789,6 +3844,11 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(case["before"],frames[9])
         self.assertEqual(case["after"],frames[10])
         self.assertFalse(any(p["actor"]=="E" for p in frames[10]["phenomena"]["transitions"]["behavior_changes"]))
+        for tick in (10,17):
+            change=frames[tick]["phenomena"]["transitions"]
+            self.assertEqual(change["relationship_changes"],[])
+            self.assertEqual(change["actor_coevolution"],[])
+            self.assertEqual(change["goal_changes"],[])
         forged=journal.to_dict()
         coverage=next(r for r in forged["records"] if r["kind"]=="coverage.observed" and r["occurred_at"]==10)
         coverage["payload"]["actors"]=["A"]

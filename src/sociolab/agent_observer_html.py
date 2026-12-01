@@ -129,7 +129,8 @@ function drawTrajectory(frame){
 }
 const caseKinds=["component_splits","component_merges","articulation_gained","articulation_lost",
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction",
- "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"];
+ "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
+ "goal_changes","relationship_changes","actor_coevolution"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -137,7 +138,7 @@ function selectCase(){
  const [kind,item]=choice.split(":");
  const query=new URLSearchParams({tick:String(frame.tick),kind,index:item,anchor:frame.journal_hash});
  link.href="/case?"+query;link.hidden=!live;
- $("case-command").textContent="python -m sociolab society case <journal-or-store> --tick "+frame.tick+
+ $("case-command").textContent="python -m sociolab society case <public-journal.json> --tick "+frame.tick+
   " --kind "+kind+" --index "+item+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 let caseSelectionTick=null;
@@ -179,6 +180,13 @@ function showPhenomena(frame){
   tableRow(body,["Behavior dispersion direction",change.behavior_dispersion_direction]);
   for(const p of change.behavior_changes)tableRow(body,["Behavior changed: "+p.actor,p.before+" → "+p.after]);
   for(const p of change.simultaneous_behavior_degree_changes)tableRow(body,["Joint observed change: "+p.actor,"behavior "+p.behavior_delta+", degree "+p.degree_delta]);
+  for(const p of change.goal_changes)tableRow(body,["Goal changed: "+p.actor,p.before+" → "+p.after]);
+  for(const r of change.relationship_changes)tableRow(body,[r.layer+" changed: "+r.source+(r.layer==="trust"?" → ":" ↔ ")+r.target,
+   (r.before===null?"No positive tie":r.before)+" → "+(r.after===null?"No positive tie":r.after)]);
+  for(const p of change.actor_coevolution){
+   tableRow(body,["Coupled evolution: "+p.actor+" · "+p.dimensions.join(" + "),
+    JSON.stringify({personal:p.personal_changes,relationships:p.relationship_changes,membership:p.membership_changes,degree:p.cooperation_degree})]);
+  }
   for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);
  }

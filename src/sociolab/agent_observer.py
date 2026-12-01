@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v18"
+SCHEMA="sociolab.agent-society-observation.v19"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -75,7 +75,67 @@ def _organization_transitions(current,previous,personal,behavior_changes):
         "simultaneous_membership_behavior_changes":joint,"environment_changes":environment_changes}
 
 
-def _phenomena(graph,personal,previous,observed):
+def _actor_evolution(personal,previous,records,cooperation,trust,member_changes):
+    """Describe committed cross-dimensional changes, never an inferred effect."""
+    old={p["actor"]:p for p in previous["personal"]}
+    new={p["actor"]:p for p in personal}
+    common=set(old)&set(new)
+    # Only compare actors present at both instants. A disappearing endpoint
+    # is population turnover, not an observed decision to withdraw a tie.
+    def attrs(rows):
+        return {(r["payload"]["actor"],r["payload"]["name"]):r["record_id"]
+            for r in rows if r["kind"]=="actor.attribute.observed"}
+    before_attrs,after_attrs=attrs(previous["events"]),attrs(records)
+    relation_evidence={}
+    for row in records:
+        if row["kind"]=="relation.changed":
+            p=row["payload"]
+            a,b=p["source"],p["target"]
+            if not p["directed"]:
+                a,b=sorted((a,b))
+            relation_evidence.setdefault((p["layer"],a,b),[]).append(row["record_id"])
+    relationships=[]
+    for layer,delta in (("cooperation",cooperation),("trust",trust)):
+        # Evidence-only changes are not changes in social relationships.
+        entries=[(None,e) for e in delta["added"]]
+        entries.extend((e,None) for e in delta["removed"])
+        entries.extend((e["before"],e["after"]) for e in delta["reweighted"])
+        for before,after in entries:
+            edge=after if after is not None else before
+            a,b=edge["source"],edge["target"]
+            if not {a,b}<=common:
+                continue
+            if layer=="cooperation":
+                a,b=sorted((a,b))
+            relationships.append({"layer":layer,"source":a,"target":b,
+                "before":None if before is None else before["strength"],
+                "after":None if after is None else after["strength"],
+                "evidence_record_ids":relation_evidence[(layer,a,b)]})
+    relationships.sort(key=lambda e:(e["layer"],e["source"],e["target"]))
+    goals=[]
+    joint=[]
+    for actor in sorted(common):
+        changed={}
+        for field,name in (("behavior",society.BEHAVIOR),("goal",society.GOAL)):
+            if old[actor][field]!=new[actor][field]:
+                change={"before":old[actor][field],"after":new[actor][field],
+                    "evidence_record_ids":[before_attrs[(actor,name)],after_attrs[(actor,name)]]}
+                changed[field]=change
+                if field=="goal":
+                    goals.append({"actor":actor,**change})
+        ties=[e for e in relationships if actor in (e["source"],e["target"])]
+        affiliations=[m for m in member_changes if m["person"]==actor]
+        dimensions=[name for name,present in (("behavior",changed),
+            ("relationships",ties),("organization",affiliations)) if present]
+        if len(dimensions)>=2:
+            joint.append({"actor":actor,"dimensions":dimensions,"personal_changes":changed,
+                "relationship_changes":ties,"membership_changes":affiliations,
+                "cooperation_degree":{"before":old[actor]["cooperation_degree"],
+                    "after":new[actor]["cooperation_degree"]}})
+    return {"goal_changes":goals,"relationship_changes":relationships,"actor_coevolution":joint}
+
+
+def _phenomena(graph,personal,previous,observed,records,changes,trust_changes):
     """Describe observable changes; no ranking, causal attribution or forecast."""
     components=sorted(sorted(group) for group in nx.connected_components(graph))
     bridges=sorted(sorted(edge) for edge in nx.bridges(graph))
@@ -126,6 +186,8 @@ def _phenomena(graph,personal,previous,observed):
             "population_changes":([observed["population_transition"]]
                 if observed["population_transition"] is not None else [])}
         transitions.update(_organization_transitions(observed,previous,personal,behavior_changes))
+        transitions.update(_actor_evolution(personal,previous,records,changes,trust_changes,
+            transitions["organization_membership_changes"]))
     return {"state":state,"transitions":transitions,
         "component_meaning":"CONNECTED_COMPONENT_NOT_INFERRED_SOCIAL_COMMUNITY",
         "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
@@ -168,7 +230,8 @@ def _frame(dataset,tick,records,previous,replay):
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],
         "organization_network":observed["organization_network"],
-        "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous,observed),
+        "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous,observed,
+            records,changes,trust_changes),
         "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
         "environment":observed["environment"],"population_transition":observed["population_transition"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
