@@ -49,6 +49,7 @@ class SocietyState:
         self.attributes={}
         self.by_tick={}
         self.speech=()
+        self.speech_roots={}
         self.current_speech=()
         self._expected_bodies=set()
         self.transition=None
@@ -66,7 +67,7 @@ class SocietyState:
         other.known=set(self.known)
         other.active=set(self.active)
         for key in ("membership","relations","coverage","behavior","goals",
-                "history","attributes","by_tick","_bound_bodies","_messages"):
+                "history","attributes","by_tick","_bound_bodies","_messages","speech_roots"):
             setattr(other,key,dict(getattr(self,key)))
         other.speech=self.speech
         other.current_speech=self.current_speech
@@ -119,7 +120,7 @@ class SocietyState:
                 content[row["record_id"]]=p
         # Joining speech/content/interaction is local to a closed round;
         # historical reply references are validated by EventDataset.
-        entries=_speech_entries(rows)
+        entries=_speech_entries(rows,self.speech_roots)
         self.current_speech=tuple(entries)
         self._expected_bodies.update(e["content_hash"] for e in entries)
         self.speech=(*self.speech,*((e,content[e["content_record_id"]]["content_ref"]) for e in entries))

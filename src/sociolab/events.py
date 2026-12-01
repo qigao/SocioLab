@@ -44,7 +44,8 @@ _ORIGINS = frozenset({"synthetic", "external_observation", "simulation_export"})
 RESPONSE_ACTS = frozenset({"accept", "reject", "counterproposal"})
 STANCE_ACTS = frozenset({"endorse", "disagree", "uncertain"})
 INFORMATION_ACTS = STANCE_ACTS | {"forward", "restate"}
-SPEECH_ACTS = frozenset({"statement", "proposal", "conflict", "norm_proposal"}) | RESPONSE_ACTS | INFORMATION_ACTS
+NORM_CONDUCT_ACTS = frozenset({"norm_followed", "norm_violated"})
+SPEECH_ACTS = frozenset({"statement", "proposal", "conflict", "norm_proposal"}) | RESPONSE_ACTS | INFORMATION_ACTS | NORM_CONDUCT_ACTS
 _PAYLOAD_FIELDS = {
     "entity.observed": {"entity_id", "entity_type"},
     "identity.mapped": {"alias", "canonical"},
@@ -345,7 +346,7 @@ def _validate_payload(kind: str, payload: object) -> None:
         case "speech_act.observed":
             _text(payload["content_record_id"], "speech act content record")
             _choice(payload["act"], SPEECH_ACTS, "speech act")
-            if payload["act"] in RESPONSE_ACTS | INFORMATION_ACTS:
+            if payload["act"] in RESPONSE_ACTS | INFORMATION_ACTS | NORM_CONDUCT_ACTS:
                 _text(payload["reference_record_id"], "prior received speech act")
             elif payload["reference_record_id"] is not None:
                 raise ValueError("unreferenced speech act cannot bind a prior message")
@@ -665,7 +666,7 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
         response = payload["act"] in RESPONSE_ACTS
         if interaction["action"] != ("reply" if response else "utterance"):
             raise ValueError("speech act must match its explicit utterance or reply action")
-        if response or payload["act"] in INFORMATION_ACTS:
+        if response or payload["act"] in INFORMATION_ACTS | NORM_CONDUCT_ACTS:
             prior_id = payload["reference_record_id"]
             prior = target(prior_id, "speech_act.observed")
             if parse_time(records_by_id[prior_id]["occurred_at"], clock) >= at:
@@ -690,6 +691,12 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
                 raise ValueError("information expression requires an exact received message and its topic")
             elif payload["act"] == "restate" and content["content_hash"] == prior_content["content_hash"]:
                 raise ValueError("restatement requires newly expressed content")
+            elif payload["act"] in NORM_CONDUCT_ACTS:
+                root=prior
+                while root["act"]=="forward":
+                    root=target(root["reference_record_id"],"speech_act.observed")
+                if root["act"]!="norm_proposal":
+                    raise ValueError("norm conduct report requires an exact received norm proposal")
     elif record["kind"] == "annotation.recorded":
         content = target(payload["target_record_id"], "content.observed")
         if (payload["target_content_revision"] != content["content_revision"]

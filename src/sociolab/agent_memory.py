@@ -47,6 +47,7 @@ class RecallIndex:
         self._by_id={}
         self._items={}
         self._last_value={}
+        self._speech_roots={}
 
     def _add(self,scope,subject,row,kind,data,refs=(),related=(),text=()):
         item={"kind":kind,"tick":row["occurred_at"],"record_ids":[row["record_id"],*refs],
@@ -145,7 +146,7 @@ class RecallIndex:
                         words+=(details["activity_type"],details["status"])
                     self._add("social",p["organizer"],row,k,data,refs,text=words)
             # Actual content bytes enter only endpoint-owned memory.
-            for message in _speech_entries(batch):
+            for message in _speech_entries(batch,self._speech_roots):
                 row=self._by_id[message["speech_act_record_id"]]
                 value={**message,"text":bodies[message["content_hash"]]}
                 for actor in (message["sender"],message["target"]):

@@ -411,3 +411,27 @@ determine a person's private intention, behavior, trust, authority
 or affiliations; the proposer need not have expressed a stance on
 their own utterance. No population-wide consensus, automatic
 normative enforcement, conformity score or model is inferred.
+
+## S3d.2: Reported conduct and social feedback
+
+Personal agents may express `norm_followed` or `norm_violated` about
+their own preceding committed round, explicitly referencing a received
+norm proposal or its exact forward. A forwarded ordinary message or a
+restatement cannot substitute for that root. The existing speech binding
+carries its derived root act into local and recalled memory and the
+generated decision schema. These are self-reports, not objective
+compliance or breach events. The norm's wording remains private content;
+no interpreter turns natural language into mandatory policy.
+
+Observation v31 retains the report, original norm receipt path, the
+reporting actor's actual prior-round state, participation, realized
+outgoing non-speech interactions and involved relationship evidence.
+It identifies whether receipt preceded the conduct round. These are
+contextual observations, not a claim that the records prove the report.
+Existing endorsement, disagreement and uncertainty about a received
+conduct report constitute expressed social feedback on that report.
+Keep the original report and its evidence in the feedback round and its
+next actually committed round, including quiet follow-up. Observe the
+involved agents' actual state/relationship/membership changes without
+causal attribution. Silence is not approval, and no feedback forces
+trust, behavior, attendance or punishment. No new storage or score.
