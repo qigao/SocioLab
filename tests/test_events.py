@@ -3149,6 +3149,173 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_cross_organization_norm_exposure_and_independent_institutionalization(self):
+        from sociolab import agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        actors="ABCDEFGH"
+        leaders="ACEG"
+        followers=dict(zip("BDFH",leaders))
+        norm="Share the workshop tools."
+        alternative="Reserve tools for members."
+        journal=society.initialize_society("fictional-cross-organization-norms",
+            {a:{"behavior":0,"goal":"choose independently"} for a in actors},received_at=RECEIPT)
+        observer=SocietyObserver()
+        report=observer.refresh(journal)
+        journals=[journal]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"workshop","invited":list(actors),
+                "capacity":8,"resource_budget":8,"resource_per_attendee":1}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            own={g["name"]:g for g in view["collectives"]}
+            outside={g["name"]:g for g in view["membership_options"]}
+            choice={"activity":view["opportunities"][0]["activity"],"behavior":view["behavior"],
+                "goal":view["goal"],"collaborate_with":[],"withdraw_from":[],"messages":[],
+                "trust_updates":{},"collective_proposal":None,"collective_responses":{},
+                "collective_motion":None,"collective_votes":{}}
+            def ref(sender,act,text):
+                return next(m["speech_act_record_id"] for m in view["messages"]
+                    if m["target"]==actor and m["sender"]==sender and m["act"]==act and m["text"]==text)
+            def message(target,act,text,reference=None):
+                choice["messages"].append({"target":target,"act":act,"text":text,"language":"en",
+                    "topic":"tools","reference_record_id":reference})
+            def motion(group,kind,terms):
+                choice["collective_motion"]={"proposal_record_id":group["proposal_record_id"],"kind":kind,"terms":terms}
+            def constitution(group,charter,reference):
+                motion(group,"constitution",{"charter":charter,"activity_rule":"unanimous",
+                    "norm_reference_record_id":reference})
+            if tick==1 and actor in leaders:
+                choice["collective_proposal"]={"name":actor,"charter":"Voluntary workshop",
+                    "invitees":[next(f for f,a in followers.items() if a==actor)]}
+            if tick==2 and actor in followers:
+                choice["collective_responses"]={own[followers[actor]]["proposal_record_id"]:"accept"}
+            if (actor,tick)==("A",3):
+                message("B","norm_proposal",norm)
+            if (actor,tick)==("B",4):
+                message("C","forward",norm,ref("A","norm_proposal",norm))
+                choice["collaborate_with"]=["C"]
+            if (actor,tick)==("C",4):
+                choice["collaborate_with"]=["B"]
+            if (actor,tick)==("B",5):
+                constitution(own["A"],"Tools are available to workshop participants.",ref("A","norm_proposal",norm))
+            if (actor,tick)==("C",5):
+                reference=ref("B","forward",norm)
+                constitution(own["C"],"Share all workshop tools.",reference)
+                message("D","forward",norm,reference)
+                message("E","forward",norm,reference)
+            if (actor,tick)==("E",6):
+                reference=ref("C","forward",norm)
+                constitution(own["E"],"Members share tools by request.",reference)
+                message("F","forward",norm,reference)
+            if (actor,tick)==("C",7):
+                message("D","norm_alternative",alternative,ref("B","forward",norm))
+            if (actor,tick)==("D",8):
+                constitution(own["C"],"Members may reserve tools.",ref("C","norm_alternative",alternative))
+            if (actor,tick)==("E",10):
+                constitution(own["E"],"Use a rotating workshop schedule.",None)
+            if (actor,tick)==("C",11):
+                choice["collective_responses"]={outside["G"]["proposal_record_id"]:"apply"}
+            if (actor,tick)==("G",12):
+                group=own["G"]
+                application=next(r for r in group["admission_options"]["applications"] if r["candidate"]=="C")
+                motion(group,"membership_admit",{"application_record_id":application["record_id"]})
+            if (actor,tick)==("C",14):
+                self.assertEqual(set(own),{"C","G"})
+                message("H","forward",norm,ref("B","forward",norm))
+            if (actor,tick)==("C",15):
+                choice["collective_responses"]={own["G"]["proposal_record_id"]:"withdraw"}
+            ballots={6:"ABCD",7:"EF",9:"CD",11:"EF",13:"GH"}
+            if actor in ballots.get(tick,""):
+                group=next(g for g in own.values() if g["allowed_motion_votes"])
+                self.assertEqual(len(group["allowed_motion_votes"]),1)
+                choice["collective_votes"]={group["allowed_motion_votes"][0]:{
+                    "approve":(actor,tick)!=("D",6),"resource_units":0}}
+            return choice
+
+        for tick in range(1,17):
+            journal,audit,bodies=society.advance_society(journal,{"work":institution},
+                {a:personal for a in actors},bodies=bodies,received_at=LATER)
+            journals.append(journal)
+            report=observer.refresh(journal)
+        frames=report["frames"]
+        ids={n["name"]:n["id"] for n in frames[2]["organization_network"]["nodes"]}
+        root=frames[3]["speech_acts"][0]["speech_act_record_id"]
+        other=frames[7]["speech_acts"][0]["speech_act_record_id"]
+        def state(tick,key=root):
+            return next(r for r in frames[tick]["phenomena"]["state"]["norm_organization_diffusion"]
+                if r["norm"]["record_id"]==key)
+        def changes(tick,key=root):
+            return [r for r in frames[tick]["phenomena"]["transitions"]["norm_organization_diffusion_changes"]
+                if r["norm"]["record_id"]==key]
+        def organization(tick,name,key=root):
+            return next(r for r in state(tick,key)["organizations"] if r["organization"]==ids[name])
+        def governing(tick,key=root):
+            return {r["organization"] for r in state(tick,key)["governing_organizations"]}
+        self.assertEqual(frames[2]["phenomena"]["state"]["norm_organization_diffusion"],[])
+        self.assertEqual(organization(3,"A")["current_received_members"],["B"])
+        self.assertEqual(organization(3,"A")["first_affiliated_delivery"]["cross_organization_pairs"],[])
+        delivered=changes(4)[0]["deliveries"][0]
+        self.assertEqual((delivered["sender"],delivered["target"]),("B","C"))
+        self.assertEqual(delivered["cross_organization_pairs"],[[ids["A"],ids["C"]]])
+        self.assertEqual(delivered["affiliation_tick"],3)
+        self.assertEqual(organization(4,"C")["first_affiliated_delivery"],delivered)
+        self.assertEqual(organization(5,"E")["first_affiliated_delivery"]["sender"],"C")
+        self.assertEqual([m["status"] for m in organization(5,"C")["motions"]],["pending"])
+        self.assertEqual([m["status"] for m in organization(6,"C")["motions"]],["rejected"])
+        self.assertEqual(governing(6),{ids["A"]})
+        self.assertEqual(governing(7),{ids["A"],ids["E"]})
+        self.assertEqual(governing(9,other),{ids["C"]})
+        self.assertEqual(state(9)["linked_alternative_authorities"][0]["norm_record_id"],other)
+        self.assertEqual(state(9)["linked_alternative_authorities"][0]["governing_organizations"],
+            state(9,other)["governing_organizations"])
+        self.assertEqual(governing(11),{ids["A"]})
+        self.assertEqual([m["status"] for m in organization(11,"E")["motions"]],["adopted"])
+        self.assertFalse(organization(11,"E")["motions"][0]["governing"])
+        # Joining with a prior receipt creates exposure, not a new message.
+        joined=changes(13)[0]
+        self.assertEqual(joined["deliveries"],[])
+        self.assertEqual([(m["person"],m["organization"],m["receipt"]["tick"])
+            for m in joined["membership_exposure"]],[("C",ids["G"],4)])
+        self.assertEqual(organization(13,"G")["current_received_members"],["C"])
+        self.assertIsNone(organization(13,"G")["first_affiliated_delivery"])
+        # The dual member can speak across an organization pair while
+        # also sharing a membership with the recipient.
+        dual=changes(14)[0]["deliveries"][0]
+        self.assertEqual(dual["source_organizations"],sorted([ids["C"],ids["G"]]))
+        self.assertEqual(dual["target_organizations"],[ids["G"]])
+        self.assertEqual(dual["shared_organizations"],[ids["G"]])
+        self.assertEqual(dual["cross_organization_pairs"],[[ids["C"],ids["G"]]])
+        self.assertEqual(organization(14,"G")["first_affiliated_delivery"],dual)
+        self.assertEqual(organization(15,"G")["current_received_members"],["H"])
+        self.assertEqual(changes(15)[0]["deliveries"],[])
+        self.assertEqual(organization(15,"G")["first_affiliated_delivery"],dual)
+        self.assertEqual(changes(16),[])
+        self.assertTrue(all(not f["organization_network"]["edges"] and not f["organization_network"]["alliances"]
+            for f in frames))
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        candidates=experiments.discover_phenomena(journal)["candidates"]
+        candidate=next(c for c in candidates if c["kind"]=="norm_organization_diffusion_changes"
+            and c["tick"]==13 and c["observation"]["norm"]["record_id"]==root)
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(case["observation"],joined)
+        self.assertEqual(case["before"],frames[2])
+        self.assertEqual(case["intermediate_frames"],frames[3:13])
+        self.assertEqual(case,experiments.select_phenomenon(journals[13],**selection))
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-cross-organization-norm-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[2].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        self.assertNotIn(norm,json.dumps(report))
+        self.assertIn("Cross-organization norm evolution",render_society_html(report))
+
+
     def test_organization_member_cooperation_structure_lifecycle(self):
         from sociolab import agent_society as society,agent_experiments as experiments
         from sociolab.agent_observer import SocietyObserver

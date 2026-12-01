@@ -430,3 +430,15 @@ subsequent member behavior, realized activity and cooperation under the
 adopted constitution, forwarded provenance, replacement by an independent
 amendment, historical replay and independent forks. Invalid ordinary
 speech references fail at runtime and journal admission.
+
+## S3d.5: Cross-organization norm evolution cases
+
+The norm_organization_diffusion_changes selector anchors the existing case
+before the original observed norm proposal. A deterministic four-organization
+fixture exercises exact cross-organization forwarding, separate adoption and
+rejection of one norm, adoption of an explicit alternative, replacement by
+an independent constitution, exposure by joining with a prior receipt, and
+a dual member's subsequent actual delivery. Historical receipt context is
+retained when the person leaves. Quiet rounds, exact replay, historical
+selection and independent experiment prefixes are checked. The workbench
+exposes exposure and independent governing authority separately.

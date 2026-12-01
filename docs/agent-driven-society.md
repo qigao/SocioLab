@@ -468,3 +468,23 @@ its originating authority motion's constitution record, not by coincident
 timing or a shared topic. Replacement and dissolution end current authority
 without erasing historical adoption. No automatic rule interpretation,
 compliance judgment, new storage, or attributed social effect is added.
+
+## S3d.5: Cross-organization norm exposure and institutional diffusion
+
+Observation v34 reuses committed norm proposal/forward records, existing
+information profiles and norm-linked constitutional motions. A delivery
+retains the exact sender/recipient and their prior committed affiliations,
+including shared membership and all distinct directed organization pairs.
+This is a personal delivery in an organizational context, not an official
+organization-to-organization message. Retain the first actual affiliated
+recipient delivery per organization, even after membership changes.
+Separately observe current members who received the norm, including an
+already-informed person joining a new organization without a new message.
+
+Every organization retains its independent norm-linked motion statuses
+and current governing authority. Adoption, rejection, and replacement
+are distinct. Directly linked alternative norms may govern different
+organizations concurrently; no semantic incompatibility, inferred
+institutional transfer, automatic adoption, or cooperation edge follows.
+Only actual deliveries or changed observed context produce transitions.
+No new state owner, model, prediction, or evaluation is added.

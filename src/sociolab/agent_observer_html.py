@@ -136,7 +136,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
- "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes"];
+ "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes","norm_organization_diffusion_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -187,6 +187,17 @@ function showPhenomena(frame){
    " · "+support+" · Actual supporter relations: "+JSON.stringify(pair.connections)+
    " · Expressed positions, not inferred incompatibility"]);
  }
+ for(const item of state.norm_organization_diffusion){
+  const name=id=>orgNames.get(id)??id;
+  const summaries=item.organizations.map(r=>name(r.organization)+" ("+r.organization_status+")"+
+   " · Receivers: "+(r.current_received_members.join(", ")||"None")+
+   " · First affiliated delivery: "+(r.first_affiliated_delivery?"T"+r.first_affiliated_delivery.tick:"None")+
+   " · Motions: "+r.motions.map(m=>m.status+(m.governing?" (governing)":"")).join(", "));
+  tableRow(body,["Cross-organization norm exposure",item.norm.record_id+" · "+summaries.join(" / ")+
+   " · Governing: "+(item.governing_organizations.map(r=>name(r.organization)).join(", ")||"None")+
+   " · Linked alternative authorities: "+JSON.stringify(item.linked_alternative_authorities)+
+   " · Exposure is not collective adoption"]);
+ }
  tableRow(body,["Articulation points",state.articulation_points.join(", ")||"None"]);
  tableRow(body,["Bridge ties",groups(state.bridges)||"None"]);
  tableRow(body,["Isolates",state.isolated_actors.join(", ")||"None"]);
@@ -230,6 +241,15 @@ function showPhenomena(frame){
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
     " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
+  for(const item of change.norm_organization_diffusion_changes){
+   tableRow(body,["Cross-organization norm evolution",item.norm.record_id+
+    " · Delivered: "+JSON.stringify(item.deliveries)+
+    " · Already-informed joining members: "+JSON.stringify(item.membership_exposure)+
+    " · Governing before: "+JSON.stringify(item.before?.governing_organizations??[])+
+    " · Governing after: "+JSON.stringify(item.after.governing_organizations)+
+    " · Linked alternatives: "+JSON.stringify(item.after.linked_alternative_authorities)+
+    " · Independent decisions, not an inferred institutional transfer"]);
   }
   for(const item of change.norm_institutionalization_changes){
    const a=item.after, norm=item.norm, names=frame.organization_network.nodes.find(n=>n.id===a.organization);
