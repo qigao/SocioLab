@@ -512,3 +512,19 @@ a member-funded activity during external closure, and a population-only
 boundary without a new environmental decision. Verify actual funding,
 attendance, persistent social relationships, historical selection and
 independent replay prefixes. Reuse the existing workbench and CLI.
+
+## S3e.5: Constraint episode evidence in environment cases
+
+The existing environment_sequence case now includes constraint_episodes.
+Each episode records the prior explicit limit record, the contraction,
+fixed pre-contraction cohort, original ties, baseline organizations,
+first observed restoration of both ceilings (or null), and ordered
+subsequent observations. The main interval still retains all frames,
+including any gap between explicit environmental observations. A new
+contraction after restoration starts a new episode. The evidence separates
+restored ceilings from reorganization, restored baseline ties, and
+unobservable ties caused by population departure. The reactive fixture
+checks persistent cooperation during an unclosed contraction; a second
+realized scenario checks different partners after restoration, subsequent
+return of a baseline tie, population boundary and organization dissolution.
+Historical selection and exact fork use the existing contract, v18.

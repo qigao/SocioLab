@@ -4964,6 +4964,95 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_environment_contraction_and_independent_structure_reorganization(self):
+        from sociolab import agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        people="ABCD"
+        journal=society.initialize_society("fictional-contraction-structure",
+            {a:{"behavior":0,"goal":"choose collaborators"} for a in people},received_at=RECEIPT)
+        journals=[journal]
+        bodies={}
+        observer=SocietyObserver()
+        observer.refresh(journal)
+        targets={1:{("A","B"),("C","D")},2:{("A","B")},
+            3:{("A","C"),("B","D")},4:{("A","B"),("A","C"),("B","D")},
+            6:{("A","B")}}
+        for tick in range(1,7):
+            if tick==5:
+                journal,_,bodies=society.advance_population(journal,arrivals={},departures=["D"],
+                    bodies=bodies,received_at=LATER)
+            else:
+                active=list(people if tick<5 else "ABC")
+                capacity=2 if tick in (2,6) else 4
+                def institution(dataset,tick,context):
+                    return {"activity_type":"workshop","invited":active,"capacity":capacity,
+                        "resource_budget":capacity,"resource_per_attendee":1}
+                def policy(view):
+                    actor=view["actor"]
+                    desired={b for edge in targets[tick] if actor in edge for b in edge if b!=actor}
+                    result={"activity":view["opportunities"][0]["activity"],"behavior":view["behavior"],
+                        "goal":view["goal"],"collaborate_with":sorted(desired),
+                        "withdraw_from":sorted(set(view["neighbors"])-desired),"messages":[],"trust_updates":{},
+                        "collective_proposal":None,"collective_responses":{},
+                        "collective_motion":None,"collective_votes":{}}
+                    if tick==1 and actor=="A":
+                        result["collective_proposal"]={"name":"studio","charter":"Voluntary work","invitees":["B"]}
+                    if tick==2 and actor=="B":
+                        result["collective_responses"]={view["collectives"][0]["proposal_record_id"]:"accept"}
+                    if tick==6 and actor=="A":
+                        result["collective_responses"]={view["collectives"][0]["proposal_record_id"]:"withdraw"}
+                    return result
+                journal,_,bodies=society.advance_society(journal,{"workshop":institution},
+                    {a:policy for a in active},bodies=bodies,received_at=LATER,
+                    institution_limits={"workshop":{"resource_limit":capacity,"capacity_limit":capacity}})
+            journals.append(journal)
+            report=observer.refresh(journal)
+        frames=report["frames"]
+        selector={"tick":6,"kind":"environment_sequence","index":0,
+            "anchor":frames[6]["journal_hash"],"start_tick":0}
+        case=experiments.select_phenomenon(journal,**selector)
+        first,second=case["observation"]["constraint_episodes"]
+        self.assertEqual((first["baseline"]["tick"],first["contraction"]["tick"],
+            first["first_limits_restoration"]["tick"]),(1,2,3))
+        self.assertEqual(first["reduced_fields"],["resource_limit","capacity_limit"])
+        self.assertEqual(first["cohort"],list(people))
+        steps={s["tick"]:s for s in first["steps"]}
+        def pairs(rows):
+            return [(r["source"],r["target"]) for r in rows if r["layer"]=="cooperation"]
+        self.assertEqual(pairs(steps[2]["present_baseline_ties"]),[("A","B")])
+        self.assertEqual(pairs(steps[2]["missing_baseline_ties"]),[("C","D")])
+        self.assertEqual(steps[2]["new_formed_organizations"][0]["members"],["A","B"])
+        self.assertEqual(steps[3]["limits_status"],"at_or_above_baseline")
+        self.assertEqual(pairs(steps[3]["present_baseline_ties"]),[])
+        self.assertEqual(pairs(steps[3]["new_ties"]),[("A","C"),("B","D")])
+        self.assertEqual(pairs(steps[4]["returned_baseline_ties"]),[("A","B")])
+        self.assertEqual(pairs(steps[4]["missing_baseline_ties"]),[("C","D")])
+        self.assertEqual(steps[5]["limits_status"],"not_observed")
+        self.assertEqual(steps[5]["absent_baseline_actors"],["D"])
+        self.assertEqual(pairs(steps[5]["unobservable_baseline_ties"]),[("C","D")])
+        self.assertEqual(steps[5]["relationship_change_indices"],[])
+        self.assertEqual(second["baseline"]["tick"],4)
+        self.assertEqual(second["contraction"]["tick"],6)
+        self.assertIsNone(second["first_limits_restoration"])
+        last,=second["steps"]
+        self.assertEqual(last["absent_baseline_actors"],["D"])
+        self.assertEqual(last["baseline_organizations"][0]["status"],"dissolved")
+        self.assertEqual(pairs(last["missing_baseline_ties"]),[("A","C")])
+        self.assertEqual(pairs(last["unobservable_baseline_ties"]),[("B","D")])
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        prefix={**selector,"tick":4,"anchor":frames[4]["journal_hash"]}
+        self.assertEqual(experiments.select_phenomenon(journal,**prefix),
+            experiments.select_phenomenon(journals[4],**prefix))
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-contraction-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[0].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        self.assertIn("Constraint episode / fixed-cohort ties",render_society_html(report))
+
+
     def test_adaptive_environment_feedback_and_observed_phenomenon_catalog(self):
         from sociolab import agent_llm as llm, agent_observer as observation, agent_experiments as experiments
         from sociolab.agent_observer_html import render_society_html
@@ -5132,6 +5221,17 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(steps[2]["organizations"][0]["status"],"formed")
         self.assertEqual(steps[6]["decision"]["action"],"decline")
         self.assertIsNone(steps[6]["offer"])
+        episode,=trace["constraint_episodes"]
+        self.assertEqual(episode["baseline"]["tick"],1)
+        self.assertEqual(episode["contraction"]["tick"],2)
+        self.assertIsNone(episode["first_limits_restoration"])
+        self.assertEqual(episode["cohort"],["A","B","C"])
+        self.assertEqual([s["tick"] for s in episode["steps"]],[2,3,4,5,6])
+        self.assertTrue(all(s["limits_status"]=="below_baseline" for s in episode["steps"]))
+        self.assertTrue(all(s["present_baseline_ties"]==[
+            {"layer":"cooperation","source":"A","target":"B","strength":1,"baseline_strength":1}]
+            for s in episode["steps"]))
+        self.assertTrue(all(not s["missing_baseline_ties"] for s in episode["steps"]))
         activity,=steps[6]["other_opportunities"]
         self.assertEqual(activity["activity_type"],"member-funded work")
         self.assertEqual(activity["attended"],["A","B"])

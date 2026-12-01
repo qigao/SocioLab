@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v17"
+CASE="sociolab.society-phenomenon-case.v18"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -378,6 +378,95 @@ def _structure_sequence(frames,start,tick,index):
         "meaning":"OBSERVED_STRUCTURAL_OVERLAP_AND_MEMBER_CONTEXT_NOT_PERSISTENT_IDENTITY_OR_CAUSAL_EFFECT"}
 
 
+def _constraint_episodes(frames,steps):
+    """Observe contractions relative to a fixed pre-contraction cohort.
+
+    Only explicit environmental observations start or restore an episode.
+    Restoration of limits is independent of the subsequent social state.
+    """
+    by_tick={row["tick"]:row for row in steps}
+    episodes=[]
+    episode=None
+    fields=("resource_limit","capacity_limit")
+
+    def ties(frame,cohort):
+        result={}
+        for layer,graph in (("cooperation","relation"),("trust","trust")):
+            for row in frame["graphs"][graph]["edges"]:
+                a,b=row["source"],row["target"]
+                if not {a,b}<=cohort:
+                    continue
+                if layer=="cooperation":
+                    a,b=sorted((a,b))
+                result[(layer,a,b)]=row["strength"]
+        return result
+
+    def tie_row(key,strength):
+        return dict(zip(("layer","source","target"),key))|{"strength":strength}
+
+    def groups(frame,cohort):
+        return {g["proposal_record_id"]:g for g in frame["collectives"]
+            if g["status"]=="formed" and cohort.intersection(g["members"])}
+
+    for step in steps:
+        at=step["tick"]
+        frame=frames[at]
+        condition=step["condition"]
+        previous=None if condition is None else condition["previous_observation"]
+        now=None if condition is None else condition["observation"]
+        reduced=[] if previous is None else [k for k in fields if now["limits"][k]<previous["limits"][k]]
+        if reduced and (episode is None or episode["first_limits_restoration"] is not None):
+            before=frames[previous["tick"]]
+            cohort=set(by_tick[previous["tick"]]["historical_invitees"])&{p["actor"] for p in before["personal"]}
+            original=ties(before,cohort)
+            original_groups=groups(before,cohort)
+            previous_missing=set()
+            episode={"baseline":previous,"baseline_anchor":before["journal_hash"],
+                "contraction":now,"contraction_anchor":step["anchor"],"reduced_fields":reduced,
+                "cohort":sorted(cohort),"baseline_ties":[tie_row(k,v) for k,v in sorted(original.items())],
+                "baseline_organizations":[{"organization":key,"members":g["members"]}
+                    for key,g in sorted(original_groups.items())],
+                "first_limits_restoration":None,"steps":[]}
+            episodes.append(episode)
+        if episode is None:
+            continue
+        if now is None:
+            condition_status="not_observed"
+        elif all(now["limits"][k]>=episode["baseline"]["limits"][k] for k in fields):
+            condition_status="at_or_above_baseline"
+            if episode["first_limits_restoration"] is None:
+                episode["first_limits_restoration"]={**now,"anchor":step["anchor"]}
+        else:
+            condition_status="below_baseline"
+        active={p["actor"] for p in frame["personal"]}
+        current=ties(frame,cohort)
+        comparable={key for key in original if set(key[1:])<=active}
+        present=comparable&current.keys()
+        missing=comparable-current.keys()
+        unobservable=original.keys()-comparable
+        current_groups=groups(frame,cohort)
+        all_groups={g["proposal_record_id"]:g for g in frame["collectives"]}
+        changes=frame["phenomena"]["transitions"]
+        episode["steps"].append({"tick":at,"anchor":step["anchor"],"limits_status":condition_status,
+            "additional_reduced_fields":reduced if at!=episode["contraction"]["tick"] else [],
+            "absent_baseline_actors":sorted(cohort-active),
+            "present_baseline_ties":[{**tie_row(k,current[k]),"baseline_strength":original[k]} for k in sorted(present)],
+            "missing_baseline_ties":[tie_row(k,original[k]) for k in sorted(missing)],
+            "unobservable_baseline_ties":[tie_row(k,original[k]) for k in sorted(unobservable)],
+            "returned_baseline_ties":[tie_row(k,current[k]) for k in sorted(present&previous_missing)],
+            "new_ties":[tie_row(k,current[k]) for k in sorted(current.keys()-original.keys())],
+            "baseline_organizations":[{"organization":key,"status":all_groups[key]["status"],
+                "members":all_groups[key]["members"]} for key in sorted(original_groups)],
+            "new_formed_organizations":[{"organization":key,"members":current_groups[key]["members"]}
+                for key in sorted(current_groups.keys()-original_groups.keys())],
+            "relationship_change_indices":[i for i,row in enumerate(changes["relationship_changes"])
+                if {row["source"],row["target"]}<=cohort],
+            "cooperation_components":[row for row in frame["phenomena"]["state"]["components"]
+                if cohort.intersection(row)]})
+        previous_missing=missing
+    return episodes
+
+
 def _environment_sequence(frames,start,tick,index):
     """Compare observed external constraints, realized opportunities and social context."""
     interval=frames[start:tick+1]
@@ -449,6 +538,7 @@ def _environment_sequence(frames,start,tick,index):
             "transition_indices":refs})
         old_active=active
     return {"organizer":organizer,"start_tick":start,"end_tick":tick,"steps":steps,
+        "constraint_episodes":_constraint_episodes(frames,steps),
         "meaning":"OBSERVED_ENVIRONMENT_LIMITS_OPPORTUNITIES_AND_SOCIAL_CONTEXT_NOT_CAUSAL_ADAPTATION"}
 
 
