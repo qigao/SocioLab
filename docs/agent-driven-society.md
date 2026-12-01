@@ -169,3 +169,26 @@ unanimous consent governs amendments, and ordinary activities may
 adopt majority approval. The same journal retains constitutional
 history, governance and resource conservation. See
 [the evolving organization contract](agent-local-llm.md).
+
+
+## S3a.1 — Observe the three coupled dimensions
+
+The external-storage cleanup (#188, CI #168) establishes the boundary:
+the host retains admitted events and private evidence; the society
+engine decides and resolves actions; the observer studies realized
+changes. Development now prioritizes behavior, relationships and
+organization evolution, not an embedded storage subsystem or model
+score.
+
+A person's cooperation degree alone cannot describe the evolution of
+relationships. The observer records actual changes in declared behavior
+and goals, cooperation and directed trust, and organization affiliation.
+It identifies a coupled observation when the same continuing actor
+changes in at least two of these dimensions at the same committed tick.
+Neither degree change nor an inferred intent is required. A constant
+degree can conceal replacement of a partner; a one-way trust declaration
+is not reciprocal trust. Population turnover is reported separately,
+not misidentified as a voluntary tie withdrawal. All changes are
+descriptive candidates for a researcher to inspect, not causal effects
+or predictions. The existing case and experimental fork mechanism
+remains the single research path.
