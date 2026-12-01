@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v24"
+CASE="sociolab.society-phenomenon-case.v25"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -184,8 +184,50 @@ def _organization_sequence(frames,start,tick,index):
                     for name,value in after["treasury"].items() if before["treasury"][name]!=value}
                 if motions or treasury_changes:
                     governance.append({"organization":key,"motions":motions,"treasury_changes":treasury_changes})
+        # Attribute recorded ballots and newly credited pledges to their
+        # exact organization. Attendance is a distinct society-wide event;
+        # a joint activity is one opportunity, not one per affiliation.
+        offers={a["activity"]:a for a in frame["institutional"]}
+        executions={} if change is None else {
+            r["execution"]["activity"]:r["execution"]
+            for r in change["organization_activity_feedback"] if r["phase"]=="execution"}
+        prior_affiliations=[] if change is None else frames[frame["tick"]-1]["organization_network"]["memberships"]
+        ballots={}
+        credits={}
+        for entry in governance:
+            for motion in entry["motions"]:
+                for vote in motion["new_votes"]:
+                    ballots.setdefault(vote["actor"],[]).append({"organization":entry["organization"],**vote})
+                for contribution in motion["credited_contributions"]:
+                    credits.setdefault(contribution["actor"],[]).append({"organization":entry["organization"],
+                        "motion_record_id":motion["motion_record_id"],**contribution})
+        participation={}
+        if change is not None:
+            for event in frame["events"]:
+                if event["kind"]!="participation.observed":
+                    continue
+                record=event["payload"]
+                actor=record["actor"]
+                if actor not in scope:
+                    continue
+                activity=offers[record["activity"]]
+                execution=executions.get(activity["activity"])
+                participation.setdefault(actor,[]).append({"activity":activity["activity"],
+                    "organizer":activity["organizer"],"activity_type":activity["activity_type"],
+                    "opportunity_record_id":activity["evidence_record_id"],"attendance_record_id":event["record_id"],
+                    "status":record["status"],"resource_used_for_attendance":activity["resource_per_attendee"]
+                        if record["status"]=="attended" else 0,
+                    "organizations":[] if execution is None else execution["organizations"],
+                    "authority_record_id":None if execution is None else execution["authority_record_id"],
+                    "execution_record_id":None if execution is None else execution["execution_record_id"]})
+        member_commitments=[{"actor":a,"active":a in people,
+            "prior_affiliations":None if change is None else sorted(m["organization"] for m in prior_affiliations if m["person"]==a),
+            "affiliations":sorted(m["organization"] for m in network["memberships"] if m["person"]==a),
+            "pair_ballots":ballots.get(a,[]),"pair_credited_contributions":credits.get(a,[]),
+            "participation":participation.get(a,[])} for a in sorted(scope)]
         left,right=(set(g["members"]) for g in groups)
         steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
+            "member_commitments":member_commitments,
             "roster_overlap":{"shared":sorted(left&right),"left_only":sorted(left-right),
                 "right_only":sorted(right-left),"identical_nonempty":bool(left) and left==right},
             "governance":governance,"pair_context":context,
