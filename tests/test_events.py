@@ -1543,6 +1543,135 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("Norm expression change",html)
 
 
+    def test_norm_conduct_reports_and_feedback_with_committed_evidence(self):
+        from sociolab import agent_society as society,agent_experiments as experiments,agent_llm as llm
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        actors="ABCD"
+        words="We should participate and cooperate when invited."
+        journal=society.initialize_society("fictional-norm-conduct",
+            {a:{"behavior":0,"goal":"choose independently"} for a in actors},received_at=RECEIPT)
+        observer=SocietyObserver()
+        report=observer.refresh(journal)
+        journals=[journal]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"workshop","invited":list(actors),
+                "capacity":4,"resource_budget":4,"resource_per_attendee":1}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            decision={"activity":None if (actor,tick)==("C",3) else view["opportunities"][0]["activity"],
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],"withdraw_from":[],
+                "messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            def message(target,act,text,reference=None):
+                decision["messages"].append({"target":target,"act":act,"text":text,"language":"en",
+                    "topic":"workshop","reference_record_id":reference})
+            def received(sender,act):
+                return next(m for m in view["messages"] if m["target"]==actor and m["sender"]==sender and m["act"]==act)
+            if tick==1 and actor=="A":
+                message("B","norm_proposal",words)
+                message("B","statement","We have four seats.")
+            if tick==2 and actor=="B":
+                message("C","forward",words,received("A","norm_proposal")["speech_act_record_id"])
+            if tick==3 and actor in "AB":
+                decision["collaborate_with"]=["A" if actor=="B" else "B"]
+            if tick==4 and actor in "BC":
+                norm=received("A","norm_proposal") if actor=="B" else received("B","forward")
+                self.assertEqual(norm["root_act"],"norm_proposal")
+                self.assertIn("norm_followed",json.dumps(llm._personal_schema(view)))
+                if actor=="B":
+                    message("A","norm_followed","I attended and cooperated.",norm["speech_act_record_id"])
+                else:
+                    message("B","norm_violated","I chose not to attend.",norm["speech_act_record_id"])
+            if tick==5 and actor=="A":
+                message("B","endorse","I support that reported conduct.",received("B","norm_followed")["speech_act_record_id"])
+                decision["trust_updates"]={"B":3}
+            if tick==5 and actor=="B":
+                message("C","disagree","I do not support that reported conduct.",received("C","norm_violated")["speech_act_record_id"])
+            if tick==6 and actor=="C":
+                decision["behavior"]=2
+                decision["goal"]="return to collaborative work"
+            return decision
+
+        for tick in range(1,8):
+            journal,audit,bodies=society.advance_society(journal,{"work":institution},
+                {a:personal for a in actors},bodies=bodies,received_at=LATER)
+            journals.append(journal)
+            report=observer.refresh(journal)
+            if tick==3:
+                def invalid(view):
+                    value=personal(view)
+                    statement=next(m for m in view["messages"] if m["act"]=="statement")
+                    value["messages"][0]["reference_record_id"]=statement["speech_act_record_id"]
+                    return value
+                with self.assertRaisesRegex(ValueError,"exact received norm proposal"):
+                    society.advance_society(journal,{"work":institution},
+                        {a:invalid if a=="B" else personal for a in actors},bodies=bodies,received_at=LATER)
+        frames=report["frames"]
+        def changes(tick):
+            return frames[tick]["phenomena"]["transitions"]["norm_conduct_feedback"]
+        self.assertEqual([len(changes(t)) for t in range(1,8)],[0,0,0,2,2,2,0])
+        followed,violated=[row["report"] for row in changes(4)]
+        self.assertEqual([followed["message"]["act"],violated["message"]["act"]],
+            ["norm_followed","norm_violated"])
+        self.assertEqual(followed["norm"]["record_id"],violated["norm"]["record_id"])
+        self.assertEqual([p["act"] for p in violated["norm"]["receipt_path"]],["norm_proposal","forward"])
+        self.assertTrue(followed["norm"]["known_before_conduct_round"])
+        self.assertTrue(violated["norm"]["known_before_conduct_round"])
+        for row in (followed,violated):
+            self.assertEqual(row["conduct"]["tick"],3)
+            self.assertEqual(row["conduct"]["anchor"],frames[3]["journal_hash"])
+            self.assertTrue(all(event in frames[3]["events"] for event in row["conduct"]["events"]))
+            self.assertEqual(row["meaning"],"SELF_REPORT_NOT_AN_OBJECTIVE_NORM_JUDGMENT")
+        self.assertEqual([e["payload"]["status"] for e in followed["conduct"]["events"]
+            if e["kind"]=="participation.observed"],["attended"])
+        self.assertTrue(any(e["kind"]=="interaction.observed" and e["payload"]["action"]=="cooperation"
+            and e["payload"]["target"]=="A" for e in followed["conduct"]["events"]))
+        self.assertEqual([e["payload"]["status"] for e in violated["conduct"]["events"]
+            if e["kind"]=="participation.observed"],["absent"])
+        self.assertFalse(any(e["kind"]=="interaction.observed" and e["payload"]["action"]=="cooperation"
+            for e in violated["conduct"]["events"]))
+        self.assertEqual([row["phase"] for row in changes(5)],["feedback","feedback"])
+        approved,disapproved=changes(5)
+        self.assertEqual(approved["report"],followed)
+        self.assertEqual(disapproved["report"],violated)
+        self.assertEqual([row["feedback"]["act"] for row in changes(5)],["endorse","disagree"])
+        self.assertTrue(any(r["layer"]=="trust" and r["source"]=="A" and r["target"]=="B"
+            for s in approved["actor_evolution"] for r in s["relationship_changes"]))
+        self.assertEqual([row["phase"] for row in changes(6)],["feedback_next_round","feedback_next_round"])
+        self.assertEqual(changes(6)[1]["feedback"],disapproved["feedback"])
+        self.assertEqual(changes(6)[1]["actor_evolution"][0]["actor"],"C")
+        self.assertEqual(changes(6)[1]["actor_evolution"][0]["personal_changes"]["behavior"]["after"],2)
+        self.assertEqual([p["behavior"] for p in frames[5]["personal"]],[0,0,0,0])
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        self.assertNotIn(words,json.dumps(report))
+        candidate=next(p for p in experiments.discover_phenomena(journal)["candidates"]
+            if p["kind"]=="norm_conduct_feedback" and p["tick"]==6
+            and p["observation"]["report"]["message"]["sender"]=="C")
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(case["before"],frames[0])
+        self.assertEqual(case["intermediate_frames"],frames[1:6])
+        self.assertEqual(case,experiments.select_phenomenon(journals[6],**selection))
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-norm-conduct-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[0].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        forged=journal.to_dict()
+        statement=next(m for m in frames[1]["speech_acts"] if m["act"]=="statement")
+        row=next(r for r in forged["records"] if r["kind"]=="speech_act.observed"
+            and r["payload"]["act"]=="norm_followed")
+        row["payload"]["reference_record_id"]=statement["speech_act_record_id"]
+        with self.assertRaisesRegex(ValueError,"exact received norm proposal"):
+            EventDataset.from_mapping(forged)
+        self.assertIn("Norm conduct",render_society_html(report))
+
+
     def test_expressed_information_stances_restatement_and_revision(self):
         from sociolab import agent_llm as llm,agent_society as society,agent_experiments as experiments
         from sociolab.agent_observer import SocietyObserver

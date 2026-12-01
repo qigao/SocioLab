@@ -136,7 +136,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
- "organization_pair_changes","organization_structure_changes"];
+ "organization_pair_changes","organization_structure_changes","norm_conduct_feedback"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -224,6 +224,18 @@ function showPhenomena(frame){
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
     " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
+  for(const item of change.norm_conduct_feedback){
+   const report=item.report, action=report.message, conduct=report.conduct;
+   tableRow(body,["Norm conduct · "+item.phase.replaceAll("_"," "),
+    action.sender+" · "+action.act.replaceAll("_"," ")+" · report T"+action.tick+
+    " · Norm "+report.norm.record_id+" · Conduct context T"+conduct.tick+
+    " · Known before round: "+report.norm.known_before_conduct_round+
+    " · Declared behavior "+conduct.personal_state.behavior+
+    " · Actual events: "+JSON.stringify(conduct.events)+
+    (item.feedback?" · Feedback: "+item.feedback.sender+" "+item.feedback.act+" T"+item.feedback.tick:"")+
+    " · Subsequent/contextual actor changes: "+JSON.stringify(item.actor_evolution)+
+    " · Self-report, not verified compliance"]);
   }
   for(const item of change.organization_formations){
    const context=item.before_proposal;

@@ -395,3 +395,16 @@ organization states, exact replay and pre-proposal fork. Actual
 conformity/violation of a norm is not inferred from a scalar behavior
 or an endorsement; behavior-linked evidence remains a separate
 subsequent research step.
+
+## S3d.2: Conduct and feedback cases
+
+The existing case/fork path exposes `norm_conduct_feedback` for a
+delivered self-report, delivered expression about a report, or its
+next committed-round context. The interval starts just before the
+original norm proposal. Preserve all intermediate rounds and actual
+event references. A deterministic fixture covers an attended,
+cooperating actor and an absent actor, direct and forwarded norm
+references, expressed approval/disagreement, trust and subsequent
+behavior changes, exact replay and pre-proposal forks. Reject an
+ordinary-message reference in both runtime and journal admission.
+No semantic conformity judgment or causal effect is asserted.

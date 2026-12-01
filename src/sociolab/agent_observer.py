@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v30"
+SCHEMA="sociolab.agent-society-observation.v31"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -754,6 +754,63 @@ def _organization_structure(frame,previous):
     return state,changes
 
 
+def _norm_conduct_feedback(dataset,history,frame):
+    """Contextualize self-reported conduct and delivered social feedback.
+
+    Natural-language norms are not executable constraints. Actual committed
+    events and the actor's interpretation are kept distinct.
+    """
+    previous=history[-1]
+    tick=frame["tick"]
+    transitions=frame["phenomena"]["transitions"]
+    result=[]
+
+    def observe(report,feedback,phase):
+        actors={report["message"]["sender"],
+            (report["message"] if feedback is None else feedback)["target"]}
+        if feedback is not None:
+            actors.add(feedback["sender"])
+        return {"phase":phase,"observed_tick":tick,"report":report,"feedback":feedback,
+            "actor_evolution":[s for s in transitions["actor_evolution"] if s["actor"] in actors],
+            "meaning":"SELF_REPORTED_CONDUCT_AND_TEMPORAL_CONTEXT_NOT_VERIFIED_COMPLIANCE_OR_CAUSAL_EFFECT"}
+
+    for item in previous["phenomena"]["transitions"]["norm_conduct_feedback"] if previous["tick"] else []:
+        if item["phase"]=="feedback":
+            result.append(observe(item["report"],item["feedback"],"feedback_next_round"))
+
+    relevant=[m for m in frame["speech_acts"] if m["act"] in society.NORM_CONDUCT_ACTS|society.STANCE_ACTS]
+    if not relevant:
+        return result
+    by_id={r["record_id"]:r for r in dataset.records}
+    for message in relevant:
+        path=_relay_path(by_id,message["reference_record_id"])
+        root=path[0]
+        if message["act"] in society.NORM_CONDUCT_ACTS:
+            actor=message["sender"]
+            evidence=[e for e in previous["events"] if
+                (e["kind"] in {"actor.attribute.observed","participation.observed"} and
+                    e["payload"]["actor"]==actor) or
+                (e["kind"]=="interaction.observed" and e["payload"]["actor"]==actor and
+                    e["payload"]["action"] not in {"utterance","reply"}) or
+                (e["kind"]=="relation.changed" and (e["payload"]["source"]==actor or
+                    (not e["payload"]["directed"] and e["payload"]["target"]==actor)))]
+            report={"message":message,"norm":{"record_id":root["speech_act_record_id"],
+                "tick":root["tick"],"sender":root["sender"],
+                "receipt_path":path,"known_before_conduct_round":path[-1]["tick"]<previous["tick"]},
+                "conduct":{"tick":previous["tick"],"anchor":previous["journal_hash"],
+                    "personal_state":next(p for p in previous["personal"] if p["actor"]==actor),
+                    "events":evidence},
+                "meaning":"SELF_REPORT_NOT_AN_OBJECTIVE_NORM_JUDGMENT"}
+            result.append(observe(report,None,"report"))
+        elif root["act"] in society.NORM_CONDUCT_ACTS:
+            # Endorsement/disagreement/uncertainty about an actual received
+            # report is feedback about that report, not a verified verdict.
+            report=next(item["report"] for item in history[root["tick"]]["phenomena"]["transitions"]["norm_conduct_feedback"]
+                if item["phase"]=="report" and item["report"]["message"]["speech_act_record_id"]==root["speech_act_record_id"])
+            result.append(observe(report,message,"feedback"))
+    return result
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -807,6 +864,7 @@ def _frame(dataset,tick,records,history,replay):
         phenomena["transitions"]["organization_formations"]=_formation_contexts(history,frame)
         phenomena["transitions"]["organization_activity_feedback"]=_activity_feedback(previous,frame)
         phenomena["transitions"]["organization_pair_changes"]=_organization_pair_changes(previous,frame)
+        phenomena["transitions"]["norm_conduct_feedback"]=_norm_conduct_feedback(dataset,history,frame)
     structures,structure_changes=_organization_structure(frame,previous)
     phenomena["state"]["organization_structure"]=structures
     if previous is not None:

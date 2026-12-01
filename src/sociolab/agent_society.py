@@ -8,7 +8,7 @@ from copy import deepcopy
 from hashlib import sha256
 from itertools import combinations
 
-from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS, INFORMATION_ACTS, STANCE_ACTS
+from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS, INFORMATION_ACTS, STANCE_ACTS, NORM_CONDUCT_ACTS
 from .snapshots import content_hash
 from .agent_state import SocietyState
 from . import agent_collectives as collectives
@@ -293,7 +293,7 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             if (proposal["act"] not in {"proposal","counterproposal"} or
                     proposal["sender"]!=target or proposal["topic"]!=message["topic"]):
                 raise ValueError("response must address its exact received proposal and topic")
-        elif act in INFORMATION_ACTS:
+        elif act in INFORMATION_ACTS | NORM_CONDUCT_ACTS:
             if type(reply) is not str or reply not in received:
                 raise ValueError(f"{act} requires a received prior message")
             original=received[reply]
@@ -304,6 +304,8 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
                 raise ValueError("information expression requires an exact received message and its topic")
             elif act=="restate" and message["text"]==original["text"]:
                 raise ValueError("restatement requires newly expressed content")
+            elif act in NORM_CONDUCT_ACTS and original["root_act"]!="norm_proposal":
+                raise ValueError("norm conduct report requires an exact received norm proposal")
         elif reply is not None:
             raise ValueError("unreferenced speech act cannot bind a prior message")
     updates=value["trust_updates"]
@@ -319,7 +321,7 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
     return deepcopy(value)
 
 
-def _speech_entries(records):
+def _speech_entries(records,roots):
     """Join exact speech-act, content and interaction records without inferring intent."""
     by_id={r["record_id"]:r for r in records}
     contents={r["record_id"] for r in records if r["kind"]=="content.observed"}
@@ -340,7 +342,9 @@ def _speech_entries(records):
             raise ValueError("ambiguous fictional message content binding")
         interactions.add(interaction["record_id"])
         action=interaction["payload"]
-        entries.append({"speech_act_record_id":record["record_id"],
+        root=roots[speech["reference_record_id"]] if speech["act"]=="forward" else speech["act"]
+        roots[record["record_id"]]=root
+        entries.append({"speech_act_record_id":record["record_id"],"root_act":root,
             "interaction_record_id":interaction["record_id"],"content_record_id":content_id,
             "tick":record["occurred_at"],"sender":action["actor"],"target":action["target"],
             "topic":action["topic"],"language":payload["language"],"content_hash":payload["content_hash"],
