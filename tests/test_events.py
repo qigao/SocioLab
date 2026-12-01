@@ -4974,6 +4974,7 @@ class AgentSocietyTest(unittest.TestCase):
         actors=("A","B","C")
         observer=observation.SocietyObserver()
         frames=[]
+        journals=[]
 
         class ScriptedProvider:
             # Decisions depend on observed state, not a table of future
@@ -5020,6 +5021,15 @@ class AgentSocietyTest(unittest.TestCase):
                         "withdraw_from":[],"messages":[],"trust_updates":{"A":2} if responses else {},
                         "collective_proposal":proposal,"collective_responses":responses,
                         "collective_motion":None,"collective_votes":{}}
+                    # The group independently chooses to fund a shared
+                    # activity after it has formed and the room closes.
+                    if a=="A" and not opportunities and groups and groups[0]["can_propose_motion"] and groups[0]["status"]=="formed":
+                        value["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
+                            "kind":"activity","terms":{"activity_type":"member-funded work","capacity":2,
+                                "resource_budget":2,"resource_per_attendee":1}}
+                    for group in groups:
+                        for key in group["allowed_motion_votes"]:
+                            value["collective_votes"][key]={"approve":True,"resource_units":1}
                 elif role=="organization":
                     value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
                 else:
@@ -5039,6 +5049,7 @@ class AgentSocietyTest(unittest.TestCase):
                     "resource_limit":3,"capacity_limit":3}}}
 
         def publish(journal,private):
+            journals.append(journal)
             frames.append(observer.refresh(journal)["frames"][-1])
 
         journal,private=llm.run_local_society(config,ScriptedProvider(),received_at=LATER,publish=publish)
@@ -5047,13 +5058,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIsNone(frames[0]["environment"])
         self.assertEqual([f["environment"]["institution_limits"]["workshop"]["capacity_limit"]
             for f in frames[1:]],[3,0,2,0,2,0])
-        self.assertEqual([sum(len(a["attended"]) for a in f["institutional"]) for f in frames],[0,2,0,2,0,2,0])
+        self.assertEqual([sum(len(a["attended"]) for a in f["institutional"]) for f in frames],[0,2,0,2,0,2,2])
         self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0,1,1,1,1,1,1])
         self.assertEqual([sum(g["status"]=="formed" for g in f["collectives"]) for f in frames],[0,0,1,1,1,1,1])
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="B")
             for f in frames],[0,0,2,2,2,2,2])
-        for f in frames:
-            self.assertTrue(all(g["treasury"]["balance"]==0 for g in f["collectives"]))
+        self.assertEqual([sum(g["treasury"]["balance"] for g in f["collectives"]) for f in frames],[0,0,0,0,0,2,0])
+        self.assertEqual(frames[6]["collectives"][0]["treasury"]["spent"],2)
         self.assertEqual([r["inference_traces"][0]["role"] for r in private["rounds"]],["environment"]*6)
         catalog=experiments.discover_phenomena(journal)
         self.assertEqual(catalog["catalog_hash"],content_hash({k:v for k,v in catalog.items() if k!="catalog_hash"}))
@@ -5100,6 +5111,53 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("simultaneous_membership_behavior_changes",html)
         self.assertIn("actor_coevolution",html)
         self.assertIn("Coupled evolution:",html)
+        self.assertIn("--kind environment_sequence",html)
+        selector={"tick":6,"kind":"environment_sequence","index":0,"anchor":frames[6]["journal_hash"],"start_tick":0}
+        environment_case=experiments.select_phenomenon(journal,**selector)
+        trace=environment_case["observation"]
+        self.assertEqual(trace["organizer"],"workshop")
+        steps=trace["steps"]
+        self.assertEqual(len(steps),7)
+        self.assertIsNone(steps[0]["condition"])
+        self.assertIsNone(steps[1]["condition"]["limits_changed"])
+        self.assertEqual(steps[1]["historical_invitees"],["A","B","C"])
+        self.assertEqual([e["payload"]["actor"] for e in steps[1]["participation_events"]
+            if e["payload"]["status"]=="attended"],["A","B"])
+        self.assertEqual(len(steps[1]["realized_cooperation_events"]),2)
+        self.assertEqual(steps[2]["condition"]["observation"]["limits"],{"resource_limit":0,"capacity_limit":0})
+        self.assertTrue(steps[2]["condition"]["limits_changed"])
+        self.assertEqual(steps[2]["decision"]["action"],"decline")
+        self.assertIsNone(steps[2]["offer"])
+        self.assertEqual(steps[2]["cooperation_components"],[["A","B"],["C"]])
+        self.assertEqual(steps[2]["organizations"][0]["status"],"formed")
+        self.assertEqual(steps[6]["decision"]["action"],"decline")
+        self.assertIsNone(steps[6]["offer"])
+        activity,=steps[6]["other_opportunities"]
+        self.assertEqual(activity["activity_type"],"member-funded work")
+        self.assertEqual(activity["attended"],["A","B"])
+        self.assertEqual(activity["resource_used"],2)
+        refs=steps[6]["transition_indices"]["organization_activity_feedback"]
+        self.assertEqual([frames[6]["phenomena"]["transitions"]["organization_activity_feedback"][i]["execution"]["activity"]
+            for i in refs],[activity["activity"]])
+        earlier={**selector,"tick":4,"anchor":frames[4]["journal_hash"]}
+        self.assertEqual(experiments.select_phenomenon(journal,**earlier),
+            experiments.select_phenomenon(journals[4],**earlier))
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,environment_case,
+            run_id="fictional-environment-interval-fork",bodies=private["bodies"])
+        self.assertEqual(fork.records,journals[0].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        from sociolab import agent_society as society
+        boundary,_,_=society.advance_population(journal,arrivals={},departures=["C"],
+            bodies=private["bodies"],received_at=LATER)
+        boundary_case=experiments.select_phenomenon(boundary,**{**selector,"tick":7,"anchor":boundary.content_hash})
+        last=boundary_case["observation"]["steps"][-1]
+        self.assertIsNone(last["condition"])
+        self.assertIsNone(last["decision"])
+        self.assertIsNone(last["offer"])
+        self.assertEqual(last["population_departures"],["C"])
+        with self.assertRaisesRegex(ValueError,"observed external institution"):
+            experiments.select_phenomenon(journal,**{**selector,"index":99})
         with tempfile.TemporaryDirectory() as tmp:
             source=Path(tmp)/"society.json"
             source.write_text(json.dumps(journal.to_dict()),encoding="utf-8")

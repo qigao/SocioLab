@@ -551,3 +551,17 @@ actual affiliation and population boundaries, and exact structural evidence
 separately from broader member evolution. Organizational structures are not
 new formal institutions, and the observed trajectory does not identify
 causation. No new observer state, persistence, or inference engine.
+
+## S3e.4: Environment and social adaptation intervals
+
+The environment_sequence case observes a selected external institution over
+committed frames. Retain the actual limit record and compare only explicit
+observations. Missing limit or decision records (including population-only
+rounds) do not mean a closure, withdrawal, or zero resources. Distinguish
+limits from realized offers, attendance, resource use and cooperation.
+The historical invitee cohort grows only with actual invitations. Its
+behavior, membership, cooperation components, related organization
+structures, and independently realized opportunities are separate context.
+Collective treasuries and ratified activities retain their own authority;
+no automatic substitution or social effect is inferred. No new storage,
+policy engine, forecasting or scoring.

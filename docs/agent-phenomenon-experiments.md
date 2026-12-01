@@ -500,3 +500,15 @@ reappearance. Member changes are contextual, not attributed effects. Extend
 the existing circle and four-organization fixtures to verify stability,
 branching, turnover, complete disappearance, independent reappearance,
 post-disappearance member changes, exact historical selection and fork.
+
+## S3e.4: Environment interval cases
+
+Select `environment_sequence` with a baseline and end tick. Index selects
+an external institution in sorted order among actual environmental limit
+records in the selected interval. The case retains exact limits, offer and
+participation evidence, other opportunities, and indices into canonical
+social transitions. Extend the existing reactive environment fixture with
+a member-funded activity during external closure, and a population-only
+boundary without a new environmental decision. Verify actual funding,
+attendance, persistent social relationships, historical selection and
+independent replay prefixes. Reuse the existing workbench and CLI.

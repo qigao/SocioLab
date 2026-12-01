@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v16"
+CASE="sociolab.society-phenomenon-case.v17"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -378,9 +378,83 @@ def _structure_sequence(frames,start,tick,index):
         "meaning":"OBSERVED_STRUCTURAL_OVERLAP_AND_MEMBER_CONTEXT_NOT_PERSISTENT_IDENTITY_OR_CAUSAL_EFFECT"}
 
 
+def _environment_sequence(frames,start,tick,index):
+    """Compare observed external constraints, realized opportunities and social context."""
+    interval=frames[start:tick+1]
+    organizers=sorted({name for frame in interval if frame["environment"] is not None
+        for name in frame["environment"]["institution_limits"]})
+    if index>=len(organizers):
+        raise ValueError("environment sequence index must identify an observed external institution")
+    organizer=organizers[index]
+    prior_condition=None
+    cohort=set()
+    organization_ids=set()
+    old_active=set()
+    steps=[]
+    for frame in interval:
+        at=frame["tick"]
+        state=frame["phenomena"]["state"]
+        change=frame["phenomena"]["transitions"] if at>start else None
+        env=frame["environment"]
+        limits=None if env is None else env["institution_limits"].get(organizer)
+        condition=None
+        if limits is not None:
+            observation={"tick":at,"record_id":env["evidence_record_id"],"limits":limits}
+            condition={"observation":observation,"previous_observation":prior_condition,
+                "limits_changed":None if prior_condition is None else prior_condition["limits"]!=limits}
+            prior_condition=observation
+        decision=next((d for d in frame["institution_decisions"] if d["organizer"]==organizer),None)
+        offer=next((a for a in frame["institutional"] if a["organizer"]==organizer),None)
+        if offer is not None:
+            cohort.update(offer["invited"])
+        attendance=[] if offer is None else [e for e in frame["events"]
+            if e["kind"]=="participation.observed" and e["payload"]["activity"]==offer["activity"]]
+        realized=[] if offer is None else [e for e in frame["events"]
+            if e["kind"]=="interaction.observed" and e["payload"]["action"]=="cooperation"
+            and e["payload"]["topic"]==offer["activity_type"]
+            and {e["payload"]["actor"],e["payload"]["target"]}<=set(offer["attended"])]
+        affiliations=[m for m in frame["organization_network"]["memberships"] if m["person"] in cohort]
+        organization_ids.update(m["organization"] for m in affiliations)
+        groups=[{"id":g["proposal_record_id"],"name":g["name"],"status":g["status"],
+            "members":g["members"],"constitution_record_id":g["constitution_record_id"],"treasury":g["treasury"]}
+            for g in frame["collectives"] if g["proposal_record_id"] in organization_ids]
+        # Other opportunities are independent observations, not automatically
+        # substitutes for the selected external institution.
+        other_offers=[a for a in frame["institutional"] if a["organizer"]!=organizer
+            and cohort.intersection(a["invited"])]
+        active={p["actor"] for p in frame["personal"]}
+        refs={}
+        if change is not None:
+            predicates={
+                "actor_evolution":lambda r:r["actor"] in cohort,
+                "relationship_changes":lambda r:cohort.intersection((r["source"],r["target"])),
+                "organization_membership_changes":lambda r:r["person"] in cohort,
+                "cooperation_circle_changes":lambda r:any(cohort.intersection(b["members"]) for b in r["before"]+r["after"]),
+                "organization_structure_changes":lambda r:any(organization_ids.intersection(b["members"]) for b in r["before"]+r["after"]),
+                "organization_activity_feedback":lambda r:cohort.intersection(m["actor"] for m in r["execution"]["members"]),
+                "norm_institutionalization_changes":lambda r:r["after"]["organization"] in organization_ids}
+            refs={kind:[i for i,row in enumerate(change[kind]) if match(row)]
+                for kind,match in predicates.items()}
+        steps.append({"tick":at,"anchor":frame["journal_hash"],"condition":condition,
+            "public_context":frame["public_context"],"decision":decision,"offer":offer,
+            "participation_events":attendance,"realized_cooperation_events":realized,
+            "other_opportunities":other_offers,"historical_invitees":sorted(cohort),
+            "personal":[p for p in frame["personal"] if p["actor"] in cohort],
+            "affiliations":affiliations,"organizations":groups,
+            "cooperation_components":[g for g in state["components"] if cohort.intersection(g)],
+            "organization_components":{layer:[g for g in row["components"]
+                if organization_ids.intersection(g["members"])] for layer,row in state["organization_structure"].items()},
+            "population_departures":[] if at==start else sorted(cohort&(old_active-active)),
+            "population_arrivals":[] if at==start else sorted(cohort&(active-old_active)),
+            "transition_indices":refs})
+        old_active=active
+    return {"organizer":organizer,"start_tick":start,"end_tick":tick,"steps":steps,
+        "meaning":"OBSERVED_ENVIRONMENT_LIMITS_OPPORTUNITIES_AND_SOCIAL_CONTEXT_NOT_CAUSAL_ADAPTATION"}
+
+
 SEQUENCES={"actor_sequence":_sequence,"organization_sequence":_organization_sequence,
     "norm_sequence":_norm_sequence,"cross_layer_sequence":_cross_layer_sequence,
-    "structure_sequence":_structure_sequence}
+    "structure_sequence":_structure_sequence,"environment_sequence":_environment_sequence}
 
 
 def _case(report,tick,kind,index,anchor,*,start_tick=None):
