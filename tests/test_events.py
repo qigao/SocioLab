@@ -6813,11 +6813,66 @@ class AgentSocietyTest(unittest.TestCase):
                                     if cohort.intersection((edge["source"],edge["target"]))]
                                     for layer,graph in (("cooperation","relation"),("trust","trust"))}})
                         sources.append({**closure,"overlapping_founders":overlap,"trajectory":trajectory})
-                    regrouping_cases.append({"organization":formation["organization"],
-                        "proposal_tick":formation["proposal_tick"],"formation_tick":frame["tick"],
+                    # Observe the original founders throughout the proposal,
+                    # formation and subsequent rounds, even if they withdraw
+                    # or the new organization itself later dissolves.
+                    organization=formation["organization"]
+                    proposal_tick=formation["proposal_tick"]
+                    formed_tick=frame["tick"]
+                    start=proposal_tick-1
+                    followup=[]
+                    for observed in branch_frames[start-first:]:
+                        at=observed["tick"]
+                        group=next((g for g in observed["collectives"]
+                            if g["proposal_record_id"]==organization),None)
+                        if at<proposal_tick:
+                            self.assertIsNone(group)
+                        else:
+                            self.assertIsNotNone(group)
+                        if at==formed_tick:
+                            self.assertEqual(group["status"],"formed")
+                            self.assertEqual(set(group["members"]),founders)
+                        actual_members=sorted(m["person"] for m in observed["organization_network"]["memberships"]
+                            if m["organization"]==organization)
+                        state=observed["phenomena"]["state"]
+                        changes=observed["phenomena"]["transitions"] if at>start else None
+                        refs={} if changes is None else {
+                            "actor_evolution":[i for i,row in enumerate(changes["actor_evolution"])
+                                if row["actor"] in founders],
+                            "relationship_changes":[i for i,row in enumerate(changes["relationship_changes"])
+                                if founders.intersection((row["source"],row["target"]))],
+                            "organization_membership_changes":[i for i,row in enumerate(changes["organization_membership_changes"])
+                                if row["organization"]==organization or row["person"] in founders],
+                            "norm_institutionalization_changes":[i for i,row in enumerate(changes["norm_institutionalization_changes"])
+                                if row["after"]["organization"]==organization]}
+                        followup.append({"tick":at,"anchor":observed["journal_hash"],
+                            "phase":("before_proposal" if at<proposal_tick else "formation" if at==formed_tick
+                                else "pending_formation" if at<formed_tick else "after_formation"),
+                            "founder_states":[{"actor":p["actor"],"behavior":p["behavior"],
+                                "goal":p["goal"],"cooperation_degree":p["cooperation_degree"]}
+                                for p in observed["personal"] if p["actor"] in founders],
+                            "founder_affiliations":[m for m in observed["organization_network"]["memberships"]
+                                if m["person"] in founders],
+                            "founder_relationships":{layer:[edge for edge in observed["graphs"][graph]["edges"]
+                                if founders.intersection((edge["source"],edge["target"]))]
+                                for layer,graph in (("cooperation","relation"),("trust","trust"))},
+                            "organization_status":None if group is None else group["status"],
+                            "members":actual_members,
+                            "constitution_record_id":None if group is None else group["constitution_record_id"],
+                            "norm_authorities":[{"root":row["norm"]["record_id"],
+                                "motion_record_id":row["motion_record_id"],"status":row["status"],
+                                "governing":row["governing"]} for row in state["norm_institutionalizations"]
+                                if row["organization"]==organization],
+                            "transition_indices":refs})
+                    self.assertEqual([(row["tick"],row["anchor"]) for row in followup],
+                        [(observed["tick"],observed["journal_hash"]) for observed in branch_frames[start-first:]])
+                    self.assertEqual(followup[formed_tick-start]["anchor"],item["anchor"])
+                    regrouping_cases.append({"organization":organization,
+                        "proposal_tick":proposal_tick,"formation_tick":formed_tick,
                         "formation_anchor":frame["journal_hash"],"transition_index":index,
                         "founders":formation["founders"],"case_hash":item["case_hash"],
-                        "previously_dissolved_organizations":sources})
+                        "previously_dissolved_organizations":sources,
+                        "formation_followup":followup})
             relay=next(((f,i,r) for f in branch_frames[1:]
                 for i,r in enumerate(f["phenomena"]["transitions"]["information_relays"])
                 if r["root_speech_act_record_id"]==carried_root and r["forward_count"]>=2),None)
