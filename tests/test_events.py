@@ -3459,6 +3459,39 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(changes(15)[0]["deliveries"],[])
         self.assertEqual(organization(15,"G")["first_affiliated_delivery"],dual)
         self.assertEqual(changes(16),[])
+        from itertools import combinations
+        pairs=list(combinations(sorted(ids.values()),2))
+        def pair_steps(a,b):
+            case=experiments._case(report,16,"organization_sequence",
+                pairs.index(tuple(sorted((ids[a],ids[b])))),frames[16]["journal_hash"],start_tick=2)
+            return {s["tick"]:s for s in case["observation"]["steps"]}
+        ac,cg=pair_steps("A","C"),pair_steps("C","G")
+        def norm_step(steps,tick,key=root):
+            row=next(r for r in steps[tick]["pair_norm_changes"] if r["norm"]["record_id"]==key)
+            canonical=frames[tick]["phenomena"]["transitions"]["norm_organization_diffusion_changes"][row["transition_index"]]
+            self.assertEqual(row["norm"],canonical["norm"])
+            for entry in row["organizations"]:
+                for side in ("before","after"):
+                    source=canonical[side]
+                    expected=None if source is None else next((r for r in source["organizations"]
+                        if r["organization"]==entry["organization"]),None)
+                    self.assertEqual(entry[side],expected)
+            return row
+        self.assertEqual(ac[2]["pair_norm_changes"],[])
+        self.assertEqual(cg[2]["pair_norm_changes"],[])
+        self.assertEqual(norm_step(ac,4)["deliveries"],[delivered])
+        self.assertEqual(norm_step(ac,5)["deliveries"],[])
+        authority={r["organization"]:r["after"] for r in norm_step(ac,6)["organizations"]}
+        self.assertTrue(any(m["governing"] for m in authority[ids["A"]]["motions"]))
+        self.assertEqual([m["status"] for m in authority[ids["C"]]["motions"]],["rejected"])
+        self.assertFalse(any(m["governing"] for m in authority[ids["C"]]["motions"]))
+        self.assertEqual(norm_step(ac,9,other)["norm"]["alternative_to"],root)
+        carried=norm_step(cg,13)
+        self.assertEqual(carried["deliveries"],[])
+        self.assertEqual(carried["membership_exposure"],joined["membership_exposure"])
+        self.assertEqual(norm_step(cg,14)["deliveries"],[dual])
+        self.assertEqual(norm_step(cg,15)["deliveries"],[])
+        self.assertEqual(cg[16]["pair_norm_changes"],[])
         self.assertTrue(all(not f["organization_network"]["edges"] and not f["organization_network"]["alliances"]
             for f in frames))
         self.assertEqual(SocietyObserver().refresh(journal),report)
@@ -3477,7 +3510,9 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(inherited,{})
         self.assertFalse(lineage["future_source_records_inherited"])
         self.assertNotIn(norm,json.dumps(report))
-        self.assertIn("Cross-organization norm evolution",render_society_html(report))
+        html=render_society_html(report)
+        self.assertIn("Cross-organization norm evolution",html)
+        self.assertIn("Norm exchange, carried receipts and independent authority",html)
 
 
     def test_organization_member_cooperation_structure_lifecycle(self):
