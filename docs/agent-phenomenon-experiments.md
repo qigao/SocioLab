@@ -1066,3 +1066,47 @@ manifest and branch journals. Replay parent: workspace-charter-feedback-approve.
 No production engine, schema, storage, dependency, evaluation model or
 CI workflow changes. This remains a seeded study-specific policy, not
 actual LLM inference or empirical evidence.
+
+## S3f.14: Linked norm trajectories, authority replacement and dissolution
+
+Source: [CI #243](https://github.com/qigao/SocioLab/actions/runs/46638241024)
+at HEAD `d50e37895dbb7941d64c51507f61c93494767bc5`,
+[artifact 15485015051](https://github.com/qigao/SocioLab/actions/runs/46638241024/artifacts/15485015051).
+Historical comparison hash:
+`sha256:a0523b532f3ca12c1c8836cdd8b7754e6246388f95e079bb1ddb6781ab592ed1`.
+In the alternative branch E's T43 message agent:43:34 explicitly
+references the earlier received norm. C proposes agent:44:23 at T44;
+both members approve at T45 (agent:45:34, agent:45:36), replacing
+agent:33:25. The original root remains observable, and neither
+root's adoption implies expressed unanimity. The alternative is
+governing at T45 and T46. Both branches initiate an activity at T46
+which is cancelled on membership loss and C-E dissolution at T47
+despite affirmative votes. At T49 C-D and E-F personal cooperation
+remain, but C-E has not returned. The linked norms remain observable
+in the society after the organization disappears; neither is still
+governing in that organization. Both branches have the same listed
+C/E behavior and incident cooperation trajectories despite differing
+institutional histories. This is a seeded study with explicit local
+policies, not a causal estimate of institutional replacement or an
+empirical/LLM observation.
+
+Extend the existing norm_sequence (case v22) with per-frame
+linked_norm_pairs. Only directly and explicitly linked originals and
+alternatives qualify. Reuse canonical norm_alternatives positions
+and support groups, exact state/transition indices, and the actual
+institutionalization rows for both roots (including pending, rejected,
+replaced and dissolved authority). Select either root to observe the
+same pair. Do not infer opposition or endorsement from proposal
+authorship, silence or constitutional ratification. Keep the
+existing selected-root authority intervals; when authority ends
+because the organization dissolves, replacement_constitution_record_id
+is null, not the retained historical charter ID. The original
+constitution remains visible in the committed group history.
+
+Migrate the existing HTML norm sequence to show explicit paired
+positions and authority states. Validate against both actual
+T41–T49 revision journals, including the T45 handoff, T47 dissolution,
+and T49 persistent personal norm context. Preserve historical CI #243
+artifacts and hashes; the case schema is migrated, not a parallel API.
+No new policy, storage, state owner, model evaluation, dependency or CI
+workflow.

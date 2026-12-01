@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v21"
+CASE="sociolab.society-phenomenon-case.v22"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -221,7 +221,8 @@ def _norm_sequence(frames,start,tick,index):
             active.pop(motion).update(end_tick_exclusive=at,end_anchor=frame["journal_hash"],
                 end_reason="organization_dissolved" if ended["organization_status"]=="dissolved"
                     else "constitution_replaced",
-                replacement_constitution_record_id=ended["current_constitution_record_id"])
+                replacement_constitution_record_id=None if ended["organization_status"]=="dissolved"
+                    else ended["current_constitution_record_id"])
         for motion in sorted(governing.keys()-active.keys()):
             row={"organization":governing[motion]["organization"],"motion_record_id":motion,
                 "adopted_tick":governing[motion]["approved_tick"],"start_tick":at,
@@ -257,6 +258,27 @@ def _norm_sequence(frames,start,tick,index):
             group_changes=[r for r in change["information_group_changes"] if r["information_record_id"]==key]
             diffusion_changes=[r for r in change["norm_organization_diffusion_changes"]
                 if r["norm"]["record_id"]==key]
+        # A direct alternative is an explicitly linked proposal, not
+        # inferred semantic opposition. Keep both roots' positions and
+        # actual constitutional authorities distinct through dissolution.
+        linked_pairs=[]
+        for offset,pair in enumerate(state["norm_alternatives"]):
+            original,alternative=pair["original"]["record_id"],pair["alternative"]["record_id"]
+            roots={original,alternative}
+            if key not in roots:
+                continue
+            linked_pairs.append({"original_record_id":original,"alternative_record_id":alternative,
+                "state_index":offset,"positions":pair["positions"],"support_groups":pair["support_groups"],
+                "authorities":[{k:r[k] for k in ("organization","organization_status",
+                    "motion_record_id","status","governing","approved_tick","current_constitution_record_id")}
+                    | {"norm_record_id":r["norm"]["record_id"]}
+                    for r in state["norm_institutionalizations"] if r["norm"]["record_id"] in roots],
+                "alternative_change_indices":[] if change is None else [
+                    i for i,r in enumerate(change["norm_alternative_changes"])
+                    if r["alternative"]["record_id"]==alternative],
+                "institutional_change_indices":[] if change is None else [
+                    i for i,r in enumerate(change["norm_institutionalization_changes"])
+                    if r["norm"]["record_id"] in roots]})
         communication_quiet=None if change is None or profile is None else not (
             delivered or expressions or reformulations or alternatives or
             any(r["phase"] in ("report","feedback") for r in conduct))
@@ -266,6 +288,7 @@ def _norm_sequence(frames,start,tick,index):
             "conduct_feedback":conduct,"group_changes":group_changes,
             "diffusion_changes":diffusion_changes,"institutional_changes":institutional_changes,
             "governing_motion_record_ids":sorted(governing),
+            "linked_norm_pairs":linked_pairs,
             "communication_quiet":communication_quiet})
     return {"norm":{"record_id":key,"tick":root["root_tick"],"sender":root["root_sender"],
             "act":root["root_act"],"alternative_to":root["alternative_to"]},
