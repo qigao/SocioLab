@@ -48,22 +48,22 @@ supports 2–64 fictional identities, up to 16 institutions and 1–255 rounds.
 The memory window remains explicitly bounded to 1–32 ticks.
 Model/runtime compatibility and actual speed are not yet established.
 
-The destination directory must not exist for a new run. Each closed tick
-atomically replaces the authoritative private checkpoint.json, containing
-both the complete journal and private decision evidence, and then replaces
-society.json as a read-only observation projection. Private evidence contains
-configuration, model fingerprint, request/response/decision hashes, round
-audits and message bodies, never reasoning text. The observer loads only
-society.json. A process interruption between replacements leaves a valid
-checkpoint; resume verifies it and republishes only a missing or exact
-older closed journal prefix. Divergent projections are rejected. The writer
-holds a nonblocking OS-owned exclusive lock for the invocation. No claim of
-power-loss durability, incremental storage, or distributed writer support.
+The destination directory must not exist for a new run. The sole durable
+state is private society.sqlite3. Each closed tick appends its event suffix,
+round decision evidence, newly encountered message bodies and head anchors
+in a single SQLite transaction. SQLite WAL mode and FULL synchronous writes
+are used. Private evidence contains configuration, model fingerprint,
+request/response/decision hashes and message bodies, never reasoning text.
+The live observer selects only public event and journal-head columns.
+Use society export to produce a standalone public JSON journal. No complete
+JSON checkpoint or per-round JSON projection is maintained. The writer holds
+a nonblocking OS-owned exclusive lock for the invocation. This does not
+constitute verified power-loss or cross-platform filesystem durability.
 
 From a second terminal after the initial journal appears:
 
 ```sh
-python -m sociolab society serve ./society-run/society.json --port 8765
+python -m sociolab society serve ./society-run/society.sqlite3 --port 8765
 ```
 
 Open http://127.0.0.1:8765/ to observe the committed rounds while the
@@ -862,3 +862,34 @@ rewrite the complete JSON on each commit; incremental event storage and
 longer/unbounded horizons are later work. Config/run v19 replace v18;
 journal and observer schemas are unchanged. Checkpoints detect inconsistent
 content, not malicious coordinated rewriting of all data and hashes.
+
+
+### S2b.6d.2a — incremental event store
+
+The SQLite store is authoritative. It contains immutable run metadata,
+receipt-indexed event rows, one commit row per tick (including tick zero),
+and one body per content hash. Commit rows bind the exact journal receipt
+cutoff and private evidence hash. The writer inserts only the new event
+suffix, one round of evidence and newly observed bodies, in one transaction.
+Resume reconstructs the canonical journal and private evidence from rows,
+then applies the existing exact replay/identity validation. A failed
+transaction leaves the previous committed tick intact. No migration or
+compatibility reader for the removed whole-file checkpoint is provided.
+The in-memory runner still materializes complete EventDataset and evidence
+objects; this slice improves disk writes, not the full cost of replay.
+
+Observe the running store directly:
+
+    python -m sociolab society serve ./society-run/society.sqlite3 --port 8765
+
+Export a standalone public journal when needed:
+
+    python -m sociolab society export ./society-run/society.sqlite3 > society.json
+
+The existing observe/discover/case/compare commands accept either the store
+or a standalone exported journal. The observer uses a read transaction and
+retrieves only new event rows after its retained receipt cutoff; unchanged
+heads do not reconstruct frames. The private evidence columns and message
+body table are never selected by that read path. Long-term memory selection,
+more efficient in-memory replay and horizons beyond 255 rounds are separate
+work. Journal and evidence formats are unchanged; the database schema is v1.
