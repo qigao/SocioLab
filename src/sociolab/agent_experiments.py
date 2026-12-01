@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v27"
+CASE="sociolab.society-phenomenon-case.v28"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -120,6 +120,7 @@ def _organization_sequence(frames,start,tick,index):
     previous_people=set()
     previous_agreements={}
     previous_formal={}
+    previous_connectivity={}
     party_members={key:set() for key in pair}
     for frame in frames[start-first:tick-first+1]:
         network=frame["organization_network"]
@@ -188,10 +189,28 @@ def _organization_sequence(frames,start,tick,index):
         # These are independent observed projections, not evidence of
         # alliance membership inferred from personal cooperation.
         structures=frame["phenomena"]["state"]["organization_structure"]
-        network_context={layer:{"components":[r for r in structure["components"]
-                if set(pair).intersection(r["members"])],
-            "isolated_organizations":[r for r in structure["isolated_organizations"] if r in pair]}
-            for layer,structure in structures.items()}
+        network_context={}
+        for layer,structure in structures.items():
+            components=[r for r in structure["components"] if set(pair).intersection(r["members"])]
+            if any(nodes[key]["status"]!="formed" for key in pair):
+                connectivity="inactive"
+            elif any(pair in r["ties"] for r in components):
+                connectivity="direct"
+            elif any(set(pair)<=set(r["members"]) for r in components):
+                connectivity="indirect"
+            else:
+                connectivity="disconnected"
+            previous=previous_connectivity.get(layer)
+            network_context[layer]={"components":components,
+                "isolated_organizations":[r for r in structure["isolated_organizations"] if r in pair],
+                "connectivity":connectivity,
+                "connectivity_change":None if change is None or previous==connectivity else
+                    {"before":previous,"after":connectivity},
+                "structure_transition_indices":[] if change is None else [
+                    i for i,r in enumerate(change["organization_structure_changes"])
+                    if r["layer"]==layer and any(set(pair).intersection(c["members"])
+                        for c in r["before"]+r["after"])]}
+            previous_connectivity[layer]=connectivity
         # Retain actual incident ties of historical members independently
         # of present affiliations. The relation is not an organization edge.
         member_relationships={layer:[r for r in frame["graphs"][graph]["edges"]
