@@ -7,6 +7,7 @@ social world, infer relationships, or order simultaneous actions causally.
 from __future__ import annotations
 
 from collections import ChainMap
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -794,7 +795,7 @@ def _accept_receipt(record, clock, expected_seq, previous_receipt, records_by_id
     return previous_receipt, entities, identities
 
 
-def _validate_dataset(value: object) -> None:
+def _validate_dataset(value: object):
     _fields(value, _FIELDS, "event dataset")
     if value["schema"] != _SCHEMA:
         raise ValueError("unsupported event dataset schema")
@@ -813,6 +814,7 @@ def _validate_dataset(value: object) -> None:
         previous_receipt, entities, identities = _accept_receipt(
             record, value["clock"], expected_seq, previous_receipt,
             records_by_id, latest, entities, identities)
+    return previous_receipt, records_by_id, latest, entities, identities
 
 
 @dataclass(frozen=True, init=False)
@@ -826,15 +828,97 @@ class EventDataset:
     _clock_json: str
 
     def __init__(self, value: dict[str, object]):
-        _validate_dataset(value)
-        self._initialize_admitted(value)
+        # Simulation journals own their admitted receipt indexes. Detach
+        # caller-owned records before retaining them; general external
+        # observation journals keep the independent full admission path.
+        simulation = type(value) is dict and value.get("origin") == "simulation_export"
+        if simulation:
+            value = deepcopy(value)
+        admission = _validate_dataset(value)
+        self._initialize_admitted(value, admission if simulation and
+                                  value["clock"]["kind"] == "ticks" else None)
 
-    def _initialize_admitted(self, value):
-        object.__setattr__(self, "_canonical", _canonical_json(value))
+    def _initialize_admitted(self, value, admission=None):
         object.__setattr__(self, "_dataset_id", value["dataset_id"])
         object.__setattr__(self, "_origin", value["origin"])
         object.__setattr__(self, "_source_revision", value["source_revision"])
         object.__setattr__(self, "_clock_json", _canonical_json(value["clock"]))
+        canonical = _canonical_json(value)
+        # Sorted canonical v1 JSON places records before schema and
+        # source_revision. Keep SHA-256 state just before the closing array;
+        # finalizing a copy with the unchanged envelope suffix preserves the
+        # exact public hash, including UTF-8 data and an empty journal.
+        suffix = '],"schema":' + _canonical_json(value["schema"]) + \
+            ',"source_revision":' + _canonical_json(value["source_revision"]) + '}'
+        prefix_hash = sha256(canonical[:-len(suffix)].encode("utf-8")) if admission is not None else None
+        self._set_canonical(canonical, suffix, len(value["records"]), admission, prefix_hash)
+
+    def _set_canonical(self, canonical, suffix, count, admission, prefix_hash):
+        if prefix_hash is None:
+            digest = sha256(canonical.encode("utf-8"))
+        else:
+            digest = prefix_hash.copy()
+            digest.update(suffix.encode("utf-8"))
+        object.__setattr__(self, "_canonical", canonical)
+        object.__setattr__(self, "_hash_suffix", suffix)
+        object.__setattr__(self, "_receipt_count", count)
+        object.__setattr__(self, "_admission", admission)
+        object.__setattr__(self, "_prefix_hash", prefix_hash)
+        object.__setattr__(self, "_content_hash", "sha256:" + digest.hexdigest())
+
+    def __deepcopy__(self, memo):
+        # Public reads are fresh dictionaries; the admitted state is never
+        # mutated, including the retained SHA-256 context.
+        return self
+
+    def _header(self):
+        return {"schema": _SCHEMA, "dataset_id": self.dataset_id,
+                "origin": self.origin, "source_revision": self.source_revision,
+                "clock": self.clock}
+
+    def _extends(self, previous):
+        """Compare the exact canonical receipt prefix, not parsed value equality."""
+        if self._receipt_count < previous._receipt_count or self._hash_suffix != previous._hash_suffix:
+            return False
+        prefix = previous._canonical[:-len(previous._hash_suffix)]
+        return self._canonical.startswith(prefix) and (
+            not previous._receipt_count or self._canonical[len(prefix)] in ",]")
+
+    def _extend_receipts(self, receipts):
+        """Admit an already receipt-numbered simulation suffix atomically.
+
+        The sole acceptance function also handles historical references,
+        revisions and entity/identity changes. No trusted state is accepted
+        from callers. Old journal objects remain independent of new branches.
+        """
+        if self._admission is None:
+            raise ValueError("incremental receipt admission requires an admitted tick simulation journal")
+        if not receipts:
+            return self
+        previous, old_ids, old_latest, old_entities, old_identities = self._admission
+        by_id = ChainMap({}, old_ids)
+        latest = ChainMap({}, old_latest)
+        entities, identities = dict(old_entities), dict(old_identities)
+        clock = self.clock
+        encoded = []
+        for seq, supplied in enumerate(receipts, self._receipt_count + 1):
+            record = deepcopy(supplied)
+            previous, entities, identities = _accept_receipt(
+                record, clock, seq, previous, by_id, latest, entities, identities)
+            encoded.append(_canonical_json(record))
+        tail = ("," if self._receipt_count else "") + ",".join(encoded)
+        prefix_hash = self._prefix_hash.copy()
+        prefix_hash.update(tail.encode("utf-8"))
+        suffix = self._hash_suffix
+        canonical = self._canonical[:-len(suffix)] + tail + suffix
+        admission = (previous, {**old_ids, **by_id.maps[0]},
+                     {**old_latest, **latest.maps[0]}, entities, identities)
+        updated = object.__new__(EventDataset)
+        for name in ("_dataset_id", "_origin", "_source_revision", "_clock_json"):
+            object.__setattr__(updated, name, getattr(self, name))
+        updated._set_canonical(canonical, suffix, self._receipt_count + len(encoded),
+                               admission, prefix_hash)
+        return updated
 
     @classmethod
     def from_mapping(cls, value: dict[str, object]) -> EventDataset:
@@ -865,7 +949,7 @@ class EventDataset:
 
     @property
     def content_hash(self) -> str:
-        return "sha256:" + sha256(self._canonical.encode("utf-8")).hexdigest()
+        return self._content_hash
 
     def as_known(self, knowledge_cutoff: int | None = None) -> tuple[dict[str, object], ...]:
         """Select effective assertions in an exact receipt prefix, not event time."""
@@ -907,25 +991,33 @@ def ingest_records(dataset: EventDataset, raw_records: list[dict[str, object]], 
     if received_at is None:
         received_at = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     _utc_time(received_at)
-    value = dataset.to_dict()
-    records = value["records"]
-    known = {record["record_id"]: _source_content(record) for record in records}
-    added = False
+    incremental = dataset._admission is not None
+    if incremental:
+        known = ChainMap({}, dataset._admission[1])
+    else:
+        value = dataset.to_dict()
+        known = {record["record_id"]: record for record in value["records"]}
+    clock = dataset.clock
+    tail = []
     for raw in raw_records:
-        _validate_record(raw, value["clock"], raw=True)
+        _validate_record(raw, clock, raw=True)
         content = _source_content(raw)
         record_id = raw["record_id"]
         if record_id in known:
-            if known[record_id] != content:
+            if _source_content(known[record_id]) != content:
                 raise ValueError("record ID reused with different source content")
             continue
         record = json.loads(content)
-        record["ingest_seq"] = len(records) + 1
+        record["ingest_seq"] = dataset._receipt_count + len(tail) + 1
         record["recorded_at"] = received_at
-        records.append(record)
-        known[record_id] = content
-        added = True
-    return EventDataset.from_mapping(value) if added else dataset
+        tail.append(record)
+        known[record_id] = record
+    if not tail:
+        return dataset
+    if incremental:
+        return dataset._extend_receipts(tail)
+    value["records"].extend(tail)
+    return EventDataset.from_mapping(value)
 
 
 class _FixedRosterJournal:

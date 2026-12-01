@@ -192,18 +192,17 @@ class SocietyObserver:
             raise ValueError("society observer requires initialized actors")
         prior_count=0
         if self._dataset is not None:
-            previous=self._dataset.to_dict()
-            prior_count=len(previous.pop("records"))
-            incoming=dataset.to_dict()
-            incoming.pop("records")
-            if incoming!=previous or records[:prior_count]!=self._dataset.records:
+            prior_count=self._dataset._receipt_count
+            if not dataset._extends(self._dataset):
                 raise ValueError("previously observed journal prefix cannot change")
         # A future tick cannot retroactively change the already exposed frame.
         expected=len(self._frames)
         additions=[]
         replay=self._replay.fork()
         cutoff=prior_count
-        envelope=dataset.to_dict()
+        prefix=self._dataset
+        if prefix is None and records[-1]["occurred_at"]!=0:
+            prefix=EventDataset.from_mapping({**dataset._header(),"records":[]})
         for tick,items in groupby(records[prior_count:],key=lambda r:r["occurred_at"]):
             batch=list(items)
             if tick!=expected or tick>=MAX_TICKS:
@@ -211,8 +210,9 @@ class SocietyObserver:
             if any(r["operation"]!="assert" or r["supersedes"] is not None for r in batch):
                 raise ValueError("fictional society rounds require append-only realized assertions")
             cutoff+=len(batch)
-            prefix=dataset if cutoff==len(records) else EventDataset.from_mapping(
-                {**envelope,"records":list(records[:cutoff])})
+            # Catch-up builds each intermediate prefix from the preceding
+            # admitted prefix, rather than revalidating every historical receipt.
+            prefix=dataset if cutoff==len(records) else prefix._extend_receipts(batch)
             prior=additions[-1] if additions else self._frames[-1] if self._frames else None
             additions.append(_frame(prefix,tick,batch,prior,replay))
             expected+=1

@@ -83,11 +83,9 @@ def _journal(db,head,previous=None):
     records=[]
     start=0
     if previous is not None:
-        value=previous.to_dict()
-        records=value.pop("records")
-        start=len(records)
+        start=previous._receipt_count
         prior=db.execute("SELECT journal_hash FROM commits WHERE receipt_cutoff=?",(start,)).fetchone()
-        if value!=header or start>cutoff or prior!=(previous.content_hash,):
+        if previous._header()!=header or start>cutoff or prior!=(previous.content_hash,):
             raise ValueError("society store no longer extends observed journal prefix")
         if start==cutoff:
             if previous.content_hash!=anchor:
@@ -97,12 +95,13 @@ def _journal(db,head,previous=None):
     tail=db.execute("SELECT receipt,tick,record FROM events WHERE receipt>? ORDER BY receipt",(start,))
     for receipt,at,raw in tail:
         record=_decode(raw)
-        if receipt!=len(records)+1 or record["ingest_seq"]!=receipt or record["occurred_at"]!=at:
+        if receipt!=start+len(records)+1 or record["ingest_seq"]!=receipt or record["occurred_at"]!=at:
             raise ValueError("society store receipt index differs from event")
         records.append(record)
-    if len(records)!=cutoff or records[-1]["occurred_at"]!=tick:
+    if start+len(records)!=cutoff or not records or records[-1]["occurred_at"]!=tick:
         raise ValueError("society store has an incomplete or uncommitted event suffix")
-    journal=EventDataset.from_mapping({**header,"records":records})
+    journal=(EventDataset.from_mapping({**header,"records":records}) if previous is None
+             else previous._extend_receipts(records))
     if journal.content_hash!=anchor:
         raise ValueError("society store journal hash mismatch")
     return journal
@@ -193,11 +192,9 @@ class _Store:
                 if evidence!=prior:
                     raise ValueError("unchanged store head has changed evidence")
                 return
-            before=old.to_dict()
-            prefix=before.pop("records")
-            start=len(prefix)
+            start=old._receipt_count
             prior_bodies=prior["bodies"]
-            if (value!=before or records[:start]!=prefix or tick!=len(prior["rounds"])+1 or
+            if (not journal._extends(old) or tick!=len(prior["rounds"])+1 or
                     evidence["rounds"][:-1]!=prior["rounds"] or
                     header!={k:v for k,v in prior.items()
                         if k not in {"journal_hash","rounds","bodies","evidence_hash"}} or

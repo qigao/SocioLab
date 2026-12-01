@@ -194,13 +194,9 @@ class SocietyReplay:
         if self._dataset is dataset and self._observed["tick"]==tick:
             return deepcopy(self._observed)
         if self._dataset is not None:
-            before=self._dataset.to_dict()
-            after=dataset.to_dict()
-            prior=before.pop("records")
-            records=after.pop("records")
-            if before!=after or records[:len(prior)]!=prior or tick<self._observed["tick"]:
+            if not dataset._extends(self._dataset) or tick<self._observed["tick"]:
                 raise ValueError("society replay requires the exact append-only journal prefix")
-            if len(records)==len(prior) and tick==self._observed["tick"]:
+            if dataset._receipt_count==self._dataset._receipt_count and tick==self._observed["tick"]:
                 return deepcopy(self._observed)
         if not dataset.records or dataset.records[-1]["occurred_at"]!=tick:
             raise ValueError("society replay requires a closed current journal head")
