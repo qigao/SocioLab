@@ -6370,6 +6370,53 @@ class AgentSocietyTest(unittest.TestCase):
                         if {"A","C","E"}.intersection((e["source"],e["target"]))],
                     "activity_feedback":[] if transitions is None else [r for r in transitions["organization_activity_feedback"]
                         if destination_id in r["execution"]["organizations"]]})
+            # Validate the existing timeline's selected-root context
+            # against actual observations from CI #247, including the
+            # receiving organization's loss and persistence of receipts.
+            steps={s["tick"]:s for s in interval["observation"]["steps"]}
+            for tick,frame in sorted(frames.items()):
+                step=steps[tick]
+                state=frame["phenomena"]["state"]
+                root=next(p for p in state["information_profiles"]
+                    if p["information_record_id"]==carried_root)
+                recipients={r["actor"] for r in root["receptions"]}
+                expected=next((r for r in state["norm_organization_diffusion"]
+                    if r["norm"]["record_id"]==carried_root),None)
+                self.assertEqual(step["organization_diffusion"],expected)
+                context=step["recipient_context"]
+                self.assertEqual(context["personal"],[p for p in frame["personal"] if p["actor"] in recipients])
+                self.assertEqual(context["affiliations"],[m for m in frame["organization_network"]["memberships"]
+                    if m["person"] in recipients])
+                for layer,graph in (("cooperation","relation"),("trust","trust")):
+                    self.assertEqual(context[layer],[r for r in frame["graphs"][graph]["edges"]
+                        if recipients.intersection((r["source"],r["target"]))])
+            self.assertEqual(steps[48]["diffusion_changes"],[])
+            self.assertEqual({p["actor"] for p in steps[48]["recipient_context"]["personal"]},{"C"})
+            at50=next(r for r in steps[50]["organization_diffusion"]["organizations"]
+                if r["organization"]==destination_id)
+            self.assertEqual(at50["current_received_members"],["A","C"] if forward else ["C"])
+            self.assertEqual(at50["organization_status"],"formed")
+            self.assertEqual(at50["motions"],[])
+            if forward:
+                delivery=next(d for r in steps[50]["diffusion_changes"] for d in r["deliveries"]
+                    if d["speech_act_record_id"]==receipt_id)
+                self.assertEqual((delivery["sender"],delivery["target"]),("C","A"))
+                self.assertIn(destination_id,delivery["shared_organizations"])
+            # The later actual dissolution removes organizational scope,
+            # not personal receipt. No successor authority is inferred.
+            at56=steps[56]
+            organizations={r["organization"]:r for r in at56["organization_diffusion"]["organizations"]}
+            self.assertEqual(organizations[destination_id]["organization_status"],"dissolved")
+            self.assertEqual(organizations[destination_id]["current_received_members"],[])
+            self.assertIsNone(organizations[destination_id]["current_expression_groups"])
+            self.assertEqual(organizations[ce_id]["organization_status"],"dissolved")
+            self.assertEqual(at56["organization_diffusion"]["governing_organizations"],[])
+            self.assertEqual({p["actor"] for p in at56["recipient_context"]["personal"]},
+                {"A","C"} if forward else {"C"})
+            self.assertEqual(at56["recipient_context"]["affiliations"],
+                [{"person":"C","organization":"agent:39:21"}])
+            self.assertIn("Recipient context and organization diffusion",
+                render_society_html(SocietyObserver().refresh(artifact["journal"])))
             diffusion_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
                 "forwarded_record_id":receipt_id,"authority_intervals":interval["observation"]["authority_intervals"],
                 "steps":rows})
