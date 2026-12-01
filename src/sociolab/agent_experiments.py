@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v23"
+CASE="sociolab.society-phenomenon-case.v24"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -82,15 +82,32 @@ def _organization_sequence(frames,start,tick,index):
     historical_members=set()
     previous_people=set()
     previous_agreements={}
+    party_members={key:set() for key in pair}
     for frame in frames[start:tick+1]:
         network=frame["organization_network"]
         nodes={n["id"]:n for n in network["nodes"]}
         collectives={g["proposal_record_id"]:g for g in frame["collectives"]}
-        groups=[{"id":key,"name":nodes[key]["name"],"status":nodes[key]["status"],
-            "members":sorted(m["person"] for m in network["memberships"] if m["organization"]==key),
-            "treasury":collectives[key]["treasury"]} for key in pair]
-        members={a for group in groups for a in group["members"]}
         people={p["actor"] for p in frame["personal"]}
+        groups=[]
+        for key in pair:
+            group=collectives[key]
+            current={m["person"] for m in network["memberships"] if m["organization"]==key}
+            # Cohort observed since the selected baseline, independently
+            # per organization. Remaining in the other group does not
+            # erase departure from this one.
+            party_members[key].update(current)
+            groups.append({"id":key,"name":nodes[key]["name"],"status":nodes[key]["status"],
+                "proposer":group["proposer"],"proposed_tick":group["proposed_tick"],
+                "formed_tick":group["formed_tick"],"closed_tick":group["closed_tick"],
+                "consents":group["consents"],"response_records":group["response_records"],
+                "members":sorted(current),"historical_members":sorted(party_members[key]),
+                "former_members":sorted((party_members[key]-current)&people),
+                "charter":group["charter"],"activity_rule":group["activity_rule"],
+                "constitution_record_id":group["constitution_record_id"],
+                "constitution_history":group["constitution_history"],"treasury":group["treasury"],
+                "norm_authorities":[r for r in frame["phenomena"]["state"]["norm_institutionalizations"]
+                    if r["organization"]==key]})
+        members={a for group in groups for a in group["members"]}
         historical_members.update(members)
         scope=historical_members
         change=frame["phenomena"]["transitions"] if frame["tick"]>start else None
@@ -167,7 +184,10 @@ def _organization_sequence(frames,start,tick,index):
                     for name,value in after["treasury"].items() if before["treasury"][name]!=value}
                 if motions or treasury_changes:
                     governance.append({"organization":key,"motions":motions,"treasury_changes":treasury_changes})
+        left,right=(set(g["members"]) for g in groups)
         steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
+            "roster_overlap":{"shared":sorted(left&right),"left_only":sorted(left-right),
+                "right_only":sorted(right-left),"identical_nonempty":bool(left) and left==right},
             "governance":governance,"pair_context":context,
             "agreements":agreements,"agreement_changes":agreement_changes,
             "historical_members":sorted(scope),"former_members":sorted((scope-members)&people),
