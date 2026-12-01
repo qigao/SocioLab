@@ -784,6 +784,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         raise ValueError("step budget must fit the remaining configured rounds")
     first_tick=len(rounds)+1
     index=recall.RecallIndex()
+    replay=society.SocietyReplay()
     budget=config["memory_recall"]
     def evidence():
         result={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),
@@ -809,10 +810,9 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
             index.refresh(journal,bodies)
         active_ceilings={a:{**p,"capacity_limit":min(p["capacity_limit"],len(people))}
             for a,p in ceilings.items()}
-        observed=None
+        observed=replay.observe(journal,tick-1)
         change=None
         if pop["mode"]=="adaptive":
-            observed=society.observe_society(journal,tick-1)
             population_decision=_adaptive_population_decision(pop,provider,journal,observed,
                 people,bodies,active_ceilings,tick,start,traces,index,budget)
             if population_decision["status"]=="decided":
@@ -826,15 +826,13 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
         if change is not None:
             journal,audit,bodies=society.advance_population(journal,
                 arrivals={a:{k:p[k] for k in ("behavior","goal")} for a,p in change["arrivals"].items()},
-                departures=change["departures"],bodies=bodies,received_at=received_at)
+                departures=change["departures"],bodies=bodies,received_at=received_at,_replay=replay)
             for a in change["departures"]:
                 del people[a]
             people.update(change["arrivals"])
             retain_round(tick,audit,traces,population_decision)
             continue
         if env["mode"]=="adaptive":
-            if observed is None:
-                observed=society.observe_society(journal,tick-1)
             view=environment.perception(observed,active_ceilings,env["charter"],tick)
             value,trace=provider.decide("environment","environment",tick,view,_environment_schema(active_ceilings))
             environment.validate_decision(value,active_ceilings)
@@ -863,7 +861,6 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
             return choose
         def social(organizer,profile):
             def choose(dataset,at,public_context):
-                observed=society.observe_society(dataset,at-1)
                 graph=observed["relation"].to_dict()
                 records=[r for r in dataset.as_known() if start<=r["occurred_at"]<at]
                 outcomes={r["payload"]["activity"]:r["payload"]["status"] for r in records
@@ -906,7 +903,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
             {a:personal(a,p) for a,p in people.items()},
             bodies=bodies,public_context=context,received_at=received_at,
             organization_policy=organization if config["organization_advisor"] else None,
-            institution_limits=limits)
+            institution_limits=limits,_replay=replay)
         retain_round(tick,audit,traces,population_decision)
     return journal,evidence()
 

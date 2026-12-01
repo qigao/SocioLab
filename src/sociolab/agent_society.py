@@ -86,7 +86,7 @@ def _state_view(tick,layer,directed):
         "mode":"state","directed":directed,"at":tick}
 
 
-def observe_society(dataset,tick):
+def observe_society(dataset,tick,*,_collective_replay=None):
     """Materialize the current society's independent observed layers."""
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
             dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
@@ -167,13 +167,56 @@ def observe_society(dataset,tick):
                 if offer["organizer"] not in limits:
                     raise ValueError("external offer lacks committed environmental limits")
                 environment.validate_offer(offer,limits[offer["organizer"]])
-    groups=collectives.collective_state(records,tick)
+    groups=(collectives.collective_state(records,tick) if _collective_replay is None
+        else _collective_replay.refresh(records,tick))
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
         "collectives":groups,"organization_network":collectives.organization_network(groups),
         "institutional":institutional,"institution_decisions":institution_decisions,
         "public_context":public_context,"environment":conditions,"population_transition":transition}
+
+
+class SocietyReplay:
+    """Derived latest observation owner for a single immutable journal lineage.
+
+    Exact historical reconstruction remains observe_society. The current
+    owner retains the organization resolver state and current observation,
+    never accepts externally supplied derived state, and advances only after
+    all observation materialization succeeds.
+    """
+    def __init__(self):
+        self._dataset=None
+        self._observed=None
+        self._collectives=collectives.CollectiveReplay()
+
+    def fork(self):
+        other=SocietyReplay()
+        other._dataset=self._dataset
+        other._observed=self._observed
+        other._collectives=self._collectives.fork()
+        return other
+
+    def observe(self,dataset,tick):
+        if self._dataset is dataset and self._observed["tick"]==tick:
+            return deepcopy(self._observed)
+        if self._dataset is not None:
+            before=self._dataset.to_dict()
+            after=dataset.to_dict()
+            prior=before.pop("records")
+            records=after.pop("records")
+            if before!=after or records[:len(prior)]!=prior or tick<self._observed["tick"]:
+                raise ValueError("society replay requires the exact append-only journal prefix")
+            if len(records)==len(prior) and tick==self._observed["tick"]:
+                return deepcopy(self._observed)
+        if not dataset.records or dataset.records[-1]["occurred_at"]!=tick:
+            raise ValueError("society replay requires a closed current journal head")
+        staged=self._collectives.fork()
+        observed=observe_society(dataset,tick,_collective_replay=staged)
+        self._dataset=dataset
+        self._observed=observed
+        self._collectives=staged
+        return deepcopy(observed)
 
 
 def _opportunity(value,actors,organizer,tick,index):
@@ -319,7 +362,7 @@ def _message_memory(dataset,bodies,actors):
     return memory
 
 
-def advance_population(dataset,*,arrivals,departures,bodies,received_at=None):
+def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_replay=None):
     """Commit an explicit population-only boundary on the same society clock.
 
     Arrivals have fresh identities and declared initial behavior/goal. No
@@ -327,7 +370,8 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None):
     execute in a normal round. No synthetic withdrawal votes or graph writes.
     """
     tick=max(r["occurred_at"] for r in dataset.records)+1
-    before=observe_society(dataset,tick-1)
+    replay=SocietyReplay() if _replay is None else _replay
+    before=replay.observe(dataset,tick-1)
     known,active=population.roster(dataset.as_known())
     following=population.validate_transition(known,active,arrivals,departures)
     for value in arrivals.values():
@@ -364,12 +408,12 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None):
     updated=ingest_records(dataset,raw,received_at=received_at)
     # Resolve the resulting boundary through the same canonical replay before
     # exposing a new journal to callers.
-    observe_society(updated,tick)
+    replay.observe(updated,tick)
     audit["journal_hash"]=updated.content_hash
     return updated,audit,dict(bodies)
 
 
-def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None):
+def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None,_replay=None):
     """Run one synchronous decision/resolution round and return its journal and audit.
 
     Named social policies receive (journal, tick, public_context) and
@@ -409,7 +453,8 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     memory=_message_memory(dataset,bodies,actors)
     before_tick=max(r["occurred_at"] for r in records)
     tick=before_tick+1
-    before=observe_society(dataset,before_tick)
+    replay=SocietyReplay() if _replay is None else _replay
+    before=replay.observe(dataset,before_tick)
     organization_context=collectives.organization_relations.public_context(before["organization_network"])
     advice=collectives.organization_strategy.recommend(organization_policy,before["collectives"],
         before,tick,public_context,organization_context)

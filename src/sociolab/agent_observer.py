@@ -131,8 +131,8 @@ def _phenomena(graph,personal,previous,observed):
         "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
 
 
-def _frame(dataset,tick,records,previous):
-    observed=society.observe_society(dataset,tick)
+def _frame(dataset,tick,records,previous,replay):
+    observed=replay.observe(dataset,tick)
     actors=list(observed["relation"].persons)
     if previous is not None and observed["population_transition"] is None and actors!=[p["actor"] for p in previous["personal"]]:
         raise ValueError("population changed without an explicit closed boundary")
@@ -181,6 +181,7 @@ class SocietyObserver:
     def __init__(self):
         self._dataset=None
         self._frames=[]
+        self._replay=society.SocietyReplay()
 
     def refresh(self,dataset):
         if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
@@ -200,6 +201,7 @@ class SocietyObserver:
         # A future tick cannot retroactively change the already exposed frame.
         expected=len(self._frames)
         additions=[]
+        replay=self._replay.fork()
         cutoff=prior_count
         envelope=dataset.to_dict()
         for tick,items in groupby(records[prior_count:],key=lambda r:r["occurred_at"]):
@@ -212,11 +214,12 @@ class SocietyObserver:
             prefix=dataset if cutoff==len(records) else EventDataset.from_mapping(
                 {**envelope,"records":list(records[:cutoff])})
             prior=additions[-1] if additions else self._frames[-1] if self._frames else None
-            additions.append(_frame(prefix,tick,batch,prior))
+            additions.append(_frame(prefix,tick,batch,prior,replay))
             expected+=1
         # Publish only after all newly supplied rounds have materialized.
         self._frames.extend(additions)
         self._dataset=dataset
+        self._replay=replay
         result={"schema":SCHEMA,"profile":"PRIVATE_FICTIONAL_SOCIETY_OBSERVATION",
             "dataset_id":dataset.dataset_id,"journal_hash":dataset.content_hash,
             "frames":self._frames,"message_bodies_exported":False,
