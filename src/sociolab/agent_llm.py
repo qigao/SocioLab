@@ -765,6 +765,11 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
     the immutable configured horizon.
     No policy is silently substituted after an inference error.
     """
+    with recall.open_recall_index() as index:
+        return _run_local_society(config,provider,received_at,publish,checkpoint,steps,index)
+
+
+def _run_local_society(config,provider,received_at,publish,checkpoint,steps,index):
     config=_configuration(config)
     people,orgs=dict(config["personal_agents"]),config["social_agents"]
     ceilings={name:{k:p[k] for k in ("resource_limit","capacity_limit")} for name,p in orgs.items()}
@@ -786,7 +791,6 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
     elif type(steps) is not int or not 1<=steps<=remaining:
         raise ValueError("step budget must fit the remaining configured rounds")
     first_tick=len(rounds)+1
-    index=recall.RecallIndex()
     budget=config["memory_recall"]
     header={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),
         "initial_journal_hash":initial_hash,"model_evaluation_required":False,

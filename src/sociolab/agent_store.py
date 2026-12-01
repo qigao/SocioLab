@@ -6,6 +6,7 @@ evidence in one transaction. A journal export contains public events only.
 """
 from contextlib import closing, contextmanager
 from hashlib import sha256
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -128,25 +129,30 @@ def _load(db):
     evidence=_decode(db.execute("SELECT evidence_header FROM run WHERE id=1").fetchone()[0])
     rounds=[]
     bodies={}
-    by_tick={}
-    for key,at,body in db.execute("SELECT content_hash,first_tick,body FROM message_bodies ORDER BY first_tick,content_hash"):
-        if not 1<=at<=tick:
-            raise ValueError("society store message body has no committed introduction")
-        by_tick.setdefault(at,{})[key]=body
-        bodies[key]=body
-    _validate_bodies(bodies)
+    body_rows=db.execute("SELECT content_hash,first_tick,body FROM message_bodies ORDER BY first_tick,content_hash")
+    introductions=groupby(body_rows,key=lambda row:row[1])
+    introduction=next(introductions,None)
     anchors=db.execute("SELECT tick,receipt_cutoff,journal_hash,evidence_chain_hash,round_evidence "
-        "FROM commits ORDER BY tick").fetchall()
-    if len(anchors)!=tick+1:
-        raise ValueError("society store commit sequence is incomplete")
+        "FROM commits ORDER BY tick")
+    batches=groupby(journal._iter_receipts_after(),key=lambda row:row["occurred_at"])
     previous=0
     chain=None
     previous_journal_hash=None
-    records=journal.records
-    for expected,(at,cutoff,digest,stored_chain,raw) in enumerate(anchors):
-        if (at!=expected or not previous<cutoff<=len(records) or records[cutoff-1]["occurred_at"]!=at
-                or any(r["occurred_at"]!=at for r in records[previous:cutoff])):
+    expected=0
+    for at,cutoff,digest,stored_chain,raw in anchors:
+        batch=next(batches,None)
+        if (at!=expected or batch is None or batch[0]!=at or
+                previous+sum(1 for _ in batch[1])!=cutoff):
             raise ValueError("society store commit index is not an exact closed round")
+        new_bodies={}
+        if introduction is not None:
+            if introduction[0]<at or introduction[0]==0:
+                raise ValueError("society store message body has no committed introduction")
+            if introduction[0]==at:
+                new_bodies={key:body for key,_,body in introduction[1]}
+                _validate_bodies(new_bodies)
+                introduction=next(introductions,None)
+                bodies.update(new_bodies)
         if at==0:
             if digest!=evidence["initial_journal_hash"] or raw is not None:
                 raise ValueError("society store initialization anchor mismatch")
@@ -158,11 +164,16 @@ def _load(db):
                 raise ValueError("society store round evidence anchor mismatch")
             rounds.append(round_)
         chain=_evidence_anchor(chain,at,cutoff,digest,evidence if at==0 else None,
-            round_,by_tick.get(at,{}))
+            round_,new_bodies)
         if chain!=stored_chain:
             raise ValueError("society store private evidence hash mismatch")
         previous=cutoff
         previous_journal_hash=digest
+        expected+=1
+    if expected!=tick+1 or next(batches,None) is not None:
+        raise ValueError("society store commit sequence is incomplete")
+    if introduction is not None:
+        raise ValueError("society store message body has no committed introduction")
     evidence.update(journal_hash=anchor,rounds=rounds,bodies=bodies)
     evidence["evidence_hash"]=content_hash(evidence)
     return journal,evidence,chain
