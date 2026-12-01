@@ -1782,6 +1782,89 @@ class AgentSocietyTest(unittest.TestCase):
 
 
 
+    def test_informal_cooperation_circle_structural_lifecycle(self):
+        from itertools import combinations
+        from sociolab import agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        actors="ABCDEFGH"
+        journal=society.initialize_society("fictional-cooperation-circles",
+            {a:{"behavior":0,"goal":"voluntary cooperation"} for a in actors},received_at=RECEIPT)
+        bodies={}
+        observer=SocietyObserver()
+        report=observer.refresh(journal)
+        journals=[journal]
+        def clique(members):
+            return set(combinations(sorted(members),2))
+        initial=clique("ABCD")|clique("EFGH")|{("D","E")}
+        rearranged=clique("ABEF")|clique("CDGH")|{("D","E")}
+        rewired=rearranged-{("A","B")}
+        departed={edge for edge in rewired if "A" not in edge}
+        overlapping=departed|{("B","D")}
+        targets={1:initial,2:initial,3:initial|{("C","F")},4:initial,
+            5:rearranged,6:rewired,8:overlapping,
+            9:overlapping-{("B","D"),("B","E"),("B","F")}}
+
+        for tick in range(1,10):
+            active=sorted(p["actor"] for p in report["frames"][-1]["personal"])
+            if tick==7:
+                journal,audit,bodies=society.advance_population(journal,arrivals={},departures=["A"],
+                    bodies=bodies,received_at=LATER)
+            else:
+                def institution(dataset,tick,context):
+                    return {"activity_type":"shared work","invited":active,
+                        "capacity":len(active),"resource_budget":len(active),"resource_per_attendee":1}
+                def personal(view):
+                    actor=view["actor"]
+                    desired={other for edge in targets[tick] if actor in edge for other in edge if other!=actor}
+                    return {"activity":view["opportunities"][0]["activity"],
+                        "behavior":view["behavior"],"goal":view["goal"],
+                        "collaborate_with":sorted(desired),"withdraw_from":sorted(set(view["neighbors"])-desired),
+                        "messages":[],"trust_updates":{},"collective_proposal":None,
+                        "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+                journal,audit,bodies=society.advance_society(journal,{"work":institution},
+                    {a:personal for a in active},bodies=bodies,received_at=LATER)
+            journals.append(journal)
+            report=observer.refresh(journal)
+
+        frames=report["frames"]
+        def circles(tick):
+            return frames[tick]["phenomena"]["state"]["cooperation_circles"]
+        def rosters(tick):
+            return ["".join(c["members"]) for c in circles(tick)]
+        def changes(tick):
+            return frames[tick]["phenomena"]["transitions"]["cooperation_circle_changes"]
+        self.assertEqual([rosters(t) for t in range(10)],[[],["ABCD","EFGH"],["ABCD","EFGH"],
+            ["ABCDEFGH"],["ABCD","EFGH"],["ABEF","CDGH"],["ABEF","CDGH"],
+            ["BEF","CDGH"],["BDEF","CDGH"],["CDGH"]])
+        self.assertEqual([c["kind"] for c in changes(1)],["formed","formed"])
+        self.assertEqual(changes(2),[])
+        self.assertEqual([c["same_roster_since_tick"] for c in circles(2)],[1,1])
+        self.assertEqual([c["kind"] for t in range(3,10) for c in changes(t)],
+            ["merged","split","reorganized","rewired","membership_changed","membership_changed","disappeared"])
+        self.assertEqual(frames[1]["phenomena"]["state"]["components"],[list(actors)])
+        self.assertEqual(len(changes(5)[0]["overlaps"]),4)
+        self.assertTrue(all(len(o["shared_members"])==2 for o in changes(5)[0]["overlaps"]))
+        self.assertEqual(circles(6)[0]["same_roster_since_tick"],5)
+        self.assertEqual(len(circles(6)[0]["ties"]),5)
+        self.assertEqual(changes(7)[0]["population_departures"],["A"])
+        self.assertEqual(set(circles(8)[0]["members"])&set(circles(8)[1]["members"]),{"D"})
+        self.assertEqual(circles(9)[0]["same_roster_since_tick"],5)
+        self.assertTrue(all(not frame["organization_network"]["nodes"] for frame in frames))
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        candidate=next(c for c in experiments.discover_phenomena(journal)["candidates"]
+            if c["tick"]==5 and c["kind"]=="cooperation_circle_changes")
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(experiments.select_phenomenon(journals[5],**selection),case)
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-circle-reorganization-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[4].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        self.assertIn("Cooperation circle",render_society_html(report))
+
     def test_collective_formation_requires_independent_commitments(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html

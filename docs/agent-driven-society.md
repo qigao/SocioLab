@@ -257,3 +257,22 @@ at adjacent observations; membership additions/removals and unobserved
 or mixed opinions cannot manufacture a pairwise reversal. The observer
 does not cause opinion changes, prescribe consensus, or update any
 agent's decision rules.
+
+## S3c.1: Informal structural cooperation circles
+
+A cooperation circle is a maximal vertex-biconnected block of at least
+three people in the committed positive cooperation graph. Single-edge
+bridges do not join circles, and an articulation actor may appear in
+more than one circle. This structural definition does not infer social
+identity, a clique, formal organization, or shared private intention.
+Identical consecutive rosters retain their initial observation tick,
+even when their internal ties change. The observer never assigns circle
+membership or uses it to alter an agent's decisions.
+
+Adjacent circles are associated by at least two common members. Every
+qualifying overlap is retained; connected components of this bipartite
+association graph distinguish formation, disappearance, split, merge,
+many-to-many reorganization, membership changes, and internal rewiring.
+Unchanged rosters and ties produce no change event. Population arrivals
+and departures among the involved people are recorded separately. No
+permanent group identity or causal explanation is asserted.

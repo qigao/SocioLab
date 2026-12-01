@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v23"
+SCHEMA="sociolab.agent-society-observation.v24"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -138,6 +138,68 @@ def _actor_evolution(personal,previous,records,cooperation,trust,member_changes,
     return {"goal_changes":goals,"relationship_changes":relationships,"actor_evolution":steps}
 
 
+def _cooperation_circles(graph,tick,previous):
+    """Maximal vertex-biconnected cooperation blocks of at least three people.
+
+    A shared articulation actor can occur in several circles. Continuity is
+    descriptive overlap, not inferred identity, membership, or authorization.
+    """
+    old=[] if previous is None else previous["phenomena"]["state"]["cooperation_circles"]
+    prior={tuple(circle["members"]):circle for circle in old}
+    current=[]
+    for members in sorted(sorted(block) for block in nx.biconnected_components(graph) if len(block)>=3):
+        key=tuple(members)
+        since=prior[key]["same_roster_since_tick"] if key in prior else tick
+        current.append({"members":members,
+            "ties":sorted(sorted(edge) for edge in graph.subgraph(members).edges),
+            "same_roster_since_tick":since})
+    if previous is None:
+        return current,[]
+
+    # The bipartite overlap graph retains every qualifying association.
+    # A single shared articulation actor alone does not link two circles.
+    association=nx.Graph()
+    association.add_nodes_from((0,i) for i in range(len(old)))
+    association.add_nodes_from((1,j) for j in range(len(current)))
+    for i,before in enumerate(old):
+        for j,after in enumerate(current):
+            shared=sorted(set(before["members"])&set(after["members"]))
+            if len(shared)>=2:
+                association.add_edge((0,i),(1,j),shared=shared)
+    entered=set(graph.nodes)-{p["actor"] for p in previous["personal"]}
+    departed={p["actor"] for p in previous["personal"]}-set(graph.nodes)
+    changes=[]
+    for component in sorted(nx.connected_components(association),key=lambda c:sorted(c)):
+        left=sorted(i for side,i in component if side==0)
+        right=sorted(j for side,j in component if side==1)
+        before=[old[i] for i in left]
+        after=[current[j] for j in right]
+        if not before:
+            kind="formed"
+        elif not after:
+            kind="disappeared"
+        elif len(before)>1 and len(after)>1:
+            kind="reorganized"
+        elif len(before)>1:
+            kind="merged"
+        elif len(after)>1:
+            kind="split"
+        elif before[0]["members"]!=after[0]["members"]:
+            kind="membership_changed"
+        elif before[0]["ties"]!=after[0]["ties"]:
+            kind="rewired"
+        else:
+            continue
+        members={actor for circle in before+after for actor in circle["members"]}
+        changes.append({"kind":kind,"before":before,"after":after,
+            "overlaps":[{"before_members":old[i]["members"],"after_members":current[j]["members"],
+                "shared_members":association[(0,i)][(1,j)]["shared"]}
+                for i in left for j in right if association.has_edge((0,i),(1,j))],
+            "population_arrivals":sorted(entered&members),"population_departures":sorted(departed&members),
+            "meaning":"STRUCTURAL_COOPERATION_OVERLAP_NOT_SOCIAL_IDENTITY"})
+    return current,changes
+
+
 def _phenomena(graph,personal,previous,observed,records,changes,trust_changes,information):
     """Describe observable changes; no ranking, causal attribution or forecast."""
     components=sorted(sorted(group) for group in nx.connected_components(graph))
@@ -147,7 +209,9 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes,in
     values=[p["behavior"] for p in personal]
     distance=sum(abs(a-b) for a,b in combinations(values,2))
     pairs=len(values)*(len(values)-1)//2
+    circles,circle_changes=_cooperation_circles(graph,observed["tick"],previous)
     state={"components":components,"bridges":bridges,"articulation_points":articulation,
+        "cooperation_circles":circles,
         "isolated_actors":isolates,
         "behavior_distribution":[{"level":level,"count":values.count(level)} for level in range(5)],
         "behavior_pairwise_absolute_distance":{"sum":distance,"pair_count":pairs},
@@ -181,6 +245,7 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes,in
         old_distance=old_measure["sum"]*pairs
         current_distance=distance*old_measure["pair_count"]
         transitions={"component_splits":splits,"component_merges":merges,
+            "cooperation_circle_changes":circle_changes,
             "articulation_gained":sorted(set(articulation)-set(old["articulation_points"])),
             "articulation_lost":sorted(set(old["articulation_points"])-set(articulation)),
             "isolated_gained":sorted(set(isolates)-set(old["isolated_actors"])),
@@ -196,6 +261,7 @@ def _phenomena(graph,personal,previous,observed,records,changes,trust_changes,in
             transitions["organization_membership_changes"],transitions["information_stance_changes"]))
     return {"state":state,"transitions":transitions,
         "component_meaning":"CONNECTED_COMPONENT_NOT_INFERRED_SOCIAL_COMMUNITY",
+        "cooperation_circle_meaning":"MAXIMAL_VERTEX_BICONNECTED_COOPERATION_BLOCK_AT_LEAST_THREE_PEOPLE",
         "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
 
 

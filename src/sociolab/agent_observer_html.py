@@ -133,7 +133,8 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction",
  "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
- "information_restatements","information_stance_changes","information_group_changes"];
+ "information_restatements","information_stance_changes","information_group_changes",
+    "cooperation_circle_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -167,6 +168,8 @@ function showPhenomena(frame){
  body.replaceChildren();
  const groups=rows=>rows.map(g=>"["+g.join(", ")+"]").join(" · ");
  tableRow(body,["Connected components ("+state.components.length+")",groups(state.components)]);
+ for(const circle of state.cooperation_circles)tableRow(body,["Structural cooperation circle",
+  groups([circle.members])+" · "+circle.ties.length+" ties · same roster since T"+circle.same_roster_since_tick]);
  tableRow(body,["Articulation points",state.articulation_points.join(", ")||"None"]);
  tableRow(body,["Bridge ties",groups(state.bridges)||"None"]);
  tableRow(body,["Isolates",state.isolated_actors.join(", ")||"None"]);
@@ -180,6 +183,9 @@ function showPhenomena(frame){
  if(change){
   for(const row of change.component_splits)tableRow(body,["Component split",groups([row.before])+" → "+groups(row.after)]);
   for(const row of change.component_merges)tableRow(body,["Component merge",groups(row.before)+" → "+groups([row.after])]);
+  for(const item of change.cooperation_circle_changes)tableRow(body,["Cooperation circle "+item.kind.replaceAll("_"," "),
+   (groups(item.before.map(c=>c.members))||"None")+" → "+(groups(item.after.map(c=>c.members))||"None")+
+   " · Population +"+item.population_arrivals.join(", ")+" / −"+item.population_departures.join(", ")]);
   if(change.articulation_gained.length)tableRow(body,["Articulation gained",change.articulation_gained.join(", ")]);
   if(change.articulation_lost.length)tableRow(body,["Articulation lost",change.articulation_lost.join(", ")]);
   if(change.isolated_gained.length)tableRow(body,["Became isolated",change.isolated_gained.join(", ")]);
