@@ -2797,6 +2797,8 @@ class AgentSocietyTest(unittest.TestCase):
             if tick==9 and actor in "BC":
                 sender,act=("A","norm_proposal") if actor=="B" else ("B","forward")
                 message(sender,"disagree","I no longer support that norm.",received(sender,act))
+            if tick==11 and actor=="B":
+                result["goal"]="continue voluntary collaboration"
             if tick==7 and actor=="B":
                 result["behavior"]=1
                 result["goal"]="build public tools"
@@ -2990,6 +2992,21 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(linked_case["observation"],cross)
         self.assertEqual(linked_case["before"],frames[0])
         self.assertEqual(linked_case,experiments.select_phenomenon(journals[10],**linked_selector))
+        sequence=experiments.select_phenomenon(journal,tick=17,kind="cross_layer_sequence",
+            index=0,anchor=frames[17]["journal_hash"],start_tick=0)["observation"]
+        steps={s["tick"]:s for s in sequence["steps"]}
+        self.assertEqual(sequence["seed"]["tick"],10)
+        self.assertEqual(sequence["seed"]["norm_record_ids"],cross["norm_record_ids"])
+        self.assertEqual(steps[0]["organizations"],[])
+        self.assertEqual(steps[7]["phase"],"before_seed")
+        self.assertTrue(steps[7]["transition_indices"]["actor_evolution"])
+        self.assertEqual(steps[10]["relationship_status"],"positive_tie")
+        linked_feedback=steps[11]["transition_indices"]["organization_activity_feedback"]
+        self.assertEqual([frames[11]["phenomena"]["transitions"]["organization_activity_feedback"][i]["phase"]
+            for i in linked_feedback],["next_round"])
+        self.assertTrue(any(r["governing"] for r in steps[11]["norm_authority_context"]))
+        self.assertFalse(any(r["governing"] for r in steps[14]["norm_authority_context"]))
+        self.assertEqual(steps[14]["organizations"][0]["constitution_record_id"],restored)
         self.assertEqual(case["intermediate_frames"],frames[1:10])
         self.assertEqual(case,experiments.select_phenomenon(journals[10],**selection))
         fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
@@ -3429,6 +3446,10 @@ class AgentSocietyTest(unittest.TestCase):
                 "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
             if tick==4 and actor in "CF":
                 decision["behavior"]=1
+            if tick==6 and actor=="C":
+                decision["goal"]="choose new partners"
+            if tick==10 and actor in "EF":
+                decision["behavior"]=2
             if tick==1 and actor in leaders:
                 decision["collective_proposal"]={"name":actor+" workshop","charter":"Voluntary work",
                     "invitees":[next(f for f,a in followers.items() if a==actor)]}
@@ -3496,6 +3517,42 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(cross_case["before"],frames[3])
         self.assertEqual(cross_case,experiments.select_phenomenon(journals[4],**cross_selection))
         self.assertIn("Cross-layer evolution",render_society_html(report))
+        selector={"tick":10,"kind":"cross_layer_sequence","index":0,
+            "anchor":frames[10]["journal_hash"],"start_tick":3}
+        trajectory=experiments.select_phenomenon(journal,**selector)
+        observed=trajectory["observation"]
+        steps={s["tick"]:s for s in observed["steps"]}
+        self.assertEqual(observed["seed"]["tick"],4)
+        self.assertEqual(observed["seed"]["actors"],["C","E"])
+        self.assertEqual(list(steps),list(range(3,11)))
+        self.assertEqual(steps[3]["phase"],"baseline")
+        self.assertEqual(steps[3]["transition_indices"],{})
+        self.assertEqual(steps[4]["phase"],"seed")
+        self.assertEqual(steps[4]["relationship_status"],"positive_tie")
+        self.assertEqual(steps[5]["relationship_status"],"no_positive_tie")
+        refs=steps[5]["transition_indices"]
+        self.assertEqual([frames[5]["phenomena"]["transitions"]["organization_structure_changes"][i]["kind"]
+            for i in refs["organization_structure_changes"]],["split"])
+        self.assertEqual(steps[6]["transition_indices"]["relationship_changes"],[])
+        self.assertTrue(steps[6]["other_incident_relationship_indices"])
+        self.assertEqual(steps[8]["relationship_status"],"positive_tie")
+        self.assertEqual(steps[9]["relationship_status"],"no_positive_tie")
+        refs=steps[10]["transition_indices"]
+        self.assertEqual([frames[10]["phenomena"]["transitions"]["actor_evolution"][i]["actor"]
+            for i in refs["actor_evolution"]],["E"])
+        self.assertEqual(refs["relationship_changes"],[])
+        self.assertEqual(refs["organization_structure_changes"],[])
+        self.assertEqual(steps[10]["phase"],"follow_up")
+        clipped={**selector,"tick":8,"anchor":frames[8]["journal_hash"]}
+        self.assertEqual(experiments.select_phenomenon(journal,**clipped),
+            experiments.select_phenomenon(journals[8],**clipped))
+        fork,_,lineage=experiments.fork_phenomenon_experiment(journal,trajectory,
+            run_id="fictional-cross-layer-sequence-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[3].records)
+        self.assertFalse(lineage["future_source_records_inherited"])
+        with self.assertRaisesRegex(ValueError,"seed before the end tick"):
+            experiments.select_phenomenon(journal,**{**selector,"index":9999})
+        self.assertIn("--kind cross_layer_sequence",render_society_html(report))
         self.assertEqual(experiments.select_phenomenon(journals[6],**selection),case)
         fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
             run_id="fictional-organization-reorganization-fork",bodies=bodies)

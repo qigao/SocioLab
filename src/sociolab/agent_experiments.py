@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v14"
+CASE="sociolab.society-phenomenon-case.v15"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -192,8 +192,92 @@ def _norm_sequence(frames,start,tick,index):
         "meaning":"OBSERVED_NORM_COMMUNICATION_EXPRESSIONS_AND_AUTHORITY_NOT_EXPIRATION_OR_CAUSAL_EFFECT"}
 
 
+def _cross_layer_sequence(frames,start,tick,index):
+    """Follow one observed cross-layer seed, not an inferred causal loop."""
+    seeds=[(frame,offset,seed) for frame in frames[start+1:tick]
+        for offset,seed in enumerate(frame["phenomena"]["transitions"]["cross_layer_evolution"])]
+    if index>=len(seeds):
+        raise ValueError("cross-layer sequence index must identify a seed before the end tick")
+    seed_frame,seed_index,seed=seeds[index]
+    endpoints=set(seed["actors"])
+    organizations=set(seed["organizations"])
+    norm_ids=set(seed["norm_record_ids"])
+    focus=seed["relationship"]
+    seed_transitions=seed_frame["phenomena"]["transitions"]
+    execution_ids={seed_transitions["organization_activity_feedback"][i]["execution"]["execution_record_id"]
+        for i in seed["transition_indices"]["organization_activity_feedback"]}
+
+    def same_tie(row,layer):
+        if layer!=focus["layer"]:
+            return False
+        if layer=="cooperation":
+            return {row["source"],row["target"]}==endpoints
+        return (row["source"],row["target"])==(focus["source"],focus["target"])
+
+    steps=[]
+    old_people=set()
+    for frame in frames[start:tick+1]:
+        at=frame["tick"]
+        state=frame["phenomena"]["state"]
+        personal=[p for p in frame["personal"] if p["actor"] in endpoints]
+        people={p["actor"] for p in personal}
+        graph=frame["graphs"]["relation" if focus["layer"]=="cooperation" else "trust"]
+        tie=next((r for r in graph["edges"] if same_tie(r,focus["layer"])),None)
+        groups={g["proposal_record_id"]:g for g in frame["collectives"]}
+        context=[{"organization":org,"name":groups[org]["name"],"status":groups[org]["status"],
+            "members":groups[org]["members"],"constitution_record_id":groups[org]["constitution_record_id"]}
+            for org in sorted(organizations) if org in groups]
+        affiliations=[m for m in frame["organization_network"]["memberships"] if m["person"] in endpoints]
+        components=[row for row in state["organization_structure"]["member_cooperation"]["components"]
+            if organizations.intersection(row["members"])]
+        authority=[{"organization":row["organization"],"norm_record_id":row["norm"]["record_id"],
+            "motion_record_id":row["motion_record_id"],"status":row["status"],"governing":row["governing"]}
+            for row in state["norm_institutionalizations"]
+            if row["organization"] in organizations and row["norm"]["record_id"] in norm_ids]
+        change=frame["phenomena"]["transitions"] if at>start else None
+        references={}
+        incident=[]
+        if change is not None:
+            def matching_pairs(row):
+                return any(same_tie(r,r["layer"]) for r in row["relationship_changes"])
+            def matching_activity(row):
+                return row["execution"]["execution_record_id"] in execution_ids
+            predicates={
+                "actor_evolution":lambda r:r["actor"] in endpoints,
+                "relationship_changes":lambda r:same_tie(r,r["layer"]),
+                "organization_membership_changes":lambda r:r["person"] in endpoints,
+                "organization_pair_changes":matching_pairs,
+                "organization_structure_changes":lambda r:r["layer"]=="member_cooperation"
+                    and focus["layer"]=="cooperation" and any(matching_pairs(p) for p in r["pair_changes"]),
+                "organization_activity_feedback":matching_activity,
+                "norm_institutionalization_changes":lambda r:r["after"]["organization"] in organizations
+                    and r["norm"]["record_id"] in norm_ids,
+                "cross_layer_evolution":lambda r:same_tie(r["relationship"],r["relationship"]["layer"])}
+            references={kind:[i for i,r in enumerate(change[kind]) if match(r)]
+                for kind,match in predicates.items()}
+            incident=[i for i,r in enumerate(change["relationship_changes"])
+                if endpoints.intersection((r["source"],r["target"])) and not same_tie(r,r["layer"])]
+        steps.append({"tick":at,"anchor":frame["journal_hash"],
+            "phase":"baseline" if at==start else "before_seed" if at<seed["tick"] else
+                "seed" if at==seed["tick"] else "follow_up",
+            "personal":personal,"absent_actors":sorted(endpoints-people),
+            "relationship_status":"endpoint_absent" if people!=endpoints else
+                "no_positive_tie" if tie is None else "positive_tie",
+            "relationship":tie,"affiliations":affiliations,
+            "organizations":context,"organization_components":components,
+            "norm_authority_context":authority,"transition_indices":references,
+            "other_incident_relationship_indices":incident,
+            "population_arrivals":[] if at==start else sorted(people-old_people),
+            "population_departures":[] if at==start else sorted(old_people-people)})
+        old_people=people
+    return {"start_tick":start,"end_tick":tick,"seed":{"tick":seed["tick"],
+        "anchor":seed["anchor"],"index":seed_index,"relationship":focus,
+        "actors":seed["actors"],"organizations":seed["organizations"],"norm_record_ids":seed["norm_record_ids"]},
+        "steps":steps,"meaning":"OBSERVED_ORDERED_CROSS_LAYER_CONTEXT_NOT_CAUSAL_FEEDBACK_IDENTIFICATION"}
+
+
 SEQUENCES={"actor_sequence":_sequence,"organization_sequence":_organization_sequence,
-    "norm_sequence":_norm_sequence}
+    "norm_sequence":_norm_sequence,"cross_layer_sequence":_cross_layer_sequence}
 
 
 def _case(report,tick,kind,index,anchor,*,start_tick=None):

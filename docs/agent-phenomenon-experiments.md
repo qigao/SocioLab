@@ -469,3 +469,19 @@ to a merge of organization cooperation components, excluding an unrelated
 same-tick behavior change. Structural-only changes do not qualify for
 this selector. Historical replay and workbench integration reuse existing
 mechanisms. No ranking, prediction, or inferred causal attribution.
+
+## S3e.2: Cross-layer sequence cases
+
+Use `cross_layer_sequence` with an explicit baseline and an end tick.
+Index selects a seed in chronological frame/transition order strictly
+inside the interval. The selected seed must have a subsequent committed
+observation. Every step includes the focus relationship, endpoint state,
+actual affiliations, seed organization and authority context, and indices
+into that step's canonical transition arrays. Other incident relationship
+indices reference the ordinary relationship_changes array separately.
+The existing organization structure fixture exercises merge, split,
+new partners, later restoration/removal of the focus tie and endpoint-only
+behavior change. The constitution fixture retains the actual execution's
+next-round feedback and later authority replacement. Workbench and CLI
+use the existing anchored case interface. The sequence describes ordered
+observations, not an identified causal feedback mechanism.
