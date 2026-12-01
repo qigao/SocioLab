@@ -11,6 +11,7 @@ from itertools import combinations
 from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS
 from .snapshots import content_hash
 from .agent_state import SocietyState
+from .agent_messages import merge_bodies
 from . import agent_collectives as collectives
 from . import agent_environment as environment
 from . import agent_population as population
@@ -216,8 +217,20 @@ class SocietyReplay:
     def recent(self,start):
         return self._state.recent(start)
 
-    def message_memory(self,bodies,actors):
-        return self._state.message_memory(bodies,actors)
+    def validate_messages(self,bodies):
+        self._state.validate_messages(bodies)
+
+    def message_contacts(self,actor):
+        return self._state.message_contacts(actor)
+
+    def received_message(self,actor,record_id):
+        return self._state.received_message(actor,record_id)
+
+    def messages(self,bodies,actor,start):
+        return self._state.messages(bodies,actor,start)
+
+    def message_memory(self,bodies,actors,start=0):
+        return self._state.message_memory(bodies,actors,start)
 
 
 def _opportunity(value,actors,organizer,tick,index):
@@ -246,7 +259,7 @@ def _opportunity(value,actors,organizer,tick,index):
     return {"activity":f"@activity:{tick}:{index}","organizer":organizer,**deepcopy(value)}
 
 
-def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
+def _decision(value,actor,opportunities,neighbors,contacts,trust,received_message,groups):
     if type(value) is not dict or set(value)!={"activity","behavior","goal","collaborate_with","withdraw_from","messages","trust_updates",
             "collective_proposal","collective_responses","collective_motion","collective_votes"}:
         raise ValueError("personal policy must return only its declared decisions")
@@ -265,7 +278,6 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
     if type(messages) is not list or len(messages)>MAX_MESSAGES:
         raise ValueError("personal message budget exceeded")
     reachable=set(contacts)|set(invited)
-    received={m["speech_act_record_id"]:m for m in memory if m["target"]==actor}
     for message in messages:
         if type(message) is not dict or set(message)!={"target","text","language","topic","act","reply_to"}:
             raise ValueError("message requires target, exact text, language, topic and explicit speech act")
@@ -285,9 +297,9 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             raise ValueError("invalid personal speech act")
         reply=message["reply_to"]
         if act in RESPONSE_ACTS:
-            if type(reply) is not str or reply not in received:
+            proposal=received_message(actor,reply) if type(reply) is str else None
+            if proposal is None:
                 raise ValueError("response requires a received prior proposal")
-            proposal=received[reply]
             if (proposal["act"] not in {"proposal","counterproposal"} or
                     proposal["sender"]!=target or proposal["topic"]!=message["topic"]):
                 raise ValueError("response must address its exact received proposal and topic")
@@ -363,7 +375,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
         _text(value["goal"],"goal",1024)
     if collectives.approved_activities(before["collectives"]):
         raise ValueError("population boundary requires settlement of previously approved activities")
-    replay.message_memory(bodies,active)
+    replay.validate_messages(bodies)
     audit={"schema":"sociolab.agent-society-round.v19","tick":tick,
         "previous_journal_hash":dataset.content_hash,"kind":"population_transition",
         "arrivals":deepcopy(arrivals),"departures":sorted(departures),"active":following,
@@ -392,7 +404,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     # exposing a new journal to callers.
     replay.observe(updated,tick)
     audit["journal_hash"]=updated.content_hash
-    return updated,audit,dict(bodies)
+    return updated,audit,merge_bodies(bodies,{})
 
 
 def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None,_replay=None,_history_start=0):
@@ -435,7 +447,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         _text(public_context,"public society context",2048)
         if public_context.strip()!=public_context:
             raise ValueError("public society context must be trimmed")
-    memory=replay.message_memory(bodies,actors)
+    replay.validate_messages(bodies)
     organization_context=collectives.organization_relations.public_context(before["organization_network"])
     advice=collectives.organization_strategy.recommend(organization_policy,before["collectives"],
         before,tick,public_context,organization_context)
@@ -447,8 +459,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     graph=before["relation"].to_graph()
     trust_graph=before["trust"].to_graph()
     prior_trust={a:{b:int(data["strength"]) for b,data in trust_graph[a].items()} for a in actors}
-    prior_contacts={a:(set(graph.neighbors(a))|{m["sender"] if m["target"]==a else m["target"]
-        for m in memory[a]})&active for a in actors}
+    prior_contacts={a:(set(graph.neighbors(a))|replay.message_contacts(a))&active for a in actors}
     opportunities={}
     institution_decisions=[]
     for index,(organizer,policy) in enumerate(sorted(social_policies.items())):
@@ -480,9 +491,9 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
             "organization_context":organization_context,
             "state_history":attributes,
             "public_context":public_context,
-            "messages":memory[actor],"opportunities":list(visible.values())}
+            "messages":replay.messages(bodies,actor,_history_start),"opportunities":list(visible.values())}
         decisions[actor]=_decision(personal_policies[actor](deepcopy(perception)),
-            actor,visible,neighbors,prior_contacts[actor],prior_trust[actor],memory[actor],before["collectives"])
+            actor,visible,neighbors,prior_contacts[actor],prior_trust[actor],replay.received_message,before["collectives"])
         motion=decisions[actor]["collective_motion"]
         if motion is not None and motion["kind"]=="membership_invite" and motion["terms"]["candidate"] not in active:
             raise ValueError("membership invitation requires an active population member")
@@ -515,7 +526,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     group_proposals=[]
     blocked_group_proposals=[]
     group_responses=[]
-    payloads=dict(bodies)
+    payloads={}
     def contact(actor,target):
         return target in prior_contacts[actor] or (actor in actual_activity and
             actual_activity[actor]==actual_activity.get(target))
@@ -636,4 +647,4 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
         add("actor.attribute.observed",{"actor":actor,"name":GOAL,"value":d["goal"]})
     updated=ingest_records(dataset,raw,received_at=received_at)
     audit["journal_hash"]=updated.content_hash
-    return updated,audit,payloads
+    return updated,audit,merge_bodies(bodies,payloads)
