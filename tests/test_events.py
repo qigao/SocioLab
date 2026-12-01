@@ -3556,6 +3556,33 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(structure(8)["bridge_pairs"],[])
         self.assertEqual(structure(8)["components"][0]["same_roster_since_tick"],7)
         self.assertEqual(changes(10),[])
+        from itertools import combinations
+        pair=sorted(key for key,name in ids.items() if name in "AG")
+        pairs=list(combinations(sorted(ids),2))
+        selected=experiments._case(report,10,"organization_sequence",pairs.index(tuple(pair)),
+            frames[10]["journal_hash"],start_tick=2)
+        pair_steps={s["tick"]:s for s in selected["observation"]["steps"]}
+        states=[pair_steps[t]["organization_network_context"]["member_cooperation"] for t in range(2,11)]
+        self.assertEqual([r["connectivity"] for r in states],
+            ["disconnected","disconnected","indirect","disconnected","disconnected",
+             "direct","direct","disconnected","disconnected"])
+        self.assertIsNone(states[0]["connectivity_change"])
+        self.assertEqual(states[0]["structure_transition_indices"],[])
+        self.assertEqual(states[2]["connectivity_change"],{"before":"disconnected","after":"indirect"})
+        self.assertEqual(states[2]["structure_transition_indices"],[0])
+        self.assertNotIn(pair,states[2]["components"][0]["ties"])
+        self.assertEqual(len(states[2]["components"][0]["ties"]),3)
+        self.assertIsNone(states[6]["connectivity_change"])
+        self.assertEqual(states[6]["structure_transition_indices"],[0])
+        self.assertIn(pair,states[6]["components"][0]["ties"])
+        self.assertIsNone(states[-1]["connectivity_change"])
+        self.assertEqual(states[-1]["structure_transition_indices"],[])
+        for step in pair_steps.values():
+            for layer in ("formal_cooperation","shared_membership"):
+                row=step["organization_network_context"][layer]
+                self.assertEqual(row["connectivity"],"disconnected")
+                self.assertIsNone(row["connectivity_change"])
+                self.assertEqual(row["structure_transition_indices"],[])
         transitions=frames[4]["phenomena"]["transitions"]
         cross,=transitions["cross_layer_evolution"]
         refs=cross["transition_indices"]
@@ -3586,7 +3613,9 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(cross_case["observation"],cross)
         self.assertEqual(cross_case["before"],frames[3])
         self.assertEqual(cross_case,experiments.select_phenomenon(journals[4],**cross_selection))
-        self.assertIn("Cross-layer evolution",render_society_html(report))
+        html=render_society_html(report)
+        self.assertIn("Cross-layer evolution",html)
+        self.assertIn("Independent network projections (direct, indirect, disconnected, inactive)",html)
         selector={"tick":10,"kind":"cross_layer_sequence","index":0,
             "anchor":frames[10]["journal_hash"],"start_tick":3}
         trajectory=experiments.select_phenomenon(journal,**selector)
@@ -7655,6 +7684,11 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(steps[14]["pair_context"],steps[13]["pair_context"])
         self.assertIsNone(steps[21]["pair_context"])
         self.assertEqual(steps[21]["pair_change"],dissolved)
+        self.assertEqual(steps[12]["organization_network_context"]["shared_membership"]["connectivity"],"direct")
+        self.assertEqual(steps[13]["organization_network_context"]["shared_membership"]["connectivity"],"disconnected")
+        for row in steps[21]["organization_network_context"].values():
+            self.assertEqual(row["connectivity"],"inactive")
+            self.assertEqual(row["connectivity_change"],{"before":"disconnected","after":"inactive"})
         self.assertEqual(next(g for g in steps[21]["organizations"] if g["name"]=="library")["status"],"dissolved")
         self.assertEqual(interval["before"],frames[10])
         self.assertEqual(interval["after"],frames[21])
