@@ -565,3 +565,19 @@ structures, and independently realized opportunities are separate context.
 Collective treasuries and ratified activities retain their own authority;
 no automatic substitution or social effect is inferred. No new storage,
 policy engine, forecasting or scoring.
+
+## S3e.5: Observed contraction episodes and structural persistence
+
+Extend environment_sequence, rather than introduce another case family.
+An explicit decline in either environmental ceiling starts an episode
+relative to the preceding observed ceiling and its active historical
+invitees. Subsequent reductions remain within that episode until both
+limits are explicitly at or above baseline; missing observations cannot
+establish restoration. Continue observations after restoration until the
+next decline or selected interval end. Compare actual cooperation and
+directed trust among the fixed cohort with exact pre-contraction ties.
+Separate present, missing, returned, new and endpoint-unobservable ties;
+retain strength, actual relationship-change references, population context,
+formed organizations and their later state. Baseline and new organization
+membership is observed, not inferred identity or resilience. No recovery
+score, forced adaptation, causality estimate or additional state owner.

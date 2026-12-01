@@ -53,7 +53,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Norm persistence and institutional evolution</h2><p class="muted">Choose a norm observed by the selected end tick and a baseline. Silence, expressed support and governing authority are independent observations. Quiet rounds do not expire a norm.</p><div class="row"><label for="norm-sequence-start">Baseline tick</label><input id="norm-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="norm-sequence-root">Norm</label><select id="norm-sequence-root"></select><a id="norm-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="norm-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Reception / latest expressed positions</th><th>New communication</th><th>Governing authority / realized feedback</th></tr></thead><tbody id="norm-sequence-steps"></tbody></table></div><pre id="norm-sequence-command"></pre></section>
 <section class="panel wide"><h2>Cross-layer evolution sequence</h2><p class="muted">Select a realized cross-layer change and a historical interval with at least one later observation. Follow its exact relationship endpoints, organization context and linked institutional feedback. Other incident changes are context, not evidence of a causal loop.</p><div class="row"><label for="cross-sequence-start">Baseline tick</label><input id="cross-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="cross-sequence-seed">Observed change</label><select id="cross-sequence-seed"></select><a id="cross-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="cross-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Endpoint behavior / relationship</th><th>Organization / authority context</th><th>Actual changes</th></tr></thead><tbody id="cross-sequence-steps"></tbody></table></div><pre id="cross-sequence-command"></pre></section>
 <section class="panel wide"><h2>Macro structure evolution</h2><p class="muted">Select a realized structural change. Follow actual overlap through mergers, splits and reorganization. Disappearance ends the tracked structure; later similar structures are not automatically its descendants.</p><div class="row"><label for="structure-sequence-start">Baseline tick</label><input id="structure-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="structure-sequence-seed">Structural seed</label><select id="structure-sequence-seed"></select><a id="structure-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="structure-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Observed structures</th><th>Structural change</th><th>Member context</th></tr></thead><tbody id="structure-sequence-steps"></tbody></table></div><pre id="structure-sequence-command"></pre></section>
-<section class="panel wide"><h2>Environment and social adaptation</h2><p class="muted">Choose an observed external institution and interval. Compare actual limits, offers, attendance, independent opportunities and social structure. Missing observations are not zero resources; co-occurring changes do not identify effects.</p><div class="row"><label for="environment-sequence-start">Baseline tick</label><input id="environment-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="environment-sequence-organizer">External institution</label><select id="environment-sequence-organizer"></select><a id="environment-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="environment-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Observed limits</th><th>Actual activities</th><th>Social context</th></tr></thead><tbody id="environment-sequence-steps"></tbody></table></div><pre id="environment-sequence-command"></pre></section>
+<section class="panel wide"><h2>Environment and social adaptation</h2><p class="muted">Choose an observed external institution and interval. Compare actual limits, offers, attendance, independent opportunities and social structure. Contraction episodes retain a fixed pre-contraction cohort; restoration of limits is not social recovery. Missing observations are not zero resources; co-occurring changes do not identify effects.</p><div class="row"><label for="environment-sequence-start">Baseline tick</label><input id="environment-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="environment-sequence-organizer">External institution</label><select id="environment-sequence-organizer"></select><a id="environment-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="environment-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Observed limits</th><th>Actual activities</th><th>Social context</th><th>Constraint episode / fixed-cohort ties</th></tr></thead><tbody id="environment-sequence-steps"></tbody></table></div><pre id="environment-sequence-command"></pre></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><p id="environment-limits" class="muted"></p><p id="population-transition" class="muted"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter / rule</th><th>State</th><th>Consents</th><th>Current members</th><th>Resource account</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
 <section class="panel wide"><h2>Organization network and agreements</h2><p class="muted">Green links: active bilateral agreements. Blue dashed links: personal membership. Purple links: alliance membership. Amber/red arrows: declared competition/conflict. Resource transfers are historical, not inferred obligations.</p><svg id="organizations-graph" viewBox="0 0 640 300" role="img" aria-label="Organizations and membership" style="width:100%;max-height:300px"></svg><div class="scroll"><table><thead><tr><th>Parties / purpose</th><th>Status</th><th>Transferred / authorized</th><th>Activation / end</th><th>Source evidence</th></tr></thead><tbody id="agreements"></tbody></table></div><h3>Competition and conflict</h3><div class="scroll"><table><thead><tr><th>Source → target / purpose</th><th>Relation</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="organization-stances"></tbody></table></div><h3>Multilateral alliances</h3><div class="scroll"><table><thead><tr><th>Purpose / parties</th><th>Status</th><th>Authorized / current members</th><th>Departure history</th><th>Evidence</th></tr></thead><tbody id="organization-alliances"></tbody></table></div><h3>Observed resource flows</h3><div class="scroll"><table><thead><tr><th>Source → target</th><th>Cumulative transferred units</th><th>Evidence</th></tr></thead><tbody id="organization-flows"></tbody></table></div><h3>Cross-organization joint activities</h3><div class="scroll"><table><thead><tr><th>Activity / parties</th><th>State / approvals</th><th>Reserved ceilings / actual charges</th><th>Attendance</th><th>Evidence</th></tr></thead><tbody id="joint-activities"></tbody></table></div></section>
@@ -619,8 +619,36 @@ function showEnvironmentSequence(frame){
  select.disabled=!organizers.length||end-start<2;
  if(select.disabled){status.textContent="Select at least two subsequent rounds with an observed external institution.";return}
  const organizer=select.value,cohort=new Set(),organizations=new Set();
+ const fields=["resource_limit","capacity_limit"];
+ const ties=(f,people)=>new Map([["cooperation","relation"],["trust","trust"]].flatMap(([layer,graph])=>
+  f.graphs[graph].edges.filter(e=>people.has(e.source)&&people.has(e.target)).map(e=>
+   [JSON.stringify([layer,...(layer==="cooperation"?[e.source,e.target].sort():[e.source,e.target])]),e.strength])));
+ const labels=keys=>keys.map(k=>JSON.parse(k).join(" / ")).join(", ")||"None";
+ let previous=null,episode=null;
  for(const f of interval){
   const limits=f.environment?.institution_limits[organizer];
+  const reduced=limits&&previous&&fields.some(k=>limits[k]<previous.limits[k]);
+  if(reduced&&(!episode||episode.restored!==null)){
+   episode={baseline:previous,shock:f.tick,restored:null,missing:new Set()};
+  }
+  let episodeText="No observed contraction in interval";
+  if(episode){
+   const atBaseline=limits&&fields.every(k=>limits[k]>=episode.baseline.limits[k]);
+   if(atBaseline&&episode.restored===null)episode.restored=f.tick;
+   const active=new Set(f.personal.map(p=>p.actor));
+   const current=ties(f,episode.baseline.people),original=episode.baseline.ties;
+   const comparable=k=>JSON.parse(k).slice(1).every(a=>active.has(a));
+   const present=[...original.keys()].filter(k=>comparable(k)&&current.has(k));
+   const missing=[...original.keys()].filter(k=>comparable(k)&&!current.has(k));
+   const absent=[...original.keys()].filter(k=>!comparable(k));
+   const returned=present.filter(k=>episode.missing.has(k));
+   const added=[...current.keys()].filter(k=>!original.has(k));
+   episodeText="T"+episode.shock+" · baseline T"+episode.baseline.tick+" · "+
+    (!limits?"No new limits":atBaseline?"Limits at/above baseline":"Limits below baseline")+
+    " · Present: "+labels(present)+" · Missing: "+labels(missing)+
+    " · Returned: "+labels(returned)+" · New: "+labels(added)+" · Endpoint absent: "+labels(absent);
+   episode.missing=new Set(missing);
+  }
   const decision=f.institution_decisions.find(d=>d.organizer===organizer),offer=f.institutional.find(a=>a.organizer===organizer);
   if(offer)for(const a of offer.invited)cohort.add(a);
   for(const m of f.organization_network.memberships)if(cohort.has(m.person))organizations.add(m.organization);
@@ -632,7 +660,11 @@ function showEnvironmentSequence(frame){
    (decision?decision.action:"No recorded decision")+" · "+(activities.join(" / ")||"No observed opportunities"),
    f.personal.filter(p=>cohort.has(p.actor)).map(p=>p.actor+": "+p.behavior+" · "+p.goal).join(" / ")+
    " · Components: "+JSON.stringify(state.components.filter(g=>g.some(p=>cohort.has(p))))+
-   " · Organizations: "+groups.map(g=>g.name+" ("+g.status+") "+g.members.join(", ")+" · balance "+g.treasury.balance).join(" / ")]);
+   " · Organizations: "+groups.map(g=>g.name+" ("+g.status+") "+g.members.join(", ")+" · balance "+g.treasury.balance).join(" / "),episodeText]);
+  if(limits){
+   const active=new Set(f.personal.map(p=>p.actor)),people=new Set([...cohort].filter(a=>active.has(a)));
+   previous={tick:f.tick,limits,people,ties:ties(f,people)};
+  }
  }
  status.textContent="T"+start+"–T"+end+" · "+organizer+" · "+interval.length+" observations · independent opportunities, no causal claim";
  if(comparison)return;
