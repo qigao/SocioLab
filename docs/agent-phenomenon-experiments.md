@@ -1359,3 +1359,55 @@ the same actual observed cooperation graph, resource ceilings and
 matched seeds. No historical test, selected-case verification, artifact,
 or CI timeout is removed or relaxed. Exact-head CI must verify
 the change; no measured speedup is claimed before validation.
+
+## S3f.19: Independent lifecycles of overlapping organizations
+
+[Issue #230](https://github.com/qigao/SocioLab/issues/230).
+Source: [CI #255](https://github.com/qigao/SocioLab/actions/runs/46652693544)
+at HEAD `c1dc3b8d7b90d4b4851c08f771e1a76a01532283`,
+[artifact 15490411994](https://github.com/qigao/SocioLab/actions/runs/46652693544/artifacts/15490411994).
+All 53 event tests passed in 472.849 seconds, versus 486.134 seconds
+in CI #251 (different runner conditions; not an isolated benchmark).
+Both autonomous journal hashes and the comparison hash
+`sha256:5631e8dbe02f84354a4061466a660ddd40f3455e4450a2924594f11f08cf58be`
+are unchanged after the offline replay optimization.
+
+In the realized seed 71 journal
+`sha256:1fb7fc0ae7e8b65b214932f3a181b35268a10815d5986fbf7200cf97fdabbcca`,
+the two independently proposed B-C organizations agent:65:32 and
+agent:65:33 form at T66 (anchor
+`sha256:a34d479932243a3b237852f4f9c05cb1062e12992a91caa2d5fb97e9a18d38fd`).
+Both remain at T67. At T68 agent:65:33 dissolves, whereas
+agent:65:32 continues through T70. B-C cooperation remains throughout
+T65–T70. The remaining organization's identity is not inferred from
+its roster and does not inherit the other organization's authority.
+The actual observer, not a prescribed policy outcome, establishes
+these facts. No causal effect of one organization on the other
+or on B-C cooperation has been identified.
+
+Extend the existing organization_sequence to case v24. Each selected
+organization retains its own committed proposal and consent records,
+formation/closure ticks, charter and constitution history, resource
+account, current norm authority records, and member history within the
+selected interval. An active person who leaves one organization but
+remains in the other is a former member of the first, independently
+of the aggregate pair cohort. Historical membership means membership
+observed since the selected baseline; do not infer earlier membership.
+Departed population members remain distinct from active former members.
+The explicit roster_overlap partitions the actual current rosters;
+two empty rosters do not establish an identical active membership.
+
+Migrate the existing pair timeline to display independent identities,
+consents, constitutional history, current/former members per party,
+and actual overlap. Retain existing governance, activity, relation,
+and affiliation observations. No inference of merger, competition,
+succession, or shared authority from the overlap alone.
+
+Validate against the existing selected same-roster case in the
+autonomous continuation, including asymmetric survival and actual
+per-party state at every tick. No additional long-run scenario, policy
+intervention, storage, model evaluation, CI workflow, or production
+state owner. A new run is not required to exhibit the selected
+phenomenon. Keep the existing replay and anchored case artifacts.
+The observed result is a seeded simulation, not actual LLM inference
+or an empirical causal finding.
