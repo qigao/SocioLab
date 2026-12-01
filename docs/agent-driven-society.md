@@ -581,3 +581,18 @@ retain strength, actual relationship-change references, population context,
 formed organizations and their later state. Baseline and new organization
 membership is observed, not inferred identity or resilience. No recovery
 score, forced adaptation, causality estimate or additional state owner.
+
+## S3e.6: Realized scenario divergence
+
+Extend the existing aligned scenario comparison (v12). Compare personal
+state, positive cooperation and directed trust on comparable inherited
+actors, inherited organization states and norm expression positions,
+external institutions' observed limits and activities, and full-network
+cooperation components projected onto common actors. Record the first
+observed difference per domain and every aligned observation. A missing
+endpoint is not a withdrawn tie. External organizer names identify
+configured observation subjects, not inferred organization identity.
+New people, organizations and norm roots remain scoped to their branch;
+equal post-fork IDs or names never establish shared identity. Local
+observations retain run and frame anchors. No ranking, causal effect,
+forecast, or model evaluation is performed.

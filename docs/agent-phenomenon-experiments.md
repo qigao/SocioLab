@@ -528,3 +528,17 @@ checks persistent cooperation during an unclosed contraction; a second
 realized scenario checks different partners after restoration, subsequent
 return of a baseline tie, population boundary and organization dissolution.
 Historical selection and exact fork use the existing contract, v18.
+
+## S3e.6: Scenario divergence evidence
+
+The existing scenario execution/replay comparison now contains divergence:
+shared_prefix identities, first_observed_differences by pair/domain,
+and aligned pair observations with branch-local references. Pair values
+are ordered by the requested scenario order, never ranked. Organization
+member references carry run scope for non-inherited actors. Compare exact
+shared-root expressions, not inferred equivalence of branch-local norms.
+The workbench exposes the aligned differences and separate local identities
+at the selected tick. Extend the existing resource-divergence acceptance
+and add a shared-prefix experiment with an inherited organization dissolved
+in only one run, different positions toward an inherited norm, and matching
+branch-local IDs with different content. Verify independent journal replay.

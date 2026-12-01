@@ -659,7 +659,7 @@ def fork_phenomenon_experiment(dataset,case,*,run_id,bodies):
     return fork,_inherited_bodies(prior,lineage,bodies),lineage
 
 
-SCENARIOS="sociolab.society-scenario-observation.v11"
+SCENARIOS="sociolab.society-scenario-observation.v12"
 MAX_SCENARIOS=8
 MAX_EXPERIMENT_ROUNDS=32
 
@@ -693,6 +693,119 @@ def _scenario_observation(description,lineage,report,rounds):
         "frames":report["frames"][start:]}
 
 
+def _scenario_divergence(baseline,observed,rounds):
+    """Compare shared-prefix identities and retain branch-local observations.
+
+    Record IDs after a fork belong to that fork. Equal names, content or
+    generated IDs do not establish a cross-branch identity.
+    """
+    actors={p["actor"] for p in baseline["personal"]}
+    organizations={g["proposal_record_id"] for g in baseline["collectives"]}
+    norms={p["information_record_id"] for p in baseline["phenomena"]["state"]["information_profiles"]
+        if p["root_act"] in society.NORM_PROPOSAL_ACTS}
+
+    def project(frame,run):
+        state=frame["phenomena"]["state"]
+        personal={p["actor"]:{k:p[k] for k in ("behavior","goal","cooperation_degree")}
+            for p in frame["personal"] if p["actor"] in actors}
+        def person(actor):
+            return {"actor":actor,"run_id":None if actor in actors else run}
+        def roster(members):
+            return [person(a) for a in sorted(members)]
+        relationships={}
+        for layer,graph in (("cooperation","relation"),("trust","trust")):
+            for row in frame["graphs"][graph]["edges"]:
+                a,b=row["source"],row["target"]
+                if {a,b}<=actors:
+                    if layer=="cooperation":
+                        a,b=sorted((a,b))
+                    relationships[(layer,a,b)]=row["strength"]
+        groups={g["proposal_record_id"]:{
+            "status":g["status"],"members":roster(g["members"]),
+            "charter":g["charter"],"activity_rule":g["activity_rule"],"treasury":g["treasury"]}
+            for g in frame["collectives"] if g["proposal_record_id"] in organizations}
+        positions={}
+        for p in state["information_profiles"]:
+            key=p["information_record_id"]
+            if key not in norms:
+                continue
+            scope=next(s for s in p["scopes"] if s["scope"]=="society")
+            positions.update({(key,a):bucket for bucket,members in scope["groups"].items()
+                for a in members if a in actors})
+        external={}
+        conditions={} if frame["environment"] is None else frame["environment"]["institution_limits"]
+        decisions={d["organizer"]:d["action"] for d in frame["institution_decisions"]
+            if not d["organizer"].startswith(society.collectives.ORGANIZER_PREFIX)}
+        offers={a["organizer"]:a for a in frame["institutional"]
+            if not a["organizer"].startswith(society.collectives.ORGANIZER_PREFIX)}
+        for name in sorted(conditions.keys()|decisions.keys()|offers.keys()):
+            offer=offers.get(name)
+            external[name]={"limits":conditions.get(name),"action":decisions.get(name),
+                "offer":None if offer is None else {
+                    **{k:offer[k] for k in ("activity_type","status","capacity","resource_budget",
+                        "resource_per_attendee","resource_used")},
+                    "invited":roster(offer["invited"]),"attended":roster(offer["attended"])}}
+        local={"run_id":run,"anchor":frame["journal_hash"],
+            "actors":sorted(p["actor"] for p in frame["personal"] if p["actor"] not in actors),
+            "organizations":[{"record_id":g["proposal_record_id"],"status":g["status"]}
+                for g in frame["collectives"] if g["proposal_record_id"] not in organizations],
+            "norms":[{"record_id":p["information_record_id"],"root_act":p["root_act"]}
+                for p in state["information_profiles"] if p["root_act"] in society.NORM_PROPOSAL_ACTS
+                and p["information_record_id"] not in norms]}
+        return {"personal":personal,"relationships":relationships,"organizations":groups,
+            "norm_positions":positions,"external_institutions":external,
+            "components":state["components"],"local":local,"anchor":frame["journal_hash"]}
+
+    def differences(left,right,identity):
+        result=[]
+        for key in sorted(left.keys()|right.keys()):
+            a,b=left.get(key),right.get(key)
+            if a!=b:
+                result.append({**identity(key),"left":a,"right":b})
+        return result
+
+    pairs=list(combinations(range(len(observed)),2))
+    first={pair:{} for pair in pairs}
+    aligned=[]
+    for elapsed in range(rounds+1):
+        projected=[project(s["frames"][elapsed],s["run_id"]) for s in observed]
+        comparisons=[]
+        for i,j in pairs:
+            a,b=projected[i],projected[j]
+            common=a["personal"].keys()&b["personal"].keys()
+            # Do not call the disappearance of an endpoint a withdrawn tie.
+            left={key:v for key,v in a["relationships"].items() if set(key[1:])<=common}
+            right={key:v for key,v in b["relationships"].items() if set(key[1:])<=common}
+            components=lambda p:sorted(sorted(common.intersection(g)) for g in p["components"]
+                if common.intersection(g))
+            ac,bc=components(a),components(b)
+            domains={
+                "personal":differences(a["personal"],b["personal"],lambda k:{"actor":k}),
+                "relationships":differences(left,right,lambda k:dict(zip(("layer","source","target"),k))),
+                "organizations":differences(a["organizations"],b["organizations"],lambda k:{"record_id":k}),
+                "norm_positions":differences(
+                    {k:v for k,v in a["norm_positions"].items() if k[1] in common},
+                    {k:v for k,v in b["norm_positions"].items() if k[1] in common},
+                    lambda k:{"record_id":k[0],"actor":k[1]}),
+                "external_institutions":differences(a["external_institutions"],b["external_institutions"],
+                    lambda k:{"organizer":k}),
+                "cooperation_components":None if ac==bc else {"left":ac,"right":bc}}
+            for name,value in domains.items():
+                if value:
+                    first[(i,j)].setdefault(name,elapsed)
+            comparisons.append({"runs":[observed[i]["run_id"],observed[j]["run_id"]],
+                "anchors":[a["anchor"],b["anchor"]],"comparable_actors":sorted(common),
+                "differences":domains})
+        aligned.append({"elapsed":elapsed,"tick":baseline["tick"]+elapsed,
+            "pairs":comparisons,"branch_local_observations":[p["local"] for p in projected]})
+    return {"shared_prefix":{"actors":sorted(actors),"organizations":sorted(organizations),
+            "norms":sorted(norms)},
+        "first_observed_differences":[{"runs":[observed[i]["run_id"],observed[j]["run_id"]],
+            "elapsed_by_domain":first[(i,j)]} for i,j in pairs],
+        "aligned":aligned,
+        "meaning":"SHARED_PREFIX_STATE_DIFFERENCES_AND_BRANCH_LOCAL_IDENTITIES_NOT_CAUSAL_EFFECT_OR_RANKING"}
+
+
 def _comparison(dataset,case,rounds,observed):
     # Align elapsed time from the same committed starting state. Retain all
     # branches and their evidence, never choose an optimal one.
@@ -700,6 +813,7 @@ def _comparison(dataset,case,rounds,observed):
         "source_case_hash":case["case_hash"],"source_prefix_hash":case["before"]["journal_hash"],
         "source_dataset_id":dataset.dataset_id,"start_tick":case["before"]["tick"],"rounds":rounds,
         "elapsed_ticks":list(range(rounds+1)),"scenarios":observed,
+        "divergence":_scenario_divergence(case["before"],observed,rounds),
         "message_bodies_exported":False,"model_evaluation_required":False,
         "causal_effect_identified":False,"future_source_records_inherited":False,
         "comparison_meaning":"REALIZED_FICTIONAL_TRAJECTORIES_NOT_EMPIRICAL_EFFECT_ESTIMATES"}

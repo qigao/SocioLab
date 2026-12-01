@@ -883,6 +883,19 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([[next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
             for f in b["frames"]] for b in comparison["scenarios"]],[[0,0,0,0],[0,0,1,2]])
         self.assertEqual([len(a["audits"]) for a in artifacts],[3,3])
+        divergence=comparison["divergence"]
+        self.assertEqual(divergence["shared_prefix"]["actors"],list(actors))
+        self.assertEqual([row["elapsed"] for row in divergence["aligned"]],[0,1,2,3])
+        self.assertFalse(any(divergence["aligned"][0]["pairs"][0]["differences"].values()))
+        first=divergence["first_observed_differences"][0]["elapsed_by_domain"]
+        self.assertEqual(first["relationships"],1)
+        self.assertEqual(first["cooperation_components"],1)
+        self.assertEqual(first["external_institutions"],1)
+        diff=divergence["aligned"][1]["pairs"][0]["differences"]
+        self.assertEqual(diff["relationships"],[{"layer":"cooperation","source":"B","target":"C",
+            "left":None,"right":1}])
+        self.assertEqual(diff["organizations"],[])
+        self.assertEqual(diff["norm_positions"],[])
         self.assertEqual(set(artifacts[0]["bodies"].values()),{"一起合作吧。"})
         self.assertEqual(set(artifacts[1]["bodies"].values()),{"一起合作吧。","实验合作"})
         self.assertEqual(artifacts[0]["audits"][0]["blocked_messages"][0]["target"],"C")
@@ -961,6 +974,7 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(comparison_html,render_society_html(comparison))
             self.assertEqual(json.loads(comparison_html.split(marker,1)[1].split("</script>",1)[0]),comparison)
             self.assertIn("Aligned scenario observations",comparison_html)
+            self.assertIn("Observed scenario divergence",comparison_html)
             self.assertIn('id="scenario-focus"',comparison_html)
             # Use the real loopback HTTP endpoint and atomic file publications.
             live_path=Path(directory)/"live.json"
@@ -4962,6 +4976,97 @@ class AgentSocietyTest(unittest.TestCase):
                 (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
                     indent=2,allow_nan=False)+"\n",encoding="utf-8")
             (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+    def test_shared_prefix_divergence_preserves_branch_local_identities(self):
+        from sociolab import agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        actors="ABCD"
+        norm="Share tools."
+        journal=society.initialize_society("fictional-divergence-parent",
+            {a:{"behavior":0,"goal":"choose freely"} for a in actors},received_at=RECEIPT)
+        bodies={}
+        def institution(dataset,tick,context):
+            return {"activity_type":"workshop","invited":list(actors),"capacity":4,
+                "resource_budget":4,"resource_per_attendee":1}
+        def policy(view,branch=None):
+            a,tick=view["actor"],view["tick"]
+            groups=view["collectives"]
+            result={"activity":view["opportunities"][0]["activity"],"behavior":view["behavior"],
+                "goal":view["goal"],"collaborate_with":[],"withdraw_from":[],"messages":[],
+                "trust_updates":{},"collective_proposal":None,"collective_responses":{},
+                "collective_motion":None,"collective_votes":{}}
+            def received(sender,act):
+                return next(m["speech_act_record_id"] for m in view["messages"]
+                    if m["target"]==a and m["sender"]==sender and m["act"]==act)
+            def say(target,act,text,ref=None):
+                result["messages"].append({"target":target,"act":act,"text":text,"language":"en",
+                    "topic":"tools","reference_record_id":ref})
+            if a in "AB":
+                result["collaborate_with"]=["A" if a=="B" else "B"]
+            if tick==1 and a=="A":
+                say("B","norm_proposal",norm)
+                result["collective_proposal"]={"name":"studio","charter":"Work together","invitees":["B"]}
+            if tick==2 and a=="B":
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+                say("C","forward",norm,received("A","norm_proposal"))
+            if tick==3 and a=="C":
+                result["behavior"]=1
+                ref=received("B","forward")
+                say("B","endorse" if branch!="separate" else "disagree","My position.",ref)
+                if branch is not None:
+                    say("D","norm_alternative","Separate tools." if branch=="separate" else "Share by request.",ref)
+                    result["collective_proposal"]={"name":"local workshop","charter":branch,"invitees":["D"]}
+            if branch is not None and a in "CD":
+                result["collaborate_with"]=["D" if a=="C" else "C"]
+            if branch=="separate" and a=="A" and tick==3:
+                result["withdraw_from"]=["B"]
+                result["collaborate_with"]=[]
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"withdraw"}
+            if branch is not None and a in "AB" and tick>=3:
+                result["collaborate_with"]=[]
+            if branch is not None and a=="D" and tick==4:
+                result["collective_responses"]={groups[0]["proposal_record_id"]:"accept"}
+            return result
+        for tick in range(1,4):
+            journal,_,bodies=society.advance_society(journal,{"workshop":institution},
+                {a:policy for a in actors},bodies=bodies,received_at=LATER)
+        report=SocietyObserver().refresh(journal)
+        frames=report["frames"]
+        case=experiments.select_phenomenon(journal,tick=3,kind="behavior_changes",index=0,
+            anchor=frames[3]["journal_hash"])
+        original=frames[2]["collectives"][0]["proposal_record_id"]
+        root=frames[1]["speech_acts"][0]["speech_act_record_id"]
+        def spec(name):
+            return {"run_id":name,"description":name,"social_policies":{"workshop":institution},
+                "organization_policy":None,"personal_policies":{a:(lambda view:policy(view,name)) for a in actors}}
+        artifacts,comparison=experiments.run_phenomenon_scenarios(journal,case,bodies=bodies,
+            scenarios=[spec("together"),spec("separate")],rounds=2,received_at=LATER)
+        divergence=comparison["divergence"]
+        self.assertEqual(divergence["shared_prefix"]["organizations"],[original])
+        self.assertEqual(divergence["shared_prefix"]["norms"],[root])
+        self.assertFalse(any(divergence["aligned"][0]["pairs"][0]["differences"].values()))
+        step=divergence["aligned"][1]
+        diff=step["pairs"][0]["differences"]
+        self.assertEqual([(r["record_id"],r["left"]["status"],r["right"]["status"])
+            for r in diff["organizations"]],[(original,"formed","dissolved")])
+        self.assertEqual(diff["norm_positions"],[{"record_id":root,"actor":"C",
+            "left":"endorse","right":"disagree"}])
+        self.assertEqual(diff["relationships"],[{"layer":"cooperation","source":"A","target":"B",
+            "left":1,"right":None}])
+        local=step["branch_local_observations"]
+        self.assertEqual([r["run_id"] for r in local],["together","separate"])
+        self.assertEqual(local[0]["organizations"],local[1]["organizations"])
+        self.assertEqual(local[0]["norms"],local[1]["norms"])
+        self.assertEqual(len(local[0]["organizations"]),1)
+        self.assertEqual(len(local[0]["norms"]),1)
+        self.assertNotEqual(local[0]["anchor"],local[1]["anchor"])
+        self.assertEqual([r["status"] for b in divergence["aligned"][2]["branch_local_observations"]
+            for r in b["organizations"]],["formed","formed"])
+        self.assertNotEqual(comparison["scenarios"][0]["frames"][1]["collectives"][-1]["charter"],
+            comparison["scenarios"][1]["frames"][1]["collectives"][-1]["charter"])
+        saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(journal,case,scenarios=saved,rounds=2),comparison)
 
 
     def test_environment_contraction_and_independent_structure_reorganization(self):
