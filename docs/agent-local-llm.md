@@ -1009,3 +1009,33 @@ databases cannot be resumed by this version.
 Full historical in-memory evidence, body lookups, recall, public journal and
 observer frame materialization are still retained. This step does not claim
 bounded memory, history pagination, indefinite horizons or a wall-clock speedup.
+
+
+### S2b.6d.3d.2 — paged derived experience history
+
+The single recall index now owns a private disposable SQLite file per
+execution invocation, with an explicit page-cache target and disk-backed
+sorts. Only the current receipt batch and selected bounded context are
+materialized in Python. Historical motion references are retrieved by exact
+record ID. SQL computes the same scoped lexical/identity score, counts
+matching candidates and orders compact IDs by score, newest receipt and
+original insertion order; candidates are consumed in bounded pages and
+oversized items remain excluded whole. There is no alternate in-memory
+recall implementation. Failed indexing rolls back the staged batch;
+the index is removed when the execution invocation exits, including on
+failure. The authoritative journal and private evidence remain in the
+original run store. Recall is rebuilt from admitted receipts on resume.
+
+Receipt iteration decodes individual canonical records without allocating
+a second full history; live suffix extraction uses the same iterator.
+Private store restoration traverses commit anchors, exact tick receipts,
+and introduced message bodies with cursors instead of duplicating all
+anchors and body groups. Public journal hashes, private evidence format,
+recall traces, and the durable SQLite schema v2 remain unchanged.
+
+The scope is bounded candidate materialization and removal of duplicate
+history loads in these paths, not a hard process RSS bound. The complete
+EventDataset, organization and personal state, message bodies and
+complete explicit evidence export still retain history, and the 255-round
+limit remains. SQLite ranking may still scan the selected subject's
+historical items. No claim of constant total runtime or indefinite execution.

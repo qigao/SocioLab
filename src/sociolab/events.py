@@ -884,16 +884,30 @@ class EventDataset:
         return self._canonical.startswith(prefix) and (
             not previous._receipt_count or self._canonical[len(prefix)] in ",]")
 
+    def _iter_receipts_after(self, previous=None):
+        """Decode an admitted prefix or suffix one canonical record at a time."""
+        if previous is None:
+            # Canonical sorted v1 envelope: clock, dataset_id, origin,
+            # records, schema, source_revision.
+            header = self._header()
+            del header["schema"], header["source_revision"]
+            start = len(_canonical_json(header)) - 1 + len(',"records":[')
+            count = 0
+        else:
+            if not self._extends(previous):
+                raise ValueError("journal does not extend the exact committed prefix")
+            count = previous._receipt_count
+            start = len(previous._canonical) - len(previous._hash_suffix) + bool(count)
+        decoder = json.JSONDecoder()
+        for seq in range(count, self._receipt_count):
+            if seq != count:
+                start += 1
+            row, start = decoder.raw_decode(self._canonical, start)
+            yield row
+
     def _receipts_after(self, previous):
         """Decode only the exact appended canonical receipt suffix."""
-        if not self._extends(previous):
-            raise ValueError("journal does not extend the exact committed prefix")
-        if self._receipt_count == previous._receipt_count:
-            return []
-        start = len(previous._canonical) - len(previous._hash_suffix)
-        start += bool(previous._receipt_count)
-        end = len(self._canonical) - len(self._hash_suffix)
-        return json.loads("[" + self._canonical[start:end] + "]")
+        return list(self._iter_receipts_after(previous))
 
     def _extend_receipts(self, receipts):
         """Admit an already receipt-numbered simulation suffix atomically.

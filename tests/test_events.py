@@ -4521,23 +4521,63 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(selection["record_ids"],[r for i in archive["items"] for r in i["record_ids"]])
                 self.assertTrue(all(records[r]["occurred_at"]<selection["older_than_tick"]
                     for r in selection["record_ids"]))
-        incremental=memory.RecallIndex()
-        incremental.refresh(prefix,partial["bodies"])
-        incremental.refresh(actual,retained["bodies"])
-        rebuilt=memory.RecallIndex()
-        rebuilt.refresh(actual,retained["bodies"])
+        # Exact receipt streaming, including an already-admitted empty suffix.
+        self.assertEqual(tuple(actual._iter_receipts_after()),actual.records)
+        self.assertEqual(tuple(actual._iter_receipts_after(prefix)),actual.records[len(prefix.records):])
+        self.assertEqual(list(actual._iter_receipts_after(actual)),[])
         query={"texts":["共享学习"],"related":["A"]}
-        self.assertEqual(incremental.select("personal","B",6,budget,**query),
-            rebuilt.select("personal","B",6,budget,**query))
-        tiny,_=rebuilt.select("personal","B",6,{"max_items":1,"max_bytes":1},**query)
-        self.assertGreater(tiny["candidate_count"],0)
-        self.assertEqual(tiny["items"],[])
-        outsider,_=rebuilt.select("personal","D",6,budget,**query)
-        self.assertFalse(any("AB_PRIVATE_PROPOSAL" in json.dumps(i) for i in outsider["items"]))
+        with memory.open_recall_index() as incremental, memory.open_recall_index() as rebuilt:
+            incremental.refresh(prefix,partial["bodies"])
+            before_failed=incremental.select("personal","B",6,budget,**query)
+            missing={k:v for k,v in retained["bodies"].items() if k in partial["bodies"]}
+            self.assertLess(len(missing),len(retained["bodies"]))
+            with self.assertRaises(KeyError):
+                incremental.refresh(actual,missing)
+            self.assertEqual(incremental.select("personal","B",6,budget,**query),before_failed)
+            incremental.refresh(actual,retained["bodies"])
+            rebuilt.refresh(actual,retained["bodies"])
+            normal=rebuilt.select("personal","B",6,budget,**query)
+            self.assertEqual(incremental.select("personal","B",6,budget,**query),normal)
+            # Compare the production paged SQL result to independent Python
+            # ordering over the same stored, endpoint-scoped exact items.
+            peers={"A"}
+            terms=memory._tokens("共享学习")
+            ranked=[]
+            for receipt,raw,ids,words in rebuilt._db.execute(
+                    "SELECT receipt,item,ids,words FROM recall_items "
+                    "WHERE scope='personal' AND subject='B' AND tick<6 ORDER BY item_id"):
+                score=2*len(peers&set(json.loads(ids)))+len(terms&set(json.loads(words)))
+                if score:
+                    ranked.append((-score,-receipt,json.loads(raw)))
+            ranked.sort(key=lambda row:row[:2])
+            independent=[]
+            for _,_,item in ranked:
+                if len(independent)==budget["max_items"]:
+                    break
+                encoded=json.dumps([*independent,item],sort_keys=True,ensure_ascii=False,
+                    separators=(",",":"),allow_nan=False).encode("utf-8")
+                if len(encoded)<=budget["max_bytes"]:
+                    independent.append(item)
+            self.assertEqual(normal[0]["items"],independent)
+            self.assertEqual(normal[0]["candidate_count"],len(ranked))
+            with patch.object(memory,"RECALL_PAGE_SIZE",1):
+                pages=list(rebuilt._ranked_pages("personal","B",6,peers,terms))
+                self.assertGreater(len(pages),1)
+                self.assertTrue(all(len(page)==1 for page in pages))
+                self.assertEqual(rebuilt.select("personal","B",6,budget,**query),normal)
+                tiny,_=rebuilt.select("personal","B",6,{"max_items":1,"max_bytes":1},**query)
+                self.assertGreater(tiny["candidate_count"],0)
+                self.assertEqual(tiny["items"],[])
+            outsider,_=rebuilt.select("personal","D",6,budget,**query)
+            self.assertFalse(any("AB_PRIVATE_PROPOSAL" in json.dumps(i) for i in outsider["items"]))
+            index_path=Path(rebuilt._db.execute("PRAGMA database_list").fetchone()[2])
+            self.assertTrue(index_path.is_file())
+        self.assertFalse(index_path.exists())
         self.assertNotIn("AB_PRIVATE_PROPOSAL",json.dumps(report,ensure_ascii=False))
         print("AGENT_LONG_TERM_RECALL_JSON="+json.dumps({"actual_model_inference":False,
             "committed_rounds":8,"memory_window_ticks":1,
             "recalled_proposal_tick":1,"realized_reply_tick":5,"exact_resumed_evidence":True,
+            "disk_backed_paged_recall_matches_independent_ranking":True,"failed_recall_batch_rolled_back":True,
             "journal_hash":actual.content_hash,"observer_report_hash":report["report_hash"]},sort_keys=True),flush=True)
 
 
