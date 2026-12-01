@@ -4017,6 +4017,136 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_archived_local_governance_remains_exact_on_resume_and_forks(self):
+        from sociolab import agent_llm as llm, agent_society as society
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.snapshots import content_hash
+
+        def personal(view,branch=False):
+            actor,tick=view["actor"],view["tick"]
+            value={"activity":None,"behavior":view["behavior"],"goal":view["goal"],
+                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,
+                "collective_votes":{}}
+            if tick==1:
+                value["activity"]=view["opportunities"][0]["activity"]
+                if actor=="A":
+                    value["collective_proposal"]={"name":"studio","charter":"initial charter","invitees":["B"]}
+                return value
+            group=view["collectives"][0]
+            key=group["proposal_record_id"]
+            if tick==2 and actor=="B":
+                value["collective_responses"]={key:"accept"}
+            elif tick>=3 and tick%2 and actor=="A":
+                if tick%4==3:
+                    kind="constitution"
+                    terms={"charter":f"charter {tick}","activity_rule":"unanimous"}
+                else:
+                    kind="strategy"
+                    prior=group["strategy_history"]
+                    terms={"goal":f"{'branch' if branch else 'main'} goal {tick}",
+                        "strategy":"cooperate","rationale":"member choice",
+                        "prior_strategy_record_id":prior[-1]["record_id"] if prior else None,
+                        "advice_record_id":None}
+                value["collective_motion"]={"proposal_record_id":key,"kind":kind,"terms":terms}
+            elif tick>=4 and tick%2==0:
+                value["collective_votes"]={key:{"approve":True,"resource_units":0}
+                    for key in group["allowed_motion_votes"]}
+            return value
+
+        class Provider:
+            identity={"scope":"DETERMINISTIC_GOVERNANCE_ARCHIVE_NOT_MODEL_INFERENCE"}
+
+            def __init__(self):
+                self.calls=[]
+                self.compact=[]
+
+            def decide(self,role,subject,tick,context,schema):
+                self.calls.append((role,subject,tick))
+                if role=="social":
+                    value={"opportunity":None if tick!=1 else {"activity_type":"introduction",
+                        "invitation":{"first":"A","additional":{"B":True}},"capacity":2,
+                        "resource_budget":2,"resource_per_attendee":1}}
+                elif role=="personal":
+                    view=context["perception"]
+                    for group in view["collectives"]:
+                        # Only six closed local motions plus the live
+                        # pending motion are carried into the model view.
+                        self.compact.append(len(group["motions"]))
+                        if (len(group["motions"])>7 or len(group["constitution_history"])>4
+                                or len(group["strategy_history"])>4):
+                            raise AssertionError("unbounded local governance context")
+                    value=personal(view)
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        config={"schema":llm.CONFIG,"run_id":"archived-local-governance","rounds":26,
+            "memory_ticks":2,"memory_recall":{"max_items":0,"max_bytes":0},
+            "organization_advisor":False,"environment":{"mode":"scheduled","agenda":[None]*26},
+            "population":{"mode":"scheduled","schedule":{}},
+            "personal_agents":{a:{"behavior":0,"goal":"learn","persona":"fictional member"} for a in "AB"},
+            "social_agents":{"workshop":{"charter":"introductions","capacity_limit":2,"resource_limit":2}}}
+        one=Provider()
+        complete,evidence=llm.run_local_society(config,one,received_at=LATER)
+        first=Provider()
+        prefix,partial=llm.run_local_society(config,first,received_at=LATER,steps=24)
+        second=Provider()
+        resumed,resumed_evidence=llm.run_local_society(config,second,received_at=LATER,
+            checkpoint=(prefix,partial))
+        self.assertEqual(resumed,complete)
+        self.assertEqual(resumed_evidence,evidence)
+        self.assertEqual(first.calls+second.calls,one.calls)
+        self.assertEqual(first.compact+second.compact,one.compact)
+        self.assertEqual(max(one.compact),7)
+        report=SocietyObserver().refresh(complete)
+        for frame in report["frames"]:
+            expected=society.collectives.collective_state(complete.records[:frame["receipt_cutoff"]],frame["tick"])
+            self.assertEqual(frame["collectives"],expected)
+        final=report["frames"][-1]["collectives"][0]
+        self.assertEqual(len(final["motions"]),12)
+        self.assertTrue(all(m["status"]=="adopted" and len(m["votes"])==2 for m in final["motions"]))
+        self.assertEqual(len(final["constitution_history"]),7)
+        self.assertEqual(len(final["strategy_history"]),6)
+
+        owner=society.SocietyReplay()
+        prior=owner.observe(prefix,24)
+        sibling=owner.fork()
+        original=owner.observe(complete,26)
+        # A different last strategy on an independent journal fork must
+        # not leak archived votes or terms into the original replay.
+        alternate=prefix
+        bodies={}
+        for tick in (25,26):
+            alternate,_,bodies=society.advance_society(alternate,{},
+                {a:lambda view:personal(view,branch=True) for a in "AB"},
+                bodies=bodies,received_at=LATER,_replay=sibling)
+        alternate_view=sibling.observe(alternate,26)
+        self.assertEqual(alternate_view["collectives"],
+            society.collectives.collective_state(alternate.records,26))
+        self.assertNotEqual(alternate_view["collectives"],original["collectives"])
+        # NetworkSnapshot deliberately has no object-value equality.
+        # Compare every field, including all six full canonical graph
+        # snapshots, rather than comparing deep-copied Python identities.
+        from sociolab.snapshots import NetworkSnapshot
+        def observation_value(view):
+            return {key:value.to_dict() if isinstance(value,NetworkSnapshot) else value
+                for key,value in view.items()}
+        self.assertEqual(observation_value(owner.observe(complete,26)),observation_value(original))
+        self.assertEqual(observation_value(original),
+            observation_value(society.observe_society(complete,26)))
+        self.assertEqual(observation_value(alternate_view),
+            observation_value(society.observe_society(alternate,26)))
+        self.assertEqual(len(prior["collectives"][0]["motions"]),11)
+        self.assertIs(owner._collectives._archive,sibling._collectives._archive)
+        self.assertNotEqual(owner._collectives._version,sibling._collectives._version)
+        self.assertEqual(owner._collectives._groups[final["proposal_record_id"]]["motions"],[])
+        self.assertEqual(len(owner._collectives._groups[final["proposal_record_id"]]["strategy_history"]),4)
+        print("AGENT_GOVERNANCE_ARCHIVE_JSON="+json.dumps({"actual_model_inference":False,
+            "committed_rounds":26,"archived_local_motions":12,"max_policy_motions":max(one.compact),
+            "exact_full_observation":True,"resume_and_fork_isolation":True},sort_keys=True),flush=True)
+
+
     def test_resumable_society_preserves_exact_committed_state_beyond_32_rounds(self):
         from sociolab import agent_llm as llm, agent_store as storage, agent_society as society
         from sociolab.agent_observer import SocietyObserver

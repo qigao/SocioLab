@@ -1110,3 +1110,35 @@ This slice does not remove historical organization motion/constitution/
 governance state, full checkpoint restoration, compact snapshot provenance
 or observer history. Durable schema v2, public evidence and journal formats
 and configured horizon are unchanged.
+
+
+### S2b.6d.3d.5b — archived local governance and compact policy projection
+
+The shared organization resolver now moves finalized local activity,
+constitution, strategy and membership motions (with their complete
+ballots and settlement evidence) to a private disposable SQLite
+governance archive. It retains pending/approved motions, all external
+offers and mandates, current authorities, current treasury, and the
+latest four constitution and strategy entries. The archive versions
+form immutable parent links; forked replays see only their ancestors.
+A staged replay failure cannot publish a new archive version to an
+existing observer. The durable event journal remains authoritative.
+
+Full historical observations, direct policy experiments and observer
+reports reconstruct the exact prior complete group projection. The
+LLM runner instead requests a compact governance projection: at most
+six archived local motions plus the current nonarchived motions, and
+the latest four constitution and strategy entries. The existing
+organization advisor's last-six motion / last-four strategy context,
+current voting eligibility, membership, mandates, and treasury
+semantics are preserved. Scoped long-term recall remains available
+for older decisions. This is an intentional change to long-history
+personal LLM context, not a claim that a real model produces identical
+future decisions to the old unrestricted context. Resume of the same
+implementation reconstructs the same compact projection.
+
+Cross-organization offer history, active/expired mandates, response
+records, admission history, complete evidence restore and observation
+provenance still incur history-dependent work. Durable schema v2 and
+public Journal, Evidence and observer report formats remain unchanged.
+The configured 255-round horizon is unchanged.

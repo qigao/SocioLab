@@ -88,7 +88,7 @@ def _state_view(tick,layer,directed):
         "mode":"state","directed":directed,"at":tick}
 
 
-def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
+def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None,_compact_governance=False):
     """Materialize the current society's independent observed layers."""
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
             dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
@@ -158,7 +158,7 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
                     raise ValueError("external offer lacks committed environmental limits")
                 environment.validate_offer(offer,limits[offer["organizer"]])
     groups=(collectives.CollectiveReplay() if _collective_replay is None
-        else _collective_replay).refresh(dataset,tick,cutoff)
+        else _collective_replay).refresh(dataset,tick,cutoff,compact=_compact_governance)
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
@@ -175,18 +175,24 @@ class SocietyReplay:
     never accepts externally supplied derived state, and advances only after
     all observation materialization succeeds.
     """
-    def __init__(self):
+    def __init__(self,*,compact_governance=False):
         self._dataset=None
         self._observed=None
+        self._compact_governance=compact_governance
         self._collectives=collectives.CollectiveReplay()
         self._state=SocietyState()
 
-    def fork(self):
-        other=SocietyReplay()
+    def fork(self,*,compact_governance=None):
+        compact=self._compact_governance if compact_governance is None else compact_governance
+        other=SocietyReplay(compact_governance=compact)
         other._dataset=self._dataset
         other._observed=self._observed
         other._collectives=self._collectives.fork()
         other._state=self._state.fork()
+        if self._observed is not None and compact!=self._compact_governance:
+            groups=other._collectives.materialize(compact=compact)
+            other._observed={**self._observed,"collectives":groups,
+                "organization_network":collectives.organization_network(groups)}
         return other
 
     def observe(self,dataset,tick):
@@ -201,7 +207,8 @@ class SocietyReplay:
             raise ValueError("society replay requires a closed current journal head")
         staged=self._collectives.fork()
         state=self._state.refresh(dataset,tick,LAYERS,dataset._receipt_count)
-        observed=observe_society(dataset,tick,_collective_replay=staged,_state_replay=state)
+        observed=observe_society(dataset,tick,_collective_replay=staged,_state_replay=state,
+            _compact_governance=self._compact_governance)
         self._dataset=dataset
         self._observed=observed
         self._collectives=staged

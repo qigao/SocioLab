@@ -752,7 +752,7 @@ def _restore(config,provider,journal,evidence):
             raise ValueError("checkpoint active profiles do not match committed population")
         previous=frame["journal_hash"]
     observer._replay.validate_messages(evidence["bodies"])
-    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash,observer._replay.fork()
+    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash,observer._replay.fork(compact_governance=True)
 
 
 def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint=None,steps=None):
@@ -782,7 +782,7 @@ def _run_local_society(config,provider,received_at,publish,checkpoint,steps,inde
         bodies=archive
         rounds=[]
         initial_hash=journal.content_hash
-        replay=society.SocietyReplay()
+        replay=society.SocietyReplay(compact_governance=True)
     else:
         journal,retained=checkpoint
         people,retained_bodies,rounds,initial_hash,replay=_restore(config,provider,journal,retained)
