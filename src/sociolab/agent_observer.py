@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v17"
+SCHEMA="sociolab.agent-society-observation.v18"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -101,6 +101,8 @@ def _phenomena(graph,personal,previous,observed):
         joint=[]
         behavior_changes=[]
         for p in personal:
+            if p["actor"] not in old_by_actor:
+                continue
             prior=old_by_actor[p["actor"]]
             db=p["behavior"]-prior["behavior"]
             dd=p["cooperation_degree"]-prior["cooperation_degree"]
@@ -108,15 +110,21 @@ def _phenomena(graph,personal,previous,observed):
                 behavior_changes.append({"actor":p["actor"],"before":prior["behavior"],"after":p["behavior"]})
             if db and dd:
                 joint.append({"actor":p["actor"],"behavior_delta":db,"degree_delta":dd})
-        old_distance=old["behavior_pairwise_absolute_distance"]["sum"]
+        old_measure=old["behavior_pairwise_absolute_distance"]
+        # Compare mean absolute differences rather than raw sums when the
+        # number of observed pairs changes.
+        old_distance=old_measure["sum"]*pairs
+        current_distance=distance*old_measure["pair_count"]
         transitions={"component_splits":splits,"component_merges":merges,
             "articulation_gained":sorted(set(articulation)-set(old["articulation_points"])),
             "articulation_lost":sorted(set(old["articulation_points"])-set(articulation)),
             "isolated_gained":sorted(set(isolates)-set(old["isolated_actors"])),
             "isolated_lost":sorted(set(old["isolated_actors"])-set(isolates)),
             "behavior_changes":behavior_changes,"simultaneous_behavior_degree_changes":joint,
-            "behavior_dispersion_direction":"DECREASED" if distance<old_distance else
-                "INCREASED" if distance>old_distance else "UNCHANGED"}
+            "behavior_dispersion_direction":"DECREASED" if current_distance<old_distance else
+                "INCREASED" if current_distance>old_distance else "UNCHANGED",
+            "population_changes":([observed["population_transition"]]
+                if observed["population_transition"] is not None else [])}
         transitions.update(_organization_transitions(observed,previous,personal,behavior_changes))
     return {"state":state,"transitions":transitions,
         "component_meaning":"CONNECTED_COMPONENT_NOT_INFERRED_SOCIAL_COMMUNITY",
@@ -126,8 +134,8 @@ def _phenomena(graph,personal,previous,observed):
 def _frame(dataset,tick,records,previous):
     observed=society.observe_society(dataset,tick)
     actors=list(observed["relation"].persons)
-    if previous is not None and actors!=[p["actor"] for p in previous["personal"]]:
-        raise ValueError("society observer requires the fixed fictional actor roster")
+    if previous is not None and observed["population_transition"] is None and actors!=[p["actor"] for p in previous["personal"]]:
+        raise ValueError("population changed without an explicit closed boundary")
     # Source rounds are atomic in the society owner. A partial imported
     # tail is not a closed observation of every personal agent.
     states={key:[] for key in (society.BEHAVIOR,society.GOAL)}
@@ -162,7 +170,7 @@ def _frame(dataset,tick,records,previous):
         "organization_network":observed["organization_network"],
         "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous,observed),
         "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
-        "environment":observed["environment"],
+        "environment":observed["environment"],"population_transition":observed["population_transition"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
             "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
             for r in records]}

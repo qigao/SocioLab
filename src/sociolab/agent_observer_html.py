@@ -5,7 +5,7 @@ import json
 def render_society_html(report,*,live=False):
     # The viewer is a private fictional observation artifact. Escape JSON
     # for a script-data context, and render every supplied label as text.
-    if live and report["schema"]=="sociolab.society-scenario-observation.v10":
+    if live and report["schema"]=="sociolab.society-scenario-observation.v11":
         raise ValueError("scenario comparison is an offline observation artifact")
     payload=json.dumps(report,ensure_ascii=False,allow_nan=False,separators=(",",":"))
     payload=payload.replace("&","\\u0026").replace("<","\\u003c").replace(">","\\u003e")
@@ -47,7 +47,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <div class="metrics" id="metrics"></div><svg id="graph" viewBox="0 0 640 430" role="img" aria-label="Observed network at the selected tick"></svg><p class="muted" id="changes"></p><p class="muted" id="graph-status"></p></section>
 <section class="panel"><h2>Individual and joint evolution</h2><p id="node-detail"></p><svg id="trajectory" viewBox="0 0 640 270" role="img" aria-label="Selected person's observed behavior and cooperation degree"></svg><p class="muted">Aligned observed trajectories: declared behavior level and cooperation degree. Temporal association does not establish causality.</p></section>
 <section class="panel wide"><h2>Observed phenomena</h2><div class="scroll"><table><thead><tr><th>Observation</th><th>State / change</th></tr></thead><tbody id="phenomena"></tbody></table></div><div class="row"><label for="case-select">Research case</label><select id="case-select"></select><a id="case-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open exact evidence JSON</a></div><pre id="case-command"></pre><p class="muted">Connected components are not inferred communities. Articulation points describe connectivity, not social influence. Joint changes do not establish causation.</p></section>
-<section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><p id="environment-limits" class="muted"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
+<section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><p id="environment-limits" class="muted"></p><p id="population-transition" class="muted"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter / rule</th><th>State</th><th>Consents</th><th>Current members</th><th>Resource account</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
 <section class="panel wide"><h2>Organization network and agreements</h2><p class="muted">Green links: active bilateral agreements. Blue dashed links: personal membership. Purple links: alliance membership. Amber/red arrows: declared competition/conflict. Resource transfers are historical, not inferred obligations.</p><svg id="organizations-graph" viewBox="0 0 640 300" role="img" aria-label="Organizations and membership" style="width:100%;max-height:300px"></svg><div class="scroll"><table><thead><tr><th>Parties / purpose</th><th>Status</th><th>Transferred / authorized</th><th>Activation / end</th><th>Source evidence</th></tr></thead><tbody id="agreements"></tbody></table></div><h3>Competition and conflict</h3><div class="scroll"><table><thead><tr><th>Source → target / purpose</th><th>Relation</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="organization-stances"></tbody></table></div><h3>Multilateral alliances</h3><div class="scroll"><table><thead><tr><th>Purpose / parties</th><th>Status</th><th>Authorized / current members</th><th>Departure history</th><th>Evidence</th></tr></thead><tbody id="organization-alliances"></tbody></table></div><h3>Observed resource flows</h3><div class="scroll"><table><thead><tr><th>Source → target</th><th>Cumulative transferred units</th><th>Evidence</th></tr></thead><tbody id="organization-flows"></tbody></table></div><h3>Cross-organization joint activities</h3><div class="scroll"><table><thead><tr><th>Activity / parties</th><th>State / approvals</th><th>Reserved ceilings / actual charges</th><th>Attendance</th><th>Evidence</th></tr></thead><tbody id="joint-activities"></tbody></table></div></section>
 <section class="panel wide"><h2>Open membership admissions</h2><p class="muted">Applications and invitations need independent individual and organizational consent. Membership is not a personal cooperation edge.</p><div class="scroll"><table><thead><tr><th>Organization / person</th><th>Path</th><th>Status</th><th>Request / resolution</th><th>Evidence</th></tr></thead><tbody id="membership-admissions"></tbody></table></div></section>
@@ -63,9 +63,9 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <script>
 "use strict";
 const data=JSON.parse(document.getElementById("society-data").textContent);
-const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v10";
+const $=id=>document.getElementById(id), comparison=data.schema==="sociolab.society-scenario-observation.v11";
 let frames=comparison?data.scenarios[0].frames:data.frames;
-const actors=frames[0].personal.map(p=>p.actor), ns="http://www.w3.org/2000/svg";
+let actors=[];const ns="http://www.w3.org/2000/svg";
 const live=__SOCIETY_LIVE__;
 let index=live?frames.length-1:0, timer=null;
 const tick=$("tick"), actor=$("actor"), layer=$("layer"), filter=$("event-filter");
@@ -76,7 +76,13 @@ if(comparison){
  for(const [i,scenario] of data.scenarios.entries()){const option=document.createElement("option");option.value=String(i);option.textContent=scenario.run_id;$("scenario-focus").append(option)}
  $("scenario-focus").addEventListener("change",()=>{frames=data.scenarios[Number($("scenario-focus").value)].frames;caseSelectionTick=null;render()});
 }
-for(const name of actors){const option=document.createElement("option");option.value=name;option.textContent=name;actor.append(option)}
+function syncActors(){
+ const next=Array.from(new Set((comparison?data.scenarios.flatMap(s=>s.frames):frames).flatMap(f=>f.personal.map(p=>p.actor)))).sort();
+ if(JSON.stringify(next)===JSON.stringify(actors))return;
+ const prior=actor.value;actors=next;actor.replaceChildren();
+ for(const name of actors){const option=document.createElement("option");option.value=name;option.textContent=name;actor.append(option)}
+ if(actors.includes(prior))actor.value=prior;
+}
 function svg(parent,name,attrs={},value=null){const el=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(value!==null)el.textContent=value;parent.append(el);return el}
 function text(parent,x,y,value,attrs={}){return svg(parent,"text",{x,y,fill:"#edf2f8","font-size":12,...attrs},value)}
 function tableRow(parent,values){const tr=document.createElement("tr");for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td)}parent.append(tr)}
@@ -104,25 +110,26 @@ function drawGraph(frame){
  $("metrics").replaceChildren();metric("People",g.persons.length);metric("Edges",g.edges.length);metric("Activities",g.activities.length);
  const persistent=layer.value==="relation"||layer.value==="trust", d=layer.value==="trust"?frame.trust_changes:frame.relation_changes;
  $("changes").textContent=persistent?(d?(layer.value==="trust"?"Declared trust":"Cooperation")+" state since previous tick: +"+d.added.length+" / −"+d.removed.length+" / reweighted "+d.reweighted.length:"Initial relationship state."):"Events in this observation window only.";
- $("graph-status").textContent=g.status==="NO_WINDOW"?"No interaction window exists at tick zero.":(g.coverage_complete?"Complete declared coverage":"Incomplete coverage")+" · stable actor layout · event edges are not persistent ties";
+ $("graph-status").textContent=g.status==="NO_WINDOW"?"No interaction window exists at tick zero.":(g.coverage_complete?"Complete declared coverage":"Incomplete coverage")+" · active population · event edges are not persistent ties";
 }
 function drawTrajectory(frame){
  const root=$("trajectory"), focus=actor.value, row=frame.personal.find(p=>p.actor===focus);root.replaceChildren();
- $("node-detail").textContent=focus+" · declared behavior "+row.behavior+" · cooperation degree "+row.cooperation_degree+" · goal: "+row.goal;
+ $("node-detail").textContent=row?focus+" · declared behavior "+row.behavior+" · cooperation degree "+row.cooperation_degree+" · goal: "+row.goal:focus+" · not present at this tick";
  const past=frames.slice(0,index+1).map(f=>f.personal.find(p=>p.actor===focus));
  const count=frames.length, x=i=>50+560*i/Math.max(1,count-1), degreeMax=Math.max(1,actors.length-1);
  for(const band of [{label:"Behavior (0–4)",key:"behavior",max:4,top:32,color:"#69b3ed"},{label:"Degree (0–"+degreeMax+")",key:"cooperation_degree",max:degreeMax,top:155,color:"#67d3a4"}]){
   text(root,50,band.top-12,band.label,{"font-size":13});
   for(const fraction of [0,.5,1]){const y=band.top+80*(1-fraction);svg(root,"line",{x1:50,x2:610,y1:y,y2:y,stroke:"#344555"});text(root,42,y+4,Math.round(fraction*band.max),{"text-anchor":"end",fill:"#a6b5c6"})}
   const y=value=>band.top+80*(1-value/band.max);
-  svg(root,"polyline",{points:past.map((p,i)=>x(i)+","+y(p[band.key])).join(" "),fill:"none",stroke:band.color,"stroke-width":2.5});
-  svg(root,"circle",{cx:x(index),cy:y(row[band.key]),r:4,fill:band.color});
+  const points=past.map((p,i)=>p?x(i)+","+y(p[band.key]):null).filter(p=>p!==null);
+  if(points.length)svg(root,"polyline",{points:points.join(" "),fill:"none",stroke:band.color,"stroke-width":2.5});
+  if(row)svg(root,"circle",{cx:x(index),cy:y(row[band.key]),r:4,fill:band.color});
  }
  svg(root,"line",{x1:x(index),x2:x(index),y1:32,y2:236,stroke:"#a6b5c6","stroke-dasharray":"4 4"});text(root,50,260,"T"+frames[0].tick);text(root,610,260,"T"+frames[count-1].tick,{"text-anchor":"end"});
 }
 const caseKinds=["component_splits","component_merges","articulation_gained","articulation_lost",
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction",
- "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes"];
+ "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -172,12 +179,13 @@ function showPhenomena(frame){
   tableRow(body,["Behavior dispersion direction",change.behavior_dispersion_direction]);
   for(const p of change.behavior_changes)tableRow(body,["Behavior changed: "+p.actor,p.before+" → "+p.after]);
   for(const p of change.simultaneous_behavior_degree_changes)tableRow(body,["Joint observed change: "+p.actor,"behavior "+p.behavior_delta+", degree "+p.degree_delta]);
-  for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes"])
+  for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);
  }
 }
 function showInstitutions(frame){
  const body=$("institutions");body.replaceChildren();$("public-context").textContent=frame.public_context?"Public context: "+frame.public_context.description+" · "+frame.public_context.evidence_record_id:"No new public context recorded.";
+ $("population-transition").textContent=frame.population_transition?"Population boundary: entered "+(frame.population_transition.arrivals.join(", ")||"none")+" · departed "+(frame.population_transition.departures.join(", ")||"none")+" · "+frame.population_transition.evidence_record_ids.join(", "):"";
  $("environment-limits").textContent=frame.environment?"External institution ceilings: "+Object.entries(frame.environment.institution_limits).map(([id,v])=>id+" · "+v.resource_limit+" units / "+v.capacity_limit+" seats").join(" | ")+" · "+frame.environment.evidence_record_id:"No external institution ceilings recorded.";
  for(const p of frame.institutional)tableRow(body,[p.organizer+" / "+p.activity_type,p.status,p.attended.join(", ")+" ("+p.attended.length+"/"+p.invited.length+")",p.capacity,p.resource_used+" / "+p.resource_budget,p.resource_remaining,p.evidence_record_id]);
  for(const d of frame.institution_decisions)if(d.action==="decline")tableRow(body,[d.organizer,"Declined to offer","—","—","—","—",d.evidence_record_id]);
@@ -312,13 +320,13 @@ function drawScenarios(){
   const description=document.createElement("p");description.textContent=scenario.description;
   const network=document.createElementNS(ns,"svg");network.setAttribute("viewBox","0 0 640 430");network.setAttribute("role","img");network.setAttribute("aria-label","Observed network for "+scenario.run_id);
   card.append(title,description,network);grid.append(card);drawNetwork(network,f,"scenario-arrow-"+i);
-  const summary=document.createElement("p");summary.textContent="Edges "+g.edges.length+" · components "+state.components.length+" · "+actor.value+" behavior "+p.behavior+" · degree "+p.cooperation_degree;card.append(summary);
+  const summary=document.createElement("p");summary.textContent="Edges "+g.edges.length+" · components "+state.components.length+" · "+(p?actor.value+" behavior "+p.behavior+" · degree "+p.cooperation_degree:actor.value+" not present");card.append(summary);
   const distribution=document.createElement("p");distribution.textContent="Behavior distribution: "+state.behavior_distribution.map(b=>b.level+": "+b.count).join(" · ");card.append(distribution);
   const institutions=document.createElement("p");institutions.textContent=[...f.institutional.map(a=>a.organizer+": "+a.attended.length+" attending, "+a.resource_used+"/"+a.resource_budget+" resource units"),...f.institution_decisions.filter(a=>a.action==="decline").map(a=>a.organizer+": declined")].join(" · ")||"No institutional decisions";card.append(institutions);
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
-function render(){const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
+function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}
@@ -336,7 +344,7 @@ if(live){
    const response=await fetch("/updates?"+new URLSearchParams({after:String(after),anchor}),{cache:"no-store"});
    if(!response.ok)throw Error("Source rejected update (HTTP "+response.status+")");
    const update=await response.json();
-   if(update.schema!=="sociolab.agent-society-update.v10"||update.after!==after||update.anchor!==anchor||
+   if(update.schema!=="sociolab.agent-society-update.v11"||update.after!==after||update.anchor!==anchor||
       !Array.isArray(update.frames)||update.frames.some((f,i)=>f.tick!==after+i)||
       update.journal_hash!==(update.frames.length?update.frames[update.frames.length-1].journal_hash:anchor))
        throw Error("Observation prefix mismatch");

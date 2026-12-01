@@ -260,3 +260,15 @@ invitation alone never appears as an affiliation edge; a committed admission
 adds the membership edge, and withdrawal removes it. The same person may
 belong to multiple organizations with separate authorizations. No forecast,
 ranking, or causal attribution is introduced.
+
+
+### Dynamic population boundaries (S2b.6c.1)
+
+Population transition frames show entrants and departures, active roster and
+exact membership evidence. All earlier graph frames remain anchored to their
+receipt prefix. A person's trajectory starts at admission and stops at exit;
+absence is not zero behavior. Population changes are selectable unranked
+phenomena through the existing case/discover API and live timeline. The
+organization resolver releases memberships and stale authority without
+fabricating personal withdrawal decisions. Previously approved activity
+settlement must precede a population-only boundary.
