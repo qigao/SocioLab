@@ -6597,6 +6597,44 @@ class AgentSocietyTest(unittest.TestCase):
                     [left["members"],right["members"]])
                 self.assertEqual([g["status"] for g in steps[-1]["organizations"]],
                     [end_groups[key]["status"] for key in ids])
+                # Validate the same actual pair without requiring another
+                # continuation or a specific survival outcome in new runs.
+                histories={key:set() for key in ids}
+                by_tick={f["tick"]:f for f in branch_frames}
+                for step in steps:
+                    observation=by_tick[step["tick"]]
+                    actual={g["proposal_record_id"]:g for g in observation["collectives"]}
+                    active={p["actor"] for p in observation["personal"]}
+                    rosters=[]
+                    for party in step["organizations"]:
+                        key=party["id"]
+                        group=actual[key]
+                        current=set(group["members"])
+                        histories[key].update(current)
+                        rosters.append(current)
+                        self.assertEqual(party["historical_members"],sorted(histories[key]))
+                        self.assertEqual(party["former_members"],sorted((histories[key]-current)&active))
+                        for field in ("proposer","proposed_tick","formed_tick","closed_tick","consents",
+                                "response_records","charter","activity_rule","constitution_record_id",
+                                "constitution_history","treasury"):
+                            self.assertEqual(party[field],group[field])
+                        self.assertEqual(party["norm_authorities"],[r for r in
+                            observation["phenomena"]["state"]["norm_institutionalizations"]
+                            if r["organization"]==key])
+                    a,b=rosters
+                    self.assertEqual(step["roster_overlap"],{"shared":sorted(a&b),
+                        "left_only":sorted(a-b),"right_only":sorted(b-a),
+                        "identical_nonempty":bool(a) and a==b})
+                self.assertTrue(steps[0]["roster_overlap"]["identical_nonempty"])
+                self.assertFalse(steps[-1]["roster_overlap"]["identical_nonempty"])
+                print("AGENT_WORKSPACE_OVERLAPPING_ORGANIZATIONS_JSON="+json.dumps({
+                    "run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                    "case_hash":item["case_hash"],"organizations":ids,
+                    "steps":[{"tick":s["tick"],"anchor":s["anchor"],
+                        "organizations":s["organizations"],"roster_overlap":s["roster_overlap"],
+                        "membership_changes":s["membership_changes"],"governance":s["governance"],
+                        "member_relationships":s["member_relationships"]}
+                        for s in steps]},sort_keys=True),flush=True)
             adoption=next(((f,r) for f in branch_frames[1:]
                 for r in f["phenomena"]["transitions"]["norm_institutionalization_changes"]
                 if r["phase"]=="institutional_state" and r["after"]["governing"]
@@ -7514,6 +7552,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("Open membership admissions",html)
         self.assertIn("Organization pair evolution",html)
         self.assertIn("Organization pair evolution sequence",html)
+        self.assertIn("Former members of this organization",html)
         self.assertIn("--kind organization_sequence",html)
         summary={"actual_model_inference":False,"ticks":[f["tick"] for f in frames],
             "studio_members":[group(t,"studio")["members"] for t in range(1,23)],
