@@ -7,14 +7,20 @@ social world, infer relationships, or order simultaneous actions causally.
 from __future__ import annotations
 
 from collections import ChainMap
+from collections.abc import Mapping
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import RLock
+from weakref import finalize
 import json
 import math
 import re
+import sqlite3
 
 from ._json import unique_object
 from . import relation_blocks as blocks
@@ -817,23 +823,146 @@ def _validate_dataset(value: object):
     return previous_receipt, records_by_id, latest, entities, identities
 
 
-@dataclass(frozen=True, init=False)
+def _close_receipt_file(db, directory):
+    try:
+        db.close()
+    finally:
+        directory.cleanup()
+
+
+class _DiskReceiptFile:
+    """Private derived append-only receipt storage, shared by immutable prefixes.
+
+    The durable society store remains the authority. Historical snapshots
+    restrict all reads to their admitted cutoff. Appending to an older
+    snapshot copies only that exact prefix into a separate private file.
+    """
+
+    PAGE_SIZE = 64
+
+    def __init__(self):
+        directory = TemporaryDirectory(prefix="sociolab-journal-")
+        self.path = Path(directory.name) / "receipts.sqlite3"
+        self._db = sqlite3.connect(str(self.path), check_same_thread=False)
+        self._cleanup = finalize(self, _close_receipt_file, self._db, directory)
+        self._lock = RLock()
+        self._count = 0
+        self._db.execute("PRAGMA cache_size=-2048")
+        self._db.execute("PRAGMA temp_store=FILE")
+        self._db.executescript("""
+            CREATE TABLE receipts (
+                seq INTEGER PRIMARY KEY,
+                record_id TEXT NOT NULL UNIQUE,
+                source_system TEXT NOT NULL,
+                fact_id TEXT NOT NULL,
+                canonical TEXT NOT NULL
+            );
+            CREATE INDEX receipt_fact ON receipts(source_system,fact_id,seq);
+        """)
+
+    @staticmethod
+    def encode(record):
+        return (record["ingest_seq"], record["record_id"], *_fact_key(record),
+                _canonical_json(record))
+
+    def rows(self, after, cutoff):
+        while after < cutoff:
+            with self._lock:
+                page = self._db.execute(
+                    "SELECT seq,record_id,source_system,fact_id,canonical FROM receipts "
+                    "WHERE seq>? AND seq<=? ORDER BY seq LIMIT ?",
+                    (after, cutoff, self.PAGE_SIZE)).fetchall()
+            if not page:
+                raise ValueError("admitted receipt file is missing its committed prefix")
+            yield from page
+            after = page[-1][0]
+
+    def one(self, sql, parameters):
+        with self._lock:
+            return self._db.execute(sql, parameters).fetchone()
+
+    def query(self, sql, parameters):
+        with self._lock:
+            cursor = self._db.execute(sql, parameters)
+        try:
+            while True:
+                with self._lock:
+                    page = cursor.fetchmany(self.PAGE_SIZE)
+                if not page:
+                    break
+                yield from page
+        finally:
+            with self._lock:
+                cursor.close()
+
+    def append(self, cutoff, rows, count):
+        with self._lock:
+            target = self
+            if cutoff != self._count:
+                target = _DiskReceiptFile()
+                with target._db:
+                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?)",
+                                           self.rows(0, cutoff))
+                target._count = cutoff
+            with target._db:
+                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?)", rows)
+            target._count = cutoff + count
+            return target
+
+
+class _ReceiptIndex(Mapping):
+    """Read-only receipt-ID or latest-fact lookup at an immutable cutoff."""
+
+    def __init__(self, backing, cutoff, *, facts=False):
+        self._backing = backing
+        self._cutoff = cutoff
+        self._facts = facts
+
+    def __getitem__(self, key):
+        if self._facts:
+            row = self._backing.one(
+                "SELECT canonical FROM receipts WHERE source_system=? AND fact_id=? "
+                "AND seq<=? ORDER BY seq DESC LIMIT 1", (*key, self._cutoff))
+        else:
+            row = self._backing.one(
+                "SELECT canonical FROM receipts WHERE record_id=? AND seq<=?",
+                (key, self._cutoff))
+        if row is None:
+            raise KeyError(key)
+        return json.loads(row[0])
+
+    def __iter__(self):
+        if self._facts:
+            yield from self._backing.query(
+                "SELECT source_system,fact_id FROM receipts WHERE seq<=? "
+                "GROUP BY source_system,fact_id ORDER BY MIN(seq)", (self._cutoff,))
+        else:
+            for key, in self._backing.query(
+                    "SELECT record_id FROM receipts WHERE seq<=? ORDER BY seq", (self._cutoff,)):
+                yield key
+
+    def __len__(self):
+        if not self._facts:
+            return self._cutoff
+        return self._backing.one(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM receipts WHERE seq<=? "
+            "GROUP BY source_system,fact_id)", (self._cutoff,))[0]
+
+
+@dataclass(frozen=True, init=False, eq=False)
 class EventDataset:
     """Immutable journal with fresh public dictionaries on every read."""
 
-    _canonical: str
+    _canonical: str | None
     _dataset_id: str
     _origin: str
     _source_revision: str
     _clock_json: str
 
     def __init__(self, value: dict[str, object]):
-        # Simulation journals own their admitted receipt indexes. Detach
-        # caller-owned records before retaining them; general external
-        # observation journals keep the independent full admission path.
+        # Independently validate imported input. The tick-simulation path
+        # retains disk rows, not caller-owned dictionaries or a full string.
         simulation = type(value) is dict and value.get("origin") == "simulation_export"
-        if simulation:
-            value = deepcopy(value)
         admission = _validate_dataset(value)
         self._initialize_admitted(value, admission if simulation and
                                   value["clock"]["kind"] == "ticks" else None)
@@ -843,15 +972,29 @@ class EventDataset:
         object.__setattr__(self, "_origin", value["origin"])
         object.__setattr__(self, "_source_revision", value["source_revision"])
         object.__setattr__(self, "_clock_json", _canonical_json(value["clock"]))
-        canonical = _canonical_json(value)
-        # Sorted canonical v1 JSON places records before schema and
-        # source_revision. Keep SHA-256 state just before the closing array;
-        # finalizing a copy with the unchanged envelope suffix preserves the
-        # exact public hash, including UTF-8 data and an empty journal.
         suffix = '],"schema":' + _canonical_json(value["schema"]) + \
             ',"source_revision":' + _canonical_json(value["source_revision"]) + '}'
-        prefix_hash = sha256(canonical[:-len(suffix)].encode("utf-8")) if admission is not None else None
-        self._set_canonical(canonical, suffix, len(value["records"]), admission, prefix_hash)
+        if admission is None:
+            object.__setattr__(self, "_disk", None)
+            self._set_canonical(_canonical_json(value), suffix, len(value["records"]), None, None)
+            return
+        # The sorted v1 canonical envelope and SHA-256 remain identical,
+        # but neither the full string nor historical ID/fact maps are retained.
+        header = {key: value[key] for key in ("clock", "dataset_id", "origin")}
+        prefix_hash = sha256((_canonical_json(header)[:-1] + ',"records":[').encode("utf-8"))
+        backing = _DiskReceiptFile()
+        def encoded_rows():
+            for i, record in enumerate(value["records"]):
+                row = backing.encode(record)
+                if i:
+                    prefix_hash.update(b",")
+                prefix_hash.update(row[-1].encode("utf-8"))
+                yield row
+        backing.append(0, encoded_rows(), len(value["records"]))
+        object.__setattr__(self, "_disk", backing)
+        previous, _, _, entities, identities = admission
+        self._set_canonical(None, suffix, len(value["records"]),
+                            (previous, entities, identities), prefix_hash)
 
     def _set_canonical(self, canonical, suffix, count, admission, prefix_hash):
         if prefix_hash is None:
@@ -876,9 +1019,28 @@ class EventDataset:
                 "origin": self.origin, "source_revision": self.source_revision,
                 "clock": self.clock}
 
+    def __eq__(self, other):
+        if not isinstance(other, EventDataset):
+            return NotImplemented
+        return (self._receipt_count == other._receipt_count and
+                self.content_hash == other.content_hash and self._extends(other))
+
+    def __hash__(self):
+        return hash(self.content_hash)
+
     def _extends(self, previous):
-        """Compare the exact canonical receipt prefix, not parsed value equality."""
-        if self._receipt_count < previous._receipt_count or self._hash_suffix != previous._hash_suffix:
+        """Compare exact canonical receipts, with a shared immutable-file fast path."""
+        if self._receipt_count < previous._receipt_count or self._header() != previous._header():
+            return False
+        if self._disk is not None:
+            if self._disk is previous._disk:
+                return True
+            if previous._disk is None:
+                return False
+            cutoff = previous._receipt_count
+            return all(left[-1] == right[-1] for left, right in zip(
+                self._disk.rows(0, cutoff), previous._disk.rows(0, cutoff), strict=True))
+        if previous._disk is not None:
             return False
         prefix = previous._canonical[:-len(previous._hash_suffix)]
         return self._canonical.startswith(prefix) and (
@@ -886,6 +1048,13 @@ class EventDataset:
 
     def _iter_receipts_after(self, previous=None):
         """Decode an admitted prefix or suffix one canonical record at a time."""
+        if self._disk is not None:
+            if previous is not None and not self._extends(previous):
+                raise ValueError("journal does not extend the exact committed prefix")
+            cutoff = 0 if previous is None else previous._receipt_count
+            for row in self._disk.rows(cutoff, self._receipt_count):
+                yield json.loads(row[-1])
+            return
         if previous is None:
             # Canonical sorted v1 envelope: clock, dataset_id, origin,
             # records, schema, source_revision.
@@ -920,9 +1089,9 @@ class EventDataset:
             raise ValueError("incremental receipt admission requires an admitted tick simulation journal")
         if not receipts:
             return self
-        previous, old_ids, old_latest, old_entities, old_identities = self._admission
-        by_id = ChainMap({}, old_ids)
-        latest = ChainMap({}, old_latest)
+        previous, old_entities, old_identities = self._admission
+        by_id = ChainMap({}, _ReceiptIndex(self._disk, self._receipt_count))
+        latest = ChainMap({}, _ReceiptIndex(self._disk, self._receipt_count, facts=True))
         entities, identities = dict(old_entities), dict(old_identities)
         clock = self.clock
         encoded = []
@@ -930,19 +1099,21 @@ class EventDataset:
             record = deepcopy(supplied)
             previous, entities, identities = _accept_receipt(
                 record, clock, seq, previous, by_id, latest, entities, identities)
-            encoded.append(_canonical_json(record))
-        tail = ("," if self._receipt_count else "") + ",".join(encoded)
+            encoded.append(self._disk.encode(record))
         prefix_hash = self._prefix_hash.copy()
-        prefix_hash.update(tail.encode("utf-8"))
-        suffix = self._hash_suffix
-        canonical = self._canonical[:-len(suffix)] + tail + suffix
-        admission = (previous, {**old_ids, **by_id.maps[0]},
-                     {**old_latest, **latest.maps[0]}, entities, identities)
+        for i, row in enumerate(encoded):
+            if self._receipt_count or i:
+                prefix_hash.update(b",")
+            prefix_hash.update(row[-1].encode("utf-8"))
+        # Validate and hash the entire new batch before changing the backing
+        # file. Existing snapshots have immutable receipt cutoffs.
+        backing = self._disk.append(self._receipt_count, encoded, len(encoded))
         updated = object.__new__(EventDataset)
         for name in ("_dataset_id", "_origin", "_source_revision", "_clock_json"):
             object.__setattr__(updated, name, getattr(self, name))
-        updated._set_canonical(canonical, suffix, self._receipt_count + len(encoded),
-                               admission, prefix_hash)
+        object.__setattr__(updated, "_disk", backing)
+        updated._set_canonical(None, self._hash_suffix, self._receipt_count + len(encoded),
+                               (previous, entities, identities), prefix_hash)
         return updated
 
     @classmethod
@@ -965,11 +1136,23 @@ class EventDataset:
     def clock(self) -> dict[str, object]:
         return json.loads(self._clock_json)
 
+    def _receipt_at(self, seq):
+        if not 1 <= seq <= self._receipt_count:
+            raise ValueError("receipt position must identify an admitted record")
+        if self._disk is not None:
+            row = self._disk.one("SELECT canonical FROM receipts WHERE seq=?", (seq,))
+            return json.loads(row[0])
+        return self.records[seq - 1]
+
     @property
     def records(self) -> tuple[dict[str, object], ...]:
+        if self._disk is not None:
+            return tuple(self._iter_receipts_after())
         return tuple(self.to_dict()["records"])
 
     def to_dict(self) -> dict[str, object]:
+        if self._disk is not None:
+            return {**self._header(), "records": list(self._iter_receipts_after())}
         return json.loads(self._canonical)
 
     @property
@@ -1018,7 +1201,7 @@ def ingest_records(dataset: EventDataset, raw_records: list[dict[str, object]], 
     _utc_time(received_at)
     incremental = dataset._admission is not None
     if incremental:
-        known = ChainMap({}, dataset._admission[1])
+        known = ChainMap({}, _ReceiptIndex(dataset._disk, dataset._receipt_count))
     else:
         value = dataset.to_dict()
         known = {record["record_id"]: record for record in value["records"]}

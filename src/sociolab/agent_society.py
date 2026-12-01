@@ -198,7 +198,7 @@ class SocietyReplay:
                 raise ValueError("society replay requires the exact append-only journal prefix")
             if dataset._receipt_count==self._dataset._receipt_count and tick==self._observed["tick"]:
                 return deepcopy(self._observed)
-        if not dataset.records or dataset.records[-1]["occurred_at"]!=tick:
+        if not dataset._receipt_count or dataset._receipt_at(dataset._receipt_count)["occurred_at"]!=tick:
             raise ValueError("society replay requires a closed current journal head")
         staged=self._collectives.fork()
         state=self._state.refresh(dataset.records,tick,LAYERS)
@@ -353,7 +353,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     policy runs during this boundary; existing approved activities must first
     execute in a normal round. No synthetic withdrawal votes or graph writes.
     """
-    tick=max(r["occurred_at"] for r in dataset.records)+1
+    tick=dataset._receipt_at(dataset._receipt_count)["occurred_at"]+1
     replay=SocietyReplay() if _replay is None else _replay
     before=replay.observe(dataset,tick-1)
     known,active=replay.roster()
@@ -417,8 +417,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export"
             or dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
         raise ValueError("agent society requires its own fictional simulation journal")
-    records=dataset.records
-    before_tick=records[-1]["occurred_at"]
+    before_tick=dataset._receipt_at(dataset._receipt_count)["occurred_at"]
     tick=before_tick+1
     replay=SocietyReplay() if _replay is None else _replay
     before=replay.observe(dataset,before_tick)

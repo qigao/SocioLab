@@ -164,7 +164,7 @@ def _frame(dataset,tick,records,previous,replay):
         degree[edge["target"]]+=1
     personal=[{"actor":a,"behavior":observed["behavior"][a],"goal":observed["goals"][a],
         "cooperation_degree":degree[a]} for a in actors]
-    return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
+    return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":dataset._receipt_count,
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],
         "organization_network":observed["organization_network"],

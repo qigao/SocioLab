@@ -1039,3 +1039,25 @@ EventDataset, organization and personal state, message bodies and
 complete explicit evidence export still retain history, and the 255-round
 limit remains. SQLite ranking may still scan the selected subject's
 historical items. No claim of constant total runtime or indefinite execution.
+
+
+### S2b.6d.3d.3 — disk-backed admitted simulation journal
+
+Tick simulation EventDataset instances now share a private temporary SQLite
+receipt file. The canonical record bytes and record-ID/latest-fact lookup
+indexes live on disk, with bounded cursor pages and a page-cache target.
+The immutable snapshot carries only its receipt cutoff, metadata, hash
+context, and entity/identity state. Ordinary linear append reuses the file;
+an append to a historical cutoff copies that prefix into a separate file,
+not into a Python list. Each batch is admitted with the same shared validator
+before the derived file transaction is published. Historical snapshots and
+siblings remain isolated, including revised facts. External/general journal
+admission remains on its existing representation. Public Journal JSON and
+SHA-256, evidence, and durable SQLite schema v2 are unchanged.
+
+The private file is released with the last referencing snapshot. It is a
+derived representation, not a second durable authority. Explicit full
+exports and independent external input validation still materialize complete
+history. Society and collective replay still retain historical state and
+some paths still request complete receipt lists. The change does not prove
+a hard memory bound for the entire process or remove the 255-round horizon.
