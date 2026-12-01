@@ -52,6 +52,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 <section class="panel wide"><h2>Organization pair evolution sequence</h2><p class="muted">Choose two organizations formed at the baseline. Follow the committed pair layers, membership and individual changes through quiet rounds and dissolution; no cause is inferred.</p><div class="row"><label for="organization-sequence-start">Baseline tick</label><input id="organization-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="organization-sequence-pair">Organization pair</label><select id="organization-sequence-pair"></select><a id="organization-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="organization-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Organizations and members</th><th>Observed pair layers</th><th>Member state and changes</th></tr></thead><tbody id="organization-sequence-steps"></tbody></table></div><pre id="organization-sequence-command"></pre></section>
 <section class="panel wide"><h2>Norm persistence and institutional evolution</h2><p class="muted">Choose a norm observed by the selected end tick and a baseline. Silence, expressed support and governing authority are independent observations. Quiet rounds do not expire a norm.</p><div class="row"><label for="norm-sequence-start">Baseline tick</label><input id="norm-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="norm-sequence-root">Norm</label><select id="norm-sequence-root"></select><a id="norm-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="norm-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Reception / latest expressed positions</th><th>New communication</th><th>Governing authority / realized feedback</th></tr></thead><tbody id="norm-sequence-steps"></tbody></table></div><pre id="norm-sequence-command"></pre></section>
 <section class="panel wide"><h2>Cross-layer evolution sequence</h2><p class="muted">Select a realized cross-layer change and a historical interval with at least one later observation. Follow its exact relationship endpoints, organization context and linked institutional feedback. Other incident changes are context, not evidence of a causal loop.</p><div class="row"><label for="cross-sequence-start">Baseline tick</label><input id="cross-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="cross-sequence-seed">Observed change</label><select id="cross-sequence-seed"></select><a id="cross-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="cross-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Endpoint behavior / relationship</th><th>Organization / authority context</th><th>Actual changes</th></tr></thead><tbody id="cross-sequence-steps"></tbody></table></div><pre id="cross-sequence-command"></pre></section>
+<section class="panel wide"><h2>Macro structure evolution</h2><p class="muted">Select a realized structural change. Follow actual overlap through mergers, splits and reorganization. Disappearance ends the tracked structure; later similar structures are not automatically its descendants.</p><div class="row"><label for="structure-sequence-start">Baseline tick</label><input id="structure-sequence-start" type="number" min="0" max="0" value="0" step="1"><label for="structure-sequence-seed">Structural seed</label><select id="structure-sequence-seed"></select><a id="structure-sequence-link" hidden target="_blank" rel="noopener" style="color:var(--blue)">Open interval evidence JSON</a></div><p id="structure-sequence-status"></p><div class="scroll"><table><thead><tr><th>Tick</th><th>Observed structures</th><th>Structural change</th><th>Member context</th></tr></thead><tbody id="structure-sequence-steps"></tbody></table></div><pre id="structure-sequence-command"></pre></section>
 <section class="panel wide"><h2>Institutions and resources</h2><p id="public-context"></p><p id="environment-limits" class="muted"></p><p id="population-transition" class="muted"></p><div class="scroll"><table><thead><tr><th>Organizer / activity</th><th>Status</th><th>Attended / invited</th><th>Capacity</th><th>Resource used / budget</th><th>Remaining</th><th>Source evidence</th></tr></thead><tbody id="institutions"></tbody></table></div></section>
 <section class="panel wide"><h2>Voluntary collectives</h2><p class="muted">Explicit commitments; no inferred membership or automatic cooperation.</p><div class="scroll"><table><thead><tr><th>Group / charter / rule</th><th>State</th><th>Consents</th><th>Current members</th><th>Resource account</th><th>Proposal / evidence</th></tr></thead><tbody id="collectives"></tbody></table></div></section>
 <section class="panel wide"><h2>Organization network and agreements</h2><p class="muted">Green links: active bilateral agreements. Blue dashed links: personal membership. Purple links: alliance membership. Amber/red arrows: declared competition/conflict. Resource transfers are historical, not inferred obligations.</p><svg id="organizations-graph" viewBox="0 0 640 300" role="img" aria-label="Organizations and membership" style="width:100%;max-height:300px"></svg><div class="scroll"><table><thead><tr><th>Parties / purpose</th><th>Status</th><th>Transferred / authorized</th><th>Activation / end</th><th>Source evidence</th></tr></thead><tbody id="agreements"></tbody></table></div><h3>Competition and conflict</h3><div class="scroll"><table><thead><tr><th>Source → target / purpose</th><th>Relation</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="organization-stances"></tbody></table></div><h3>Multilateral alliances</h3><div class="scroll"><table><thead><tr><th>Purpose / parties</th><th>Status</th><th>Authorized / current members</th><th>Departure history</th><th>Evidence</th></tr></thead><tbody id="organization-alliances"></tbody></table></div><h3>Observed resource flows</h3><div class="scroll"><table><thead><tr><th>Source → target</th><th>Cumulative transferred units</th><th>Evidence</th></tr></thead><tbody id="organization-flows"></tbody></table></div><h3>Cross-organization joint activities</h3><div class="scroll"><table><thead><tr><th>Activity / parties</th><th>State / approvals</th><th>Reserved ceilings / actual charges</th><th>Attendance</th><th>Evidence</th></tr></thead><tbody id="joint-activities"></tbody></table></div></section>
@@ -534,6 +535,73 @@ function showCrossLayerSequence(frame){
  command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
   " --kind cross_layer_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
+function showStructureSequence(frame){
+ const input=$("structure-sequence-start"),select=$("structure-sequence-seed"),body=$("structure-sequence-steps"),
+  link=$("structure-sequence-link"),command=$("structure-sequence-command"),status=$("structure-sequence-status");
+ const minimum=frames[0].tick,end=frame.tick;
+ input.min=minimum;input.max=Math.max(minimum,end-2);input.disabled=end-minimum<2;
+ let start=Number(input.value);
+ if(!Number.isInteger(start)||start<minimum||start>Number(input.max)){start=minimum;input.value=String(start)}
+ const interval=frames.slice(start-minimum,index+1),prior=select.value;
+ const kinds=["cooperation_circle_changes","organization_structure_changes"];
+ const seeds=interval.slice(1,-1).flatMap(f=>kinds.flatMap(kind=>
+  f.phenomena.transitions[kind].map((row,i)=>({f,kind,row,i})).filter(s=>s.row.after.length)));
+ select.replaceChildren();
+ for(const s of seeds){
+  const option=document.createElement("option");option.value=s.f.tick+":"+s.kind+":"+s.i;
+  option.textContent="T"+s.f.tick+" · "+(s.row.layer??"personal cooperation circle").replaceAll("_"," ")+" · "+s.row.kind+" · "+s.row.after.map(r=>r.members.join(", ")).join(" / ");
+  select.append(option);
+ }
+ if(Array.from(select.options).some(o=>o.value===prior))select.value=prior;
+ body.replaceChildren();link.hidden=true;command.textContent="";
+ select.disabled=!seeds.length||end-start<2;
+ if(select.disabled){status.textContent="Select an interval containing a structural seed and a later committed round.";return}
+ const seed=seeds[select.selectedIndex],layer=seed.row.layer??null,origin=seed.f.tick;
+ const roster=r=>JSON.stringify(r.members),members=rows=>rows.flatMap(r=>r.members);
+ const seedVertices=new Set(members([...seed.row.before,...seed.row.after]));
+ const tracked=new Set(),seen=new Set(),peopleSeen=new Set();
+ let ended=null;
+ for(const f of interval){
+  const state=f.phenomena.state,change=f.tick===start?null:f.phenomena.transitions;
+  const rows=layer===null?state.cooperation_circles:state.organization_structure[layer].components;
+  const selected=[];
+  if(f.tick===origin){
+   selected.push(seed.row);for(const row of seed.row.after)tracked.add(roster(row));
+  }else if(f.tick>origin&&tracked.size){
+   const previous=new Set(tracked);
+   for(const row of change[seed.kind]){
+    if(layer!==null&&row.layer!==layer)continue;
+    if(!row.before.some(b=>previous.has(roster(b))))continue;
+    selected.push(row);for(const b of row.before)tracked.delete(roster(b));
+    for(const a of row.after)tracked.add(roster(a));
+   }
+   if(!tracked.size)ended=f.tick;
+  }
+  const blocks=rows.filter(r=>tracked.has(roster(r)));
+  if(f.tick>=origin){
+   for(const v of members(blocks))seen.add(v);
+   for(const row of selected)for(const v of members([...row.before,...row.after]))seen.add(v);
+  }
+  const scope=f.tick<origin?seedVertices:seen;
+  const groups=layer===null?[]:f.collectives.filter(g=>scope.has(g.proposal_record_id));
+  const people=layer===null?new Set(scope):new Set(groups.flatMap(g=>g.members));
+  if(f.tick>=origin&&(ended===null||f.tick===ended))for(const a of people)peopleSeen.add(a);
+  const cohort=f.tick<origin?people:peopleSeen;
+  const personChanges=(change?.actor_evolution??[]).filter(r=>cohort.has(r.actor)).map(r=>({actor:r.actor,personal:r.personal_changes,stances:r.stance_changes}));
+  const phase=f.tick===start?"Baseline":f.tick<origin?"Before seed":f.tick===origin?"Seed":
+   ended===f.tick?"Disappeared":ended!==null?"After disappearance":selected.length?"Changed":"Unchanged";
+  tableRow(body,["T"+f.tick+" · "+phase,blocks.map(b=>b.members.join(", ")+" ("+b.ties.length+" ties)").join(" / ")||"None",
+   selected.map(r=>r.kind).join(", ")||"No tracked structural transition",
+   f.personal.filter(p=>cohort.has(p.actor)).map(p=>p.actor+": "+p.behavior+" · "+p.goal).join(" / ")+
+    " · Member changes: "+JSON.stringify(personChanges)]);
+ }
+ status.textContent="T"+start+"–T"+end+" · seed T"+origin+(ended===null?" · tracked structures remain":" · ended T"+ended)+" · overlap, not identity";
+ if(comparison)return;
+ const item=select.selectedIndex,query=new URLSearchParams({tick:String(end),kind:"structure_sequence",index:String(item),anchor:frame.journal_hash,start_tick:String(start)});
+ link.href="/case?"+query;link.hidden=!live;
+ command.textContent="python -m sociolab society case <public-journal.json> --tick "+end+
+  " --kind structure_sequence --index "+item+" --start-tick "+start+" --anchor "+frame.journal_hash+" > phenomenon.json";
+}
 function showInstitutions(frame){
  const body=$("institutions");body.replaceChildren();$("public-context").textContent=frame.public_context?"Public context: "+frame.public_context.description+" · "+frame.public_context.evidence_record_id:"No new public context recorded.";
  $("population-transition").textContent=frame.population_transition?"Population boundary: entered "+(frame.population_transition.arrivals.join(", ")||"none")+" · departed "+(frame.population_transition.departures.join(", ")||"none")+" · "+frame.population_transition.evidence_record_ids.join(", "):"";
@@ -677,7 +745,7 @@ function drawScenarios(){
   const hash=document.createElement("p");hash.className="muted";hash.textContent="T"+f.tick+" · "+f.journal_hash;card.append(hash);
  }
 }
-function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInformationProfiles(f);showSequence(f);showOrganizationSequence(f);showNormSequence(f);showCrossLayerSequence(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
+function render(){syncActors();const f=frames[index];tick.value=index;$("tick-label").textContent=comparison?"Elapsed "+index+" / "+data.rounds+" · T"+f.tick:"T"+f.tick+" / T"+frames[frames.length-1].tick;if(comparison)drawScenarios();drawGraph(f);drawTrajectory(f);showPhenomena(f);caseOptions(f);showInformationProfiles(f);showSequence(f);showOrganizationSequence(f);showNormSequence(f);showCrossLayerSequence(f);showStructureSequence(f);showInstitutions(f);showCollectives(f);showOrganizations(f);showGovernance(f);showDialogue(f);showEvents(f);$("source").textContent="Receipt prefix "+f.receipt_cutoff+" · journal "+f.journal_hash+" · report "+(comparison?data.scenarios[Number($("scenario-focus").value)].report_hash:data.report_hash)+(comparison?" · comparison "+data.comparison_hash:"")}
 function pause(){if(timer!==null){clearInterval(timer);timer=null}$("play").textContent="Play"}
 function jump(i){index=Math.max(0,Math.min(frames.length-1,i));render()}
 function historyMode(){if(live)$("follow").checked=false}
@@ -685,7 +753,7 @@ $("prev").addEventListener("click",()=>{historyMode();pause();jump(index-1)});
 $("next").addEventListener("click",()=>{historyMode();pause();jump(index+1)});
 $("play").addEventListener("click",()=>{historyMode();if(timer!==null){pause();return}if(index===frames.length-1)jump(0);$("play").textContent="Pause";timer=setInterval(()=>{if(index===frames.length-1){pause();return}jump(index+1)},850)});
 tick.addEventListener("input",()=>{historyMode();pause();jump(Number(tick.value))});
-actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);$("case-select").addEventListener("change",selectCase);$("sequence-start").addEventListener("change",()=>showSequence(frames[index]));$("organization-sequence-start").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("organization-sequence-pair").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("norm-sequence-start").addEventListener("change",()=>showNormSequence(frames[index]));$("norm-sequence-root").addEventListener("change",()=>showNormSequence(frames[index]));$("cross-sequence-start").addEventListener("change",()=>showCrossLayerSequence(frames[index]));$("cross-sequence-seed").addEventListener("change",()=>showCrossLayerSequence(frames[index]));render();
+actor.addEventListener("change",render);layer.addEventListener("change",render);filter.addEventListener("change",render);$("case-select").addEventListener("change",selectCase);$("sequence-start").addEventListener("change",()=>showSequence(frames[index]));$("organization-sequence-start").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("organization-sequence-pair").addEventListener("change",()=>showOrganizationSequence(frames[index]));$("norm-sequence-start").addEventListener("change",()=>showNormSequence(frames[index]));$("norm-sequence-root").addEventListener("change",()=>showNormSequence(frames[index]));$("cross-sequence-start").addEventListener("change",()=>showCrossLayerSequence(frames[index]));$("cross-sequence-seed").addEventListener("change",()=>showCrossLayerSequence(frames[index]));$("structure-sequence-start").addEventListener("change",()=>showStructureSequence(frames[index]));$("structure-sequence-seed").addEventListener("change",()=>showStructureSequence(frames[index]));render();
 if(live){
  $("live-controls").hidden=false;
  $("follow").addEventListener("change",()=>{if($("follow").checked){pause();jump(frames.length-1)}});

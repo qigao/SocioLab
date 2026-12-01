@@ -2199,9 +2199,9 @@ class AgentSocietyTest(unittest.TestCase):
         overlapping=departed|{("B","D")}
         targets={1:initial,2:initial,3:initial|{("C","F")},4:initial,
             5:rearranged,6:rewired,8:overlapping,
-            9:overlapping-{("B","D"),("B","E"),("B","F")}}
+            9:overlapping-{("B","D"),("B","E"),("B","F")},10:set(),11:clique("CDGH"),12:clique("CDGH")}
 
-        for tick in range(1,10):
+        for tick in range(1,13):
             active=sorted(p["actor"] for p in report["frames"][-1]["personal"])
             if tick==7:
                 journal,audit,bodies=society.advance_population(journal,arrivals={},departures=["A"],
@@ -2258,7 +2258,35 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(fork.records,journals[4].records)
         self.assertEqual(inherited,{})
         self.assertFalse(lineage["future_source_records_inherited"])
-        self.assertIn("Cooperation circle",render_society_html(report))
+        selector={"tick":12,"kind":"structure_sequence","index":0,
+            "anchor":frames[12]["journal_hash"],"start_tick":0}
+        trajectory=experiments.select_phenomenon(journal,**selector)
+        trace=trajectory["observation"]
+        steps={s["tick"]:s for s in trace["steps"]}
+        self.assertEqual(trace["seed"]["tick"],1)
+        self.assertEqual(steps[1]["tracked_members"],list("ABCD"))
+        self.assertEqual(steps[2]["phase"],"unchanged")
+        self.assertEqual(steps[3]["structural_change_kinds"],["merged"])
+        self.assertEqual(steps[3]["tracked_members"],list(actors))
+        self.assertEqual(steps[4]["structural_change_kinds"],["split"])
+        self.assertEqual(steps[5]["structural_change_kinds"],["reorganized"])
+        self.assertEqual(steps[6]["structural_change_kinds"],["rewired"])
+        self.assertEqual(steps[7]["population_departures"],["A"])
+        self.assertEqual(steps[9]["tracked_members"],list("CDGH"))
+        self.assertEqual(trace["disappearance"],{"tick":10,"anchor":frames[10]["journal_hash"]})
+        self.assertEqual(steps[10]["phase"],"disappeared")
+        self.assertEqual(rosters(11),["CDGH"])
+        self.assertEqual(steps[11]["phase"],"after_disappearance")
+        self.assertEqual(steps[11]["structures"],[])
+        self.assertEqual(steps[12]["transition_indices"]["cooperation_circle_changes"],[])
+        clipped={**selector,"tick":9,"anchor":frames[9]["journal_hash"]}
+        self.assertEqual(experiments.select_phenomenon(journal,**clipped),
+            experiments.select_phenomenon(journals[9],**clipped))
+        with self.assertRaisesRegex(ValueError,"nonempty structural seed"):
+            experiments.select_phenomenon(journal,**{**selector,"index":9999})
+        html=render_society_html(report)
+        self.assertIn("Cooperation circle",html)
+        self.assertIn("--kind structure_sequence",html)
 
     def test_organization_formation_context_and_preproposal_experiment(self):
         from sociolab import agent_society as society,agent_experiments as experiments
@@ -3552,6 +3580,30 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertFalse(lineage["future_source_records_inherited"])
         with self.assertRaisesRegex(ValueError,"seed before the end tick"):
             experiments.select_phenomenon(journal,**{**selector,"index":9999})
+        macro_selector={"tick":10,"kind":"structure_sequence","index":0,
+            "anchor":frames[10]["journal_hash"],"start_tick":2}
+        macro=experiments.select_phenomenon(journal,**macro_selector)
+        trace=macro["observation"]
+        steps={s["tick"]:s for s in trace["steps"]}
+        self.assertEqual(trace["seed"]["layer"],"member_cooperation")
+        self.assertEqual(trace["seed"]["tick"],3)
+        self.assertEqual(steps[4]["structural_change_kinds"],["merged"])
+        self.assertEqual(set(steps[4]["tracked_members"]),set(ids))
+        self.assertEqual(steps[4]["transition_indices"]["cross_layer_evolution"],[0])
+        self.assertEqual(steps[5]["structural_change_kinds"],["split"])
+        self.assertEqual(steps[6]["structural_change_kinds"],["reorganized"])
+        self.assertEqual(steps[8]["structural_change_kinds"],["rewired"])
+        self.assertEqual(steps[9]["phase"],"disappeared")
+        self.assertEqual(steps[10]["phase"],"after_disappearance")
+        refs=steps[10]["transition_indices"]
+        self.assertEqual([frames[10]["phenomena"]["transitions"]["actor_evolution"][i]["actor"]
+            for i in refs["actor_evolution"]],["E","F"])
+        self.assertEqual(refs["relationship_changes"],[])
+        self.assertEqual(trace["disappearance"]["tick"],9)
+        fork,_,lineage=experiments.fork_phenomenon_experiment(journal,macro,
+            run_id="fictional-macro-structure-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[2].records)
+        self.assertFalse(lineage["future_source_records_inherited"])
         self.assertIn("--kind cross_layer_sequence",render_society_html(report))
         self.assertEqual(experiments.select_phenomenon(journals[6],**selection),case)
         fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,

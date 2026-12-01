@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v15"
+CASE="sociolab.society-phenomenon-case.v16"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -276,8 +276,111 @@ def _cross_layer_sequence(frames,start,tick,index):
         "steps":steps,"meaning":"OBSERVED_ORDERED_CROSS_LAYER_CONTEXT_NOT_CAUSAL_FEEDBACK_IDENTIFICATION"}
 
 
+def _structure_sequence(frames,start,tick,index):
+    """Follow observed structural overlap, never infer a persistent group identity."""
+    kinds=("cooperation_circle_changes","organization_structure_changes")
+    seeds=[(frame,kind,i,row) for frame in frames[start+1:tick] for kind in kinds
+        for i,row in enumerate(frame["phenomena"]["transitions"][kind]) if row["after"]]
+    if index>=len(seeds):
+        raise ValueError("structure sequence index must identify a nonempty structural seed before the end tick")
+    seed_frame,kind,seed_index,seed=seeds[index]
+    origin=seed_frame["tick"]
+    layer=None if kind=="cooperation_circle_changes" else seed["layer"]
+    def roster(row):
+        return tuple(row["members"])
+    def members(rows):
+        return {member for row in rows for member in row["members"]}
+    def ties(rows):
+        return {tuple(tie) for row in rows for tie in row["ties"]}
+    seed_vertices=members(seed["before"]+seed["after"])
+    tracked=set()
+    seen_vertices=set()
+    seen_people=set()
+    ended=None
+    steps=[]
+    for frame in frames[start:tick+1]:
+        at=frame["tick"]
+        state=frame["phenomena"]["state"]
+        canonical=state["cooperation_circles"] if layer is None else state["organization_structure"][layer]["components"]
+        current={roster(row):row for row in canonical}
+        change=frame["phenomena"]["transitions"] if at>start else None
+        selected=[]
+        prior_tracked=tracked.copy()
+        if at==origin:
+            selected=[seed_index]
+            tracked={roster(row) for row in seed["after"]}
+        elif at>origin and tracked:
+            # Each canonical transition partitions its adjacent blocks.
+            # Unchanged tracked blocks carry over without a synthetic event.
+            for i,row in enumerate(change[kind]):
+                if layer is not None and row["layer"]!=layer:
+                    continue
+                before={roster(b) for b in row["before"]}
+                if prior_tracked.intersection(before):
+                    selected.append(i)
+                    tracked.difference_update(before)
+                    tracked.update(roster(b) for b in row["after"])
+            if not tracked:
+                ended={"tick":at,"anchor":frame["journal_hash"]}
+        blocks=[current[key] for key in sorted(tracked)]
+        selected_rows=[] if change is None else [change[kind][i] for i in selected]
+        if at>=origin:
+            seen_vertices.update(members(blocks))
+            seen_vertices.update(v for row in selected_rows for v in members(row["before"]+row["after"]))
+        scope=seed_vertices if at<origin else seen_vertices
+        group_rows=[g for g in frame["collectives"] if layer is not None and g["proposal_record_id"] in scope]
+        affiliations=frame["organization_network"]["memberships"]
+        current_people=scope.copy() if layer is None else {a for g in group_rows for a in g["members"]}
+        if at>=origin and (ended is None or at==ended["tick"]):
+            seen_people.update(current_people)
+        people_scope=current_people if at<origin else seen_people
+        active={p["actor"] for p in frame["personal"]}
+        previous_active=set() if at==start else {p["actor"] for p in frames[at-1]["personal"]}
+        # Structural evidence and wider actor context are deliberately separate.
+        before_ties=ties([b for r in selected_rows for b in r["before"]])
+        after_ties=ties([b for r in selected_rows for b in r["after"]])
+        changed_ties=before_ties^after_ties
+        structural_edges=[]
+        if change is not None:
+            if layer is None:
+                structural_edges=[i for i,r in enumerate(change["relationship_changes"])
+                    if r["layer"]=="cooperation" and tuple(sorted((r["source"],r["target"]))) in changed_ties]
+            elif layer=="member_cooperation":
+                evidence=[r for row in selected_rows for p in row["pair_changes"] for r in p["relationship_changes"]
+                    if r["layer"]=="cooperation"]
+                structural_edges=[i for i,r in enumerate(change["relationship_changes"]) if r in evidence]
+        refs={} if change is None else {
+            kind:selected,
+            "relationship_changes":structural_edges,
+            "actor_evolution":[i for i,r in enumerate(change["actor_evolution"]) if r["actor"] in people_scope],
+            "organization_membership_changes":[i for i,r in enumerate(change["organization_membership_changes"])
+                if (layer is None and r["person"] in people_scope) or
+                    (layer is not None and r["organization"] in scope)],
+            "cross_layer_evolution":[i for i,r in enumerate(change["cross_layer_evolution"])
+                if set(r["transition_indices"]["relationship_changes"]).intersection(structural_edges)]}
+        steps.append({"tick":at,"anchor":frame["journal_hash"],
+            "phase":"baseline" if at==start else "before_seed" if at<origin else
+                "seed" if at==origin else "disappeared" if ended and ended["tick"]==at else
+                "after_disappearance" if ended else "changed" if selected else "unchanged",
+            "structures":blocks,"structural_change_kinds":[row["kind"] for row in selected_rows],
+            "tracked_members":sorted(members(blocks)),"historical_members":sorted(scope),
+            "changed_structural_ties":[list(t) for t in sorted(changed_ties)],
+            "personal":[p for p in frame["personal"] if p["actor"] in people_scope],
+            "affiliations":[r for r in affiliations if r["person"] in people_scope],
+            "organizations":[{"id":g["proposal_record_id"],"name":g["name"],"status":g["status"],
+                "members":g["members"],"constitution_record_id":g["constitution_record_id"]} for g in group_rows],
+            "population_arrivals":[] if at==start else sorted(people_scope&(active-previous_active)),
+            "population_departures":[] if at==start else sorted(people_scope&(previous_active-active)),
+            "transition_indices":refs})
+    return {"start_tick":start,"end_tick":tick,"seed":{"tick":origin,"anchor":seed_frame["journal_hash"],
+        "kind":kind,"index":seed_index,"layer":layer,"change":seed["kind"]},
+        "disappearance":ended,"steps":steps,
+        "meaning":"OBSERVED_STRUCTURAL_OVERLAP_AND_MEMBER_CONTEXT_NOT_PERSISTENT_IDENTITY_OR_CAUSAL_EFFECT"}
+
+
 SEQUENCES={"actor_sequence":_sequence,"organization_sequence":_organization_sequence,
-    "norm_sequence":_norm_sequence,"cross_layer_sequence":_cross_layer_sequence}
+    "norm_sequence":_norm_sequence,"cross_layer_sequence":_cross_layer_sequence,
+    "structure_sequence":_structure_sequence}
 
 
 def _case(report,tick,kind,index,anchor,*,start_tick=None):
