@@ -1624,3 +1624,42 @@ Migrate the existing timeline and extend the existing four-organization
 structure and open-membership fixtures, without another simulation,
 observer state owner, storage, model evaluation, dependency or CI
 workflow. Exact-head native CI required before merge.
+
+
+## S3f.24: Norm exchange and independent institutional evolution of a pair
+
+Based on merged [#235](https://github.com/qigao/SocioLab/pull/235)
+(`7478c969`), [native CI #268](https://github.com/qigao/SocioLab/actions/runs/46680189542)
+passed its deterministic agent society job; the bridge job was skipped.
+CI #267 had one incorrect test expectation: C rejoined Studio at T17
+while remaining a Library member. At T21 the shared-membership layer
+therefore changes from direct to inactive, whereas the formal and
+member-cooperation layers change from disconnected to inactive.
+The correction retains all production logic and fixture policies.
+
+The existing norm diffusion fixture records a norm relayed from B to C
+across organizations A and C at T4, followed by independent
+constitutional motions: A adopts it and C rejects its linked motion at
+T6. C later adopts a separately identified alternative through its own
+vote at T9. In the same history C joins G at T13 with an earlier receipt
+from T4, without a new delivery, and forwards the norm to H at T14 while
+belonging to both C and G. These are scripted fictional observations,
+not actual LLM inference or causal institutional transfer.
+
+Migrate the existing organization_sequence to case v29. For each
+canonical norm diffusion transition concerning the selected pair, retain
+the exact norm identity and transition index, complete before/after
+organization rows for both selected parties, actual deliveries with a
+cross-pair affiliation assignment at the preceding observation, and
+prior receipts carried into either organization on joining. A delivery
+is included once, even when it is also internal to a shared organization.
+A delivery to a third party is not a pair delivery. Retain independent
+motion outcomes, exposure, expression and governing status; neither a
+receipt nor a shared norm implies common institutional authority. Do
+not invent a transition at baseline or on a quiet observation. Reuse
+canonical public observations without exposing private message bodies.
+
+Migrate the existing timeline and extend the existing cross-organization
+norm fixture with exact historical cases for A/C and C/G. No new
+simulation, decision policy, state owner, storage, dependency, model
+evaluation or CI workflow. Exact-head native CI required before merge.
