@@ -44,20 +44,21 @@ The context byte ceiling is 32768, output budget 2048 tokens;
 these do not guarantee a particular tokenizer context length.
 Malformed, truncated or invalid decisions fail rather than repair,
 retry, truncate history or substitute another policy. The profile
-supports 2–64 fictional people, 1–16 institutions and 1–32 rounds.
+supports 2–64 fictional identities, up to 16 institutions and 1–255 rounds.
+The memory window remains explicitly bounded to 1–32 ticks.
 Model/runtime compatibility and actual speed are not yet established.
 
-The destination directory must not exist. The run writes
-`society.json` and `private-run.json` after initialization and after
-each successful round, using temporary files and atomic replacement
-of each file. Private evidence contains the explicit configuration,
-model-file fingerprint, request/response/decision hashes, round audit
-and retained message bodies. It does not retain reasoning text.
-The published journal advances only after writing corresponding
-private evidence. There is no cross-file transaction or crash-resume
-protocol; retain both files privately. An inference failure leaves the
-last successfully committed journal and its evidence. The observer
-does not load private message bodies.
+The destination directory must not exist for a new run. Each closed tick
+atomically replaces the authoritative private checkpoint.json, containing
+both the complete journal and private decision evidence, and then replaces
+society.json as a read-only observation projection. Private evidence contains
+configuration, model fingerprint, request/response/decision hashes, round
+audits and message bodies, never reasoning text. The observer loads only
+society.json. A process interruption between replacements leaves a valid
+checkpoint; resume verifies it and republishes only a missing or exact
+older closed journal prefix. Divergent projections are rejected. The writer
+holds a nonblocking OS-owned exclusive lock for the invocation. No claim of
+power-loss durability, incremental storage, or distributed writer support.
 
 From a second terminal after the initial journal appears:
 
@@ -837,3 +838,27 @@ v19, observer v18 and case/live v11: the same committed population and
 organization events are observed without regard to the decision source.
 A real local LLM execution, autonomous population scenarios with different
 policies, and long-lived execution remain separate from deterministic CI.
+
+
+### S2b.6d.1 — resumable long-horizon society
+
+Use --steps on society run to pause at an exact closed-round count, and
+society resume <run-directory> --port <port> --model <alias> --model-file
+<absolute-GGUF-path> [--steps N] to continue. Omit --steps to run to the
+original immutable configured horizon. Resume uses the exact retained
+configuration, provider identity, initial anchor, ordered per-round
+evidence hashes, decision-audit hashes and actual journal prefixes. The
+active personal roster and entrant personas are reconstructed from recorded
+population changes, not regenerated; message bodies remain content-bound.
+Existing approved activities and grants continue through the original
+resolver. Model or configuration mismatches and non-prefix publications
+fail before new decisions. No already-committed tick is sent to a provider.
+A failed uncommitted round can be attempted again on explicit resume; its
+unpublished model output is not considered a realized observation.
+The configured horizon is now bounded by the existing 256-frame observation
+budget (initial state plus 255 rounds). The 32-tick memory window and context
+byte budget remain unchanged. The checkpoint and public projection still
+rewrite the complete JSON on each commit; incremental event storage and
+longer/unbounded horizons are later work. Config/run v19 replace v18;
+journal and observer schemas are unchanged. Checkpoints detect inconsistent
+content, not malicious coordinated rewriting of all data and hashes.

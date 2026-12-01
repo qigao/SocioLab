@@ -6,19 +6,21 @@ are intentions, never graph writes, observations or empirical predictions.
 from copy import deepcopy
 from hashlib import file_digest,sha256
 import json
-import os
 from pathlib import Path
 
 from . import agent_society as society
 from . import agent_environment as environment
 from . import agent_population as population
+from . import agent_checkpoint as checkpoints
+from .agent_observer import MAX_TICKS,SocietyObserver
 from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v18"
-RUN="sociolab.agent-llm-run.v18"
-MAX_ROUNDS=32
+CONFIG="sociolab.agent-llm-society.v19"
+RUN="sociolab.agent-llm-run.v19"
+MAX_ROUNDS=MAX_TICKS-1
+MAX_MEMORY_TICKS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048
 SEED=20261130
@@ -609,8 +611,8 @@ def _configuration(config):
         raise ValueError("explicit fictional LLM society configuration required")
     society._text(config["run_id"],"run identity",128)
     if type(config["rounds"]) is not int or not 1<=config["rounds"]<=MAX_ROUNDS:
-        raise ValueError("one to thirty-two LLM society rounds required")
-    if type(config["memory_ticks"]) is not int or not 1<=config["memory_ticks"]<=MAX_ROUNDS:
+        raise ValueError(f"one to {MAX_ROUNDS} LLM society rounds required")
+    if type(config["memory_ticks"]) is not int or not 1<=config["memory_ticks"]<=MAX_MEMORY_TICKS:
         raise ValueError("explicit memory window must be between one and thirty-two ticks")
     if type(config["organization_advisor"]) is not bool:
         raise ValueError("explicit organization advisor boolean required")
@@ -679,24 +681,102 @@ def _configuration(config):
     return deepcopy(config)
 
 
-def run_local_society(config,provider,*,received_at=None,publish=None):
+def _restore(config,provider,journal,evidence):
+    """Admit exact committed state and rebuild active profiles without inference."""
+    fields={"schema","configuration","provider","initial_journal_hash","journal_hash",
+        "rounds","bodies","model_evaluation_required","causal_effect_identified","evidence_hash"}
+    if (type(evidence) is not dict or set(evidence)!=fields or evidence["schema"]!=RUN or
+            evidence["evidence_hash"]!=content_hash({k:v for k,v in evidence.items() if k!="evidence_hash"}) or
+            evidence["configuration"]!=config or evidence["provider"]!=provider.identity or
+            evidence["journal_hash"]!=journal.content_hash or evidence["model_evaluation_required"] is not False or
+            evidence["causal_effect_identified"] is not False):
+        raise ValueError("checkpoint evidence, configuration or provider identity mismatch")
+    report=SocietyObserver().refresh(journal)
+    frames=report["frames"]
+    rounds=evidence["rounds"]
+    if (type(rounds) is not list or len(rounds)!=len(frames)-1 or len(rounds)>config["rounds"] or
+            evidence["initial_journal_hash"]!=frames[0]["journal_hash"]):
+        raise ValueError("checkpoint rounds do not identify the closed journal")
+    people=deepcopy(config["personal_agents"])
+    initial=society.initialize_society(config["run_id"],
+        {a:{k:p[k] for k in ("behavior","goal")} for a,p in people.items()},
+        received_at=journal.records[0]["recorded_at"])
+    if initial.content_hash!=evidence["initial_journal_hash"]:
+        raise ValueError("checkpoint initialization does not match configuration")
+    previous=initial.content_hash
+    for tick,(round_,frame) in enumerate(zip(rounds,frames[1:]),1):
+        if (type(round_) is not dict or set(round_)!={"tick","journal_hash","decision_audit",
+                "inference_traces","population_decision","round_evidence_hash"} or
+                round_["tick"]!=tick or round_["journal_hash"]!=frame["journal_hash"] or
+                round_["round_evidence_hash"]!=content_hash({k:v for k,v in round_.items() if k!="round_evidence_hash"})):
+            raise ValueError("checkpoint round evidence does not match its journal anchor")
+        audit=round_["decision_audit"]
+        if (audit["tick"]!=tick or audit["previous_journal_hash"]!=previous or
+                audit["journal_hash"]!=frame["journal_hash"] or
+                audit["decision_hash"]!=content_hash({k:v for k,v in audit.items()
+                    if k not in {"decision_hash","journal_hash"}}) or
+                any(e["evidence_ref"]!=audit["decision_hash"] for e in frame["events"])):
+            raise ValueError("checkpoint decision audit does not bind committed events")
+        decision=round_["population_decision"]
+        transition=frame["population_transition"]
+        change=decision.get("change")
+        if decision["mode"]!=config["population"]["mode"]:
+            raise ValueError("checkpoint population decision mode mismatch")
+        if config["population"]["mode"]=="scheduled" and change!=config["population"]["schedule"].get(str(tick)):
+            raise ValueError("checkpoint population decision differs from configured schedule")
+        if transition is not None:
+            if (audit["kind"]!="population_transition" or type(change) is not dict or
+                    sorted(change["arrivals"])!=transition["arrivals"] or
+                    sorted(change["departures"])!=transition["departures"] or
+                    {a:{k:p[k] for k in ("behavior","goal")} for a,p in change["arrivals"].items()}!=audit["arrivals"] or
+                    sorted(change["departures"])!=audit["departures"]):
+                raise ValueError("checkpoint population decision does not match committed boundary")
+            for actor in change["departures"]:
+                del people[actor]
+            for actor,profile in change["arrivals"].items():
+                _personal_profile(profile)
+                people[actor]=deepcopy(profile)
+        elif audit["kind"]!="decisions" or change is not None and (change["arrivals"] or change["departures"]):
+            raise ValueError("checkpoint has an uncommitted population change")
+        if sorted(people)!=[p["actor"] for p in frame["personal"]]:
+            raise ValueError("checkpoint active profiles do not match committed population")
+        previous=frame["journal_hash"]
+    society._message_memory(journal,evidence["bodies"],people)
+    return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash
+
+
+def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint=None,steps=None):
     """Execute explicit LLM decisions, publish only fully committed rounds.
 
     The callback receives an immutable journal and copied private run
-    evidence. No policy is silently substituted after an inference error.
+    evidence. A checkpoint is (journal, evidence); steps limits this invocation
+    to closed rounds, without changing the immutable configured horizon.
+    No policy is silently substituted after an inference error.
     """
     config=_configuration(config)
     people,orgs=dict(config["personal_agents"]),config["social_agents"]
     ceilings={name:{k:p[k] for k in ("resource_limit","capacity_limit")} for name,p in orgs.items()}
     env=config["environment"]
     pop=config["population"]
-    journal=society.initialize_society(config["run_id"],
-        {a:{k:p[k] for k in ("behavior","goal")} for a,p in people.items()},received_at=received_at)
-    bodies={}
-    rounds=[]
+    if checkpoint is None:
+        journal=society.initialize_society(config["run_id"],
+            {a:{k:p[k] for k in ("behavior","goal")} for a,p in people.items()},received_at=received_at)
+        bodies={}
+        rounds=[]
+        initial_hash=journal.content_hash
+    else:
+        journal,retained=checkpoint
+        people,bodies,rounds,initial_hash=_restore(config,provider,journal,retained)
+    remaining=config["rounds"]-len(rounds)
+    if steps is None:
+        steps=remaining
+    elif type(steps) is not int or not 1<=steps<=remaining:
+        raise ValueError("step budget must fit the remaining configured rounds")
+    first_tick=len(rounds)+1
     def evidence():
         result={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),
-            "journal_hash":journal.content_hash,"rounds":deepcopy(rounds),"bodies":dict(bodies),
+            "initial_journal_hash":initial_hash,"journal_hash":journal.content_hash,
+            "rounds":deepcopy(rounds),"bodies":dict(bodies),
             "model_evaluation_required":False,"causal_effect_identified":False}
         result["evidence_hash"]=content_hash(result)
         return result
@@ -710,7 +790,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
             publish(journal,evidence())
     if publish is not None:
         publish(journal,evidence())
-    for tick in range(1,config["rounds"]+1):
+    for tick in range(first_tick,first_tick+steps):
         traces=[]
         start=max(0,tick-config["memory_ticks"])
         active_ceilings={a:{**p,"capacity_limit":min(p["capacity_limit"],len(people))}
@@ -799,28 +879,35 @@ def run_local_society(config,provider,*,received_at=None,publish=None):
     return journal,evidence()
 
 
-def run_local_society_directory(config,provider,output_directory):
-    """Publish a private journal and its decision evidence for live observation.
+def run_local_society_directory(config,provider,output_directory,*,steps=None,resume=False,received_at=None):
+    """One writer, one private checkpoint, one derived observation projection.
 
-    Each file is atomically replaced; there is no cross-file transaction or
-    crash-resume protocol. The society journal is the published observation
-    head and is replaced only after writing its corresponding private evidence.
+    A new run requires a new directory and explicit config. Resume requires
+    the retained configuration and exact provider identity, never reinference
+    of committed rounds. Steps is a closed-round pause budget.
     """
-    config=_configuration(config)
     directory=Path(output_directory)
-    directory.mkdir(mode=0o700)
-    def write(name,value):
-        path=directory/name
-        staging=directory/(name+".tmp")
-        with os.fdopen(os.open(staging,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),
-                "w",encoding="utf-8") as stream:
-            json.dump(value,stream,ensure_ascii=False,sort_keys=True,allow_nan=False)
-            stream.write("\n")
-        staging.replace(path)
-    def publish(journal,evidence):
-        write("private-run.json",evidence)
-        write("society.json",journal.to_dict())
-    journal,evidence=run_local_society(config,provider,publish=publish)
-    return {"dataset_id":journal.dataset_id,"completed_rounds":len(evidence["rounds"]),
-        "journal_hash":journal.content_hash,"evidence_hash":evidence["evidence_hash"],
-        "journal":str(directory/"society.json"),"private_evidence":str(directory/"private-run.json")}
+    if resume:
+        if config is not None or not directory.is_dir():
+            raise ValueError("resume requires an existing run directory and its retained configuration")
+    else:
+        config=_configuration(config)
+        directory.mkdir(mode=0o700)
+    with checkpoints.writer(directory):
+        checkpoint=checkpoints.load(directory) if resume else None
+        if resume:
+            config=checkpoint[1]["configuration"]
+        first=True
+        def publish(journal,evidence):
+            nonlocal first
+            if resume and first:
+                checkpoints.synchronize_projection(directory,journal,evidence)
+            else:
+                checkpoints.publish(directory,journal,evidence)
+            first=False
+        journal,evidence=run_local_society(config,provider,checkpoint=checkpoint,steps=steps,
+            received_at=received_at,publish=publish)
+        return {"dataset_id":journal.dataset_id,"completed_rounds":len(evidence["rounds"]),
+            "target_rounds":config["rounds"],"status":"completed" if len(evidence["rounds"])==config["rounds"] else "paused",
+            "journal_hash":journal.content_hash,"evidence_hash":evidence["evidence_hash"],
+            "journal":str(directory/checkpoints.JOURNAL),"checkpoint":str(directory/checkpoints.CHECKPOINT)}
