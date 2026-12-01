@@ -472,6 +472,56 @@ class SimulationReceiptAdmissionTests(unittest.TestCase):
         self.assertFalse(right._extends(left))
         self.assertEqual(base,admitted)
         self.assertEqual(len(admitted.records),2)
+        # The live linear history shares one disk file. A historical fork
+        # has a separate file and cannot observe the sibling's appended rows.
+        self.assertIs(root._disk,base._disk)
+        self.assertIs(left._disk,admitted._disk)
+        self.assertIsNot(right._disk,left._disk)
+        self.assertTrue(left._disk.path.is_file())
+        self.assertIsNone(left._canonical)
+        self.assertEqual(left._receipt_at(3),left.records[-1])
+        self.assertEqual(tuple(left._iter_receipts_after(admitted)),left.records[2:])
+        self.assertEqual(left._disk._count,3)
+        self.assertEqual(admitted._receipt_count,2)
+        self.assertEqual(tuple(admitted._iter_receipts_after()),base.records)
+        # Caller mutation, a failed suffix, and an old prefix cannot
+        # pollute the derived record-ID or latest-fact index.
+        self.assertEqual(admitted._disk.one("SELECT COUNT(*) FROM receipts",())[0],3)
+        from gc import collect
+        disk_path=right._disk.path
+        del journal,right
+        collect()
+        self.assertFalse(disk_path.exists())
+
+    def test_disk_revision_and_historical_lookup_match_independent_full_admission(self):
+        value=empty_dataset().to_dict()
+        value.update(origin="simulation_export")
+        root=EventDataset.from_mapping(value)
+        initial=[entity_record("alice"),entity_record("bob")]
+        base=ingest_records(root,initial,received_at=RECEIPT)
+        first=raw_record("a1","actor.attribute.observed",
+            {"actor":"alice","name":"goal","value":"first"},occurred_at=1)
+        revised=raw_record("a2","actor.attribute.observed",
+            {"actor":"alice","name":"goal","value":"second"},fact_id="a1",
+            supersedes="a1",occurred_at=2)
+        head=ingest_records(base,[first],received_at=LATER)
+        end=ingest_records(head,[revised],received_at=LATER)
+        self.assertEqual(end,EventDataset.from_mapping(end.to_dict()))
+        self.assertEqual(head.as_known()[-1]["record_id"],"a1")
+        self.assertEqual(end.as_known()[-1]["record_id"],"a2")
+        self.assertEqual(head._receipt_at(3)["payload"]["value"],"first")
+        self.assertEqual(end._receipt_at(4)["payload"]["value"],"second")
+        with self.assertRaises(ValueError):
+            ingest_records(end,[raw_record("bad","actor.attribute.observed",
+                {"actor":"alice","name":"goal","value":"wrong"},fact_id="a1",
+                supersedes="a1",occurred_at=3)],received_at=LATER)
+        sibling=ingest_records(head,[raw_record("a3","actor.attribute.observed",
+            {"actor":"alice","name":"goal","value":"third"},fact_id="a1",
+            supersedes="a1",occurred_at=2)],received_at=LATER)
+        self.assertEqual(sibling.as_known()[-1]["record_id"],"a3")
+        self.assertFalse(sibling._extends(end))
+        self.assertEqual(end._disk._count,4)
+        self.assertEqual(sibling._disk._count,4)
 
 
 class AgentSocietyTest(unittest.TestCase):
