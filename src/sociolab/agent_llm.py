@@ -15,8 +15,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v15"
-RUN="sociolab.agent-llm-run.v15"
+CONFIG="sociolab.agent-llm-society.v16"
+RUN="sociolab.agent-llm-run.v16"
 MAX_ROUNDS=32
 MAX_INPUT_BYTES=32768
 MAX_OUTPUT_TOKENS=2048

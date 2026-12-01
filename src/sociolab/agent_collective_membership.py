@@ -46,7 +46,8 @@ def reference(group,actor,action):
 def public_options(groups,actor):
     return [{"proposal_record_id":g["proposal_record_id"],"name":g["name"],
         "charter":g["charter"],"member_count":len(g["members"]),
-        "allowed_responses":responses(g,actor)}
+        "allowed_responses":responses(g,actor),
+        "own_request":pending(g,actor)}
         for g in groups if g["status"]=="formed" and actor not in g["members"]
         and responses(g,actor)]
 

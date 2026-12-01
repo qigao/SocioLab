@@ -13,7 +13,7 @@ from .snapshots import content_hash, materialize_snapshot
 from . import agent_collectives as collectives
 from . import agent_environment as environment
 
-REVISION="agent-society.v17"
+REVISION="agent-society.v18"
 POPULATION="society"
 BEHAVIOR="declared_behavior_level"
 GOAL="declared_goal"
@@ -468,7 +468,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     motions,blocked_motions,votes=collectives.resolve_motion_intents(decisions,before["collectives"])
     decision_audit={a:{**d,"messages":[{**{k:v for k,v in m.items() if k!="text"},
         "content_hash":_message_hash(m["text"])} for m in d["messages"]]} for a,d in decisions.items()}
-    audit={"schema":"sociolab.agent-society-round.v17","tick":tick,
+    audit={"schema":"sociolab.agent-society-round.v18","tick":tick,
         "previous_journal_hash":dataset.content_hash,"activities":outcomes,
         "public_context":public_context,"institution_limits":deepcopy(institution_limits),
         "institution_decisions":institution_decisions,

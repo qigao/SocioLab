@@ -248,3 +248,15 @@ society.json` to obtain an unranked catalog of exact tick/kind/index/anchor
 selectors. Each selector resolves through the existing `society case`
 command and retains adjacent evidence frames. The HTML timeline exposes
 the same new case types. Discovery does not call a model or run a policy.
+
+
+### Open membership admissions (S2b.6b)
+
+The timeline exposes independent application and recruitment requests,
+their resolution and exact consent evidence. Organization change discovery
+includes membership_request transitions alongside realized affiliation
+changes and simultaneous affiliation/behavior changes. An application or
+invitation alone never appears as an affiliation edge; a committed admission
+adds the membership edge, and withdrawal removes it. The same person may
+belong to multiple organizations with separate authorizations. No forecast,
+ranking, or causal attribution is introduced.

@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v16"
+SCHEMA="sociolab.agent-society-observation.v17"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -50,6 +50,12 @@ def _organization_transitions(current,previous,personal,behavior_changes):
         ("joint_activity","joint_activities","offer_record_id",("status","attended","resource_used"))):
         diff(kind,{a[id_field]:{k:a[k] for k in fields} for a in before[key]},
             {a[id_field]:{k:a[k] for k in fields} for a in after[key]})
+    def admissions(frame):
+        return {r["record_id"]:{"organization":g["proposal_record_id"],
+            "candidate":r["candidate"],"kind":r["kind"],"status":r["status"],
+            "decision_record_id":r["decision_record_id"]}
+            for g in frame["collectives"] for r in g["admission_requests"]}
+    diff("membership_request",admissions(previous),admissions(current))
     memberships=lambda n:{(v["person"],v["organization"]) for v in n["memberships"]}
     old_members,new_members=memberships(before),memberships(after)
     member_changes=[{"person":p,"organization":g,"change":"joined"} for p,g in sorted(new_members-old_members)]
