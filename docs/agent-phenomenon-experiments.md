@@ -1469,3 +1469,37 @@ experiment, new production decision policy, observer state
 owner, storage, dependency, model evaluation or CI workflow.
 This is an observational projection of the existing committed
 journal, not a resource allocation optimizer or causal model.
+
+### Native CI #259: eliminate repeated observation reconstruction in case selection
+
+[CI #259](https://github.com/qigao/SocioLab/actions/runs/46656948142)
+at HEAD `929d22557cb34ea1118df2dd4cec65725628afc0`
+was cancelled during the existing autonomous study after the post-dissolution
+result, with no reported assertion failure. The same long research chain
+had completed in CI #257. The exact cause of cancellation was not
+identified from the available log; do not infer a behavioral regression.
+
+The existing aligned scenario reports already contain actual committed
+frames with absolute tick and branch-specific journal anchors. The
+independent replay comparison checks those frames and the complete
+report hashes before subsequent case selection. Previously each
+research selection materialized the entire journal again, often several
+times for the same branch. Reuse the canonical internal case projection
+on the already observed interval. Translate absolute tick indices
+relative to the first observed frame in all existing sequence projections.
+Retain exactly the same case schema, anchors, selected bounds, and
+payloads. Reject selections whose required baseline is outside the
+observed interval. The public journal-based selection and independent
+scenario validation are unchanged. The reconstruction study explicitly
+starts before its aligned window and therefore still uses the
+journal-based selection. HTML checks use the existing actual comparison
+rather than building a redundant full report for static assertions.
+
+The existing short organization case verifies that a clipped observation
+produces exactly the same case as full journal replay, and rejects a
+missing baseline. All independent scenario replay comparisons, committed
+record checks, research artifacts and required outcome-independent
+checks remain. No new state owner, storage, report cache, parallel
+case API, dependency, CI workflow, timeout extension or additional
+long-run experiment. Exact-head native CI must confirm output and
+performance; no speedup is claimed until measured.
