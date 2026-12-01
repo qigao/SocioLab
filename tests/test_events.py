@@ -1014,7 +1014,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.send_header("Content-Length",str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-        configuration={"schema":llm.CONFIG,"population_schedule":{},"run_id":"llm-fictional-fixture","rounds":3,
+        configuration={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"llm-fictional-fixture","rounds":3,
             "organization_advisor":True,"memory_ticks":1,"environment":{"mode":"scheduled","agenda":["A shared room is available.",None,"The room is available again."]},
             "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
                 "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
@@ -2339,7 +2339,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value,{"role":role,"subject":subject,"tick":tick,
                     "decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population_schedule":{},"run_id":"fictional-organizational-strategy",
+        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-organizational-strategy",
             "rounds":23,"organization_advisor":True,"memory_ticks":3,"environment":{"mode":"scheduled","agenda":[None]*23},
             "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"}
                 for a in actors},
@@ -2549,7 +2549,7 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population_schedule":{},"run_id":"fictional-organizational-delegation","rounds":31,
+        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-organizational-delegation","rounds":31,
             "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*31},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
@@ -2774,7 +2774,7 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population_schedule":{},"run_id":"fictional-delegated-bilateral-cooperation","rounds":22,
+        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-delegated-bilateral-cooperation","rounds":22,
             "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*22},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
@@ -3020,7 +3020,7 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population_schedule":{},"run_id":"fictional-multilateral-organization-negotiation","rounds":22,
+        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-multilateral-organization-negotiation","rounds":22,
             "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*22},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
@@ -3202,7 +3202,7 @@ class AgentSocietyTest(unittest.TestCase):
                 if {"personal_agents","persona","member_goals","messages","future_agenda"}&set(view):
                     raise AssertionError("environment saw private or future agent inputs")
 
-        config={"schema":llm.CONFIG,"population_schedule":{},"run_id":"reactive-environment-discovery","rounds":6,
+        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"reactive-environment-discovery","rounds":6,
             "organization_advisor":True,"memory_ticks":2,
             "environment":{"mode":"adaptive","charter":"Open shared space when prior attendance permits"},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
@@ -3624,9 +3624,9 @@ class AgentSocietyTest(unittest.TestCase):
         config={"schema":llm.CONFIG,"run_id":"fictional-dynamic-population","rounds":18,
             "organization_advisor":True,"memory_ticks":16,
             "environment":{"mode":"scheduled","agenda":[None]*18},
-            "population_schedule":{"10":{"arrivals":{"E":{"behavior":3,"goal":"new participant",
+            "population":{"mode":"scheduled","schedule":{"10":{"arrivals":{"E":{"behavior":3,"goal":"new participant",
                 "persona":"new fictional participant"}},"departures":["B","D"]},
-                "17":{"arrivals":{},"departures":["E"]}},
+                "17":{"arrivals":{},"departures":["E"]}}},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"workshop":{"charter":"shared learning",
                     "resource_limit":4,"capacity_limit":4}}}
@@ -3704,6 +3704,203 @@ class AgentSocietyTest(unittest.TestCase):
         output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
         if output_dir:
             root=Path(output_dir)/"dynamic-population"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("phenomena.json",catalog),("fixture-private-evidence.json",private)):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
+    def test_autonomous_population_feedback_and_independent_departure(self):
+        from sociolab import agent_llm as llm, agent_observer as observation, agent_experiments as experiments
+        from sociolab.snapshots import content_hash
+        from sociolab.agent_observer_html import render_society_html
+        entrant="@entrant:3:1"
+        actors=("A","B","C")
+        observer=observation.SocietyObserver()
+        frames=[]
+
+        class ReactiveProvider:
+            identity={"scope":"REACTIVE_DETERMINISTIC_POPULATION_FIXTURE_NOT_MODEL_INFERENCE"}
+
+            def __init__(self,fault=None):
+                self.fault=fault
+
+            def decide(self,role,subject,tick,context,schema):
+                if role=="population":
+                    # Admission is triggered by the realized formation of
+                    # an organization, not a scheduled entry tick.
+                    if {"persona","goal","messages","personal_departure_decisions"}&set(context):
+                        raise AssertionError("population role saw private or concurrent decisions")
+                    arrivals=[]
+                    if context["formed_organizations"] and context["lifetime_identity_count"]==3:
+                        arrivals=[{"behavior":3,"goal":"join a learning group",
+                            "persona":"PRIVATE_ENTRANT_PROFILE"}]
+                    if self.fault=="arrival_limit":
+                        arrivals=[{"behavior":0,"goal":"join","persona":"fictional newcomer"}]*2
+                    self_assert=schema["properties"]["arrivals"]["maxItems"]
+                    if self_assert!=context["max_arrivals"]:
+                        raise AssertionError("arrival schema differs from authority")
+                    value={"arrivals":arrivals,"rationale":"observed learning opportunity"}
+                elif role=="departure":
+                    if context["actor"]!=subject or "arrival_decision" in context:
+                        raise AssertionError("departure role saw another person's concurrent decision")
+                    if subject==entrant and tick==5:
+                        if context["persona"]!="PRIVATE_ENTRANT_PROFILE":
+                            raise AssertionError("new profile was not retained")
+                    depart=context["goal"] in {"seek elsewhere","completed commitment"}
+                    if self.fault=="minimum":
+                        depart=True
+                    value={"depart":depart,"reason":"PRIVATE_DEPARTURE_REASON" if depart else "continue participating"}
+                    if self.fault=="departure_type":
+                        value["depart"]="yes"
+                elif role=="social":
+                    roster=context["actors"]
+                    offer=None
+                    if tick in (1,4):
+                        offer={"activity_type":"shared learning","invitation":{"first":roster[0],
+                            "additional":{a:True for a in roster[1:]}},
+                            "capacity":len(roster),"resource_budget":len(roster),"resource_per_attendee":1}
+                    value={"opportunity":offer}
+                elif role=="personal":
+                    value=personal(context["perception"])
+                elif role=="organization":
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            own={g["name"]:g for g in view["collectives"]}
+            outside={g["name"]:g for g in view["membership_options"]}
+            opportunities=view["opportunities"]
+            attend=tick==1 or tick==4 and actor in ("A",entrant) or tick==9 and actor=="B"
+            value={"activity":opportunities[0]["activity"] if attend else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1:
+                if actor=="A":
+                    value["collective_proposal"]={"name":"studio","charter":"voluntary learning","invitees":["B"]}
+                if actor in "AB":
+                    value["collaborate_with"]=["B" if actor=="A" else "A"]
+            if tick==2 and actor=="B":
+                value["collective_responses"]={own["studio"]["proposal_record_id"]:"accept"}
+            if tick==2 and actor=="C":
+                # Change the agent's own goal after its observed isolated
+                # attendance; the later departure policy sees that goal.
+                self.assertEqual(view["neighbors"],[])
+                self.assertTrue(any(r["kind"]=="participation.observed" for r in view["history"]))
+                value["goal"]="seek elsewhere"
+                value["behavior"]=1
+            if tick==4 and actor==entrant:
+                self.assertEqual(view["behavior"],3)
+                self.assertEqual(view["goal"],"join a learning group")
+                self.assertEqual(view["history"],[])
+                self.assertEqual(view["messages"],[])
+                self.assertEqual(view["contacts"],[])
+                value["collective_responses"]={outside["studio"]["proposal_record_id"]:"apply"}
+            if tick==4 and actor in ("A",entrant):
+                value["collaborate_with"]=[entrant if actor=="A" else "A"]
+            if tick==5 and actor=="A":
+                g=own["studio"]
+                application=next(a for a in g["admission_options"]["applications"] if a["candidate"]==entrant)
+                value["collective_motion"]={"proposal_record_id":g["proposal_record_id"],
+                    "kind":"membership_admit","terms":{"application_record_id":application["record_id"]}}
+            if tick==7 and actor==entrant:
+                g=own["studio"]
+                self.assertIn(entrant,g["members"])
+                value["collective_motion"]={"proposal_record_id":g["proposal_record_id"],"kind":"activity",
+                    "terms":{"activity_type":"committed workshop","capacity":3,"resource_budget":1,
+                        "resource_per_attendee":1}}
+            if tick==6 and actor in "AB" or tick==8:
+                ids=own["studio"]["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                value["collective_votes"]={ids[0]:{"approve":True,"resource_units":1 if tick==8 else 0}}
+            if tick==9 and actor=="B":
+                self.assertTrue(opportunities[0]["organizer"].startswith("@collective:"))
+                value["goal"]="completed commitment"
+            if tick>3:
+                self.assertNotEqual(actor,"C")
+                self.assertNotIn("C",view["contacts"])
+            if tick>10:
+                self.assertNotEqual(actor,"B")
+                self.assertNotIn("B",view["contacts"])
+            return value
+
+        config={"schema":llm.CONFIG,"run_id":"reactive-autonomous-population","rounds":12,
+            "organization_advisor":True,"memory_ticks":12,
+            "environment":{"mode":"scheduled","agenda":[None]*12},
+            "population":{"mode":"adaptive","charter":"Consider entry after observed organization formation",
+                "max_arrivals":1},
+            "personal_agents":{a:{"behavior":0,"goal":"learn","persona":"fictional participant"} for a in actors},
+            "social_agents":{"workshop":{"charter":"offer voluntary learning","resource_limit":3,"capacity_limit":3}}}
+
+        def publish(journal,private):
+            frames.append(observer.refresh(journal)["frames"][-1])
+
+        journal,private=llm.run_local_society(config,ReactiveProvider(),received_at=LATER,publish=publish)
+        report=observer.refresh(journal)
+        self.assertEqual(len(frames),13)
+        rounds={r["tick"]:r for r in private["rounds"]}
+        self.assertEqual([r["tick"] for r in private["rounds"]
+            if r["decision_audit"]["kind"]=="population_transition"],[3,10])
+        self.assertEqual([len(f["personal"]) for f in frames],[3]*10+[2]*3)
+        self.assertEqual(frames[3]["population_transition"]["arrivals"],[entrant])
+        self.assertEqual(frames[3]["population_transition"]["departures"],["C"])
+        self.assertEqual(frames[10]["population_transition"]["departures"],["B"])
+        self.assertEqual(rounds[3]["population_decision"]["change"]["departures"],["C"])
+        self.assertEqual(rounds[3]["population_decision"]["personal_departure_decisions"]["C"]["depart"],True)
+        self.assertEqual(rounds[10]["population_decision"]["change"]["departures"],["B"])
+        for tick,reason in ((1,"initial_state"),(4,"previous_boundary"),
+                (9,"approved_activity_due"),(11,"previous_boundary")):
+            self.assertEqual(rounds[tick]["population_decision"]["reason"],reason)
+            self.assertFalse(any(t["role"] in ("population","departure")
+                for t in rounds[tick]["inference_traces"]))
+        for tick in (3,10):
+            self.assertEqual([t["role"] for t in rounds[tick]["inference_traces"]],
+                ["population","departure","departure","departure"])
+        self.assertEqual(rounds[12]["population_decision"]["change"],{"arrivals":{},"departures":[]})
+        self.assertTrue(any(t["role"]=="personal" for t in rounds[12]["inference_traces"]))
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],
+            [0,1,1,1]+[2]*6+[1]*3)
+        def studio(tick):
+            return next(g for g in frames[tick]["collectives"] if g["name"]=="studio")
+        self.assertEqual(studio(6)["members"],sorted([entrant,"A","B"]))
+        self.assertEqual(studio(8)["treasury"]["reserved"],1)
+        self.assertEqual(studio(9)["motions"][-1]["status"],"executed")
+        self.assertEqual(studio(9)["treasury"]["balance"],2)
+        self.assertEqual(studio(10)["members"],sorted([entrant,"A"]))
+        self.assertEqual(studio(12)["treasury"]["balance"],2)
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        catalog=experiments.discover_phenomena(journal)
+        self.assertEqual([c["tick"] for c in catalog["candidates"] if c["kind"]=="population_changes"],[3,10])
+        public=json.dumps({"journal":journal.to_dict(),"observation":report},ensure_ascii=False)
+        self.assertNotIn("PRIVATE_ENTRANT_PROFILE",public)
+        self.assertNotIn("PRIVATE_DEPARTURE_REASON",public)
+        self.assertIn("PRIVATE_ENTRANT_PROFILE",json.dumps(private))
+        self.assertIn("PRIVATE_DEPARTURE_REASON",json.dumps(private))
+        for fault,pattern in (("arrival_limit","exceeds configured arrival scope"),
+                ("departure_type","independent boolean decision"),
+                ("minimum","minimum active population")):
+            published=[]
+            with self.assertRaisesRegex(ValueError,pattern):
+                llm.run_local_society(config,ReactiveProvider(fault),received_at=LATER,
+                    publish=lambda j,p:published.append((j.content_hash,len(p["rounds"]))))
+            self.assertEqual(published,[(frames[0]["journal_hash"],0),(frames[1]["journal_hash"],1)])
+        html=render_society_html(report)
+        self.assertIn("Population boundary:",html)
+        summary={"actual_model_inference":False,"population":[len(f["personal"]) for f in frames],
+            "boundaries":[f["population_transition"] for f in frames if f["population_transition"] is not None],
+            "population_decision_statuses":[{"tick":t,"status":r["population_decision"]["status"],
+                "reason":r["population_decision"].get("reason")} for t,r in rounds.items()],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_AUTONOMOUS_POPULATION_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"autonomous-population"
             root.mkdir(parents=True,exist_ok=True)
             for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
                     ("observation.json",report),("phenomena.json",catalog),("fixture-private-evidence.json",private)):
