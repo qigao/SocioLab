@@ -1563,3 +1563,32 @@ alliance and joint-activity tests to inspect these same committed
 observations. Retain the selected joint-activity pair case in its
 existing artifact directory. No new simulation, state owner,
 storage, dependency, evaluation model or CI workflow.
+
+
+## S3f.22: Personal relationships through changing organizational context
+
+Based on merged [#233](https://github.com/qigao/SocioLab/pull/233)
+(`4f0df938`), [native CI #263](https://github.com/qigao/SocioLab/actions/runs/46666308357)
+passed its deterministic agent society job; the unrelated bridge job
+was skipped. The existing open-membership history records a directed A→C
+trust tie of strength three entering the selected pair context on C's
+admission at T12, changing its affiliation context at T13 and leaving
+that context at the library's dissolution at T21. The individual tie
+remains present; these are not new trust declarations or withdrawals.
+The joint-activity history instead records actual A-C cooperation at T14.
+
+Migrate the existing organization sequence to case v27. Each nonbaseline
+step retains changed personal connections in the selected pair, with
+both canonical pair-context rows, both underlying actual graph edges,
+the canonical relationship transition if present, and the actual endpoint
+membership and population changes. Undirected cooperation retains its
+canonical endpoint identity; directed trust is never reversed. Absence
+from the pair context is not absence from the society graph. Evidence-only
+updates without a changed pair context are not new pair observations.
+Quiet rounds and baseline have no pair-connection transitions.
+
+Migrate the existing timeline and extend the existing open-membership
+and joint-activity tests against their committed observations. No extra
+simulation, decision policy, state owner, storage, dependency, model
+evaluation or CI workflow. The projection describes scripted fictional
+observations, not causal attribution or actual LLM inference.
