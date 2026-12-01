@@ -435,3 +435,19 @@ next actually committed round, including quiet follow-up. Observe the
 involved agents' actual state/relationship/membership changes without
 causal attribution. Silence is not approval, and no feedback forces
 trust, behavior, attendance or punishment. No new storage or score.
+
+## S3d.3: Explicit norm alternatives and social relationships
+
+A person may deliver a norm_alternative with new wording, preserving the
+exact received proposal or forward reference and topic. This creates a
+separate norm identity, not a rejection or a proven logical contradiction.
+Independent proposals with the same topic or text are never implicitly
+linked. Existing forwarding, stance and conduct reports apply to both
+proposal types. Observation v32 compares explicitly linked roots, retaining
+both actual stance buckets, overlapping definite support groups and the
+actual cooperation, directed trust and affiliations of supporters. Changes
+in a stance label are not relationship changes. Actual added, removed or
+reweighted ties are taken from the existing relationship transition with
+original evidence; population arrivals/departures remain separate.
+No inference of private allegiance, causal exclusion, norm enforcement,
+compatibility score, or required consensus is introduced.

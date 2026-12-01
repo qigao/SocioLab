@@ -408,3 +408,14 @@ references, expressed approval/disagreement, trust and subsequent
 behavior changes, exact replay and pre-proposal forks. Reject an
 ordinary-message reference in both runtime and journal admission.
 No semantic conformity judgment or causal effect is asserted.
+
+## S3d.3: Norm alternative evolution cases
+
+The norm_alternative_changes selector anchors a case immediately before
+the original referenced proposal and retains the complete interval. The
+workbench exposes the separate support groups, positions and actual ties.
+Deterministic acceptance covers an explicit alternative, unrelated equal
+text, forwarding, simultaneous support for both norms, stance change,
+withdrawal and trust removal, conduct reporting against the alternative,
+quiet observations, population departure and exact historical forks.
+Runtime and journal admission reject references to ordinary statements.
