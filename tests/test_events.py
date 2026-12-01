@@ -5152,10 +5152,10 @@ class AgentSocietyTest(unittest.TestCase):
         baseline=case["before"]
         ceilings=baseline["environment"]["institution_limits"]
         first_tick=baseline["tick"]+1
-        def scenario(run_id,description,intervention):
+        def scenario(run_id,description,intervention,*,seed=27):
             provider=ReactiveProvider()
             def decide(role,subject,tick,context):
-                provider.random=Random("workspace-case-27:"+role+":"+subject+":"+str(tick))
+                provider.random=Random("workspace-case-"+str(seed)+":"+role+":"+subject+":"+str(tick))
                 return provider.decide(role,subject,tick,context,None)[0]
             def personal(view):
                 actor,tick=view["actor"],view["tick"]
@@ -6438,7 +6438,124 @@ class AgentSocietyTest(unittest.TestCase):
                     "personal":s["personal"],"cooperation":s["cooperation"],
                     "activities":[{"phase":r["phase"],"execution":r["execution"]} for r in s["activity_feedback"]]}
                     for s in b["steps"]]} for b in diffusion_branches]},sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case,revision_case,diffusion_case]
+        # S3f.17: switch from individual scheduled interventions to a
+        # longer open continuation from the actual T54 historical state.
+        # Neither policy uses a named actor, group, norm, or target round.
+        autonomous_source=diffusion_artifacts[0]["journal"]
+        autonomous_source_hash=autonomous_source.content_hash
+        autonomous_frames={f["tick"]:f for f in diffusion_comparison["scenarios"][0]["frames"]}
+        roots=sorted(p["information_record_id"] for p in autonomous_frames[56]["phenomena"]["state"]["information_profiles"]
+            if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+        autonomous_case=experiments.select_phenomenon(autonomous_source,tick=56,kind="norm_sequence",
+            index=roots.index(carried_root),anchor=autonomous_frames[56]["journal_hash"],start_tick=54)
+        self.assertEqual(autonomous_case["before"],autonomous_frames[54])
+        def autonomous_scenario(seed):
+            def react(view,value):
+                actor=view["actor"]
+                rng=Random("workspace-autonomous-"+str(seed)+":"+actor+":"+str(view["tick"]))
+                neighbors=set(view["neighbors"])
+                option=next((o for o in view["opportunities"] if o["activity"]==value["activity"]),None)
+                invited=set() if option is None else set(option["invited"])-{actor}
+                # Trust is a local preference, not an automatic edge.
+                # A realized tie still requires both agents' choices and attendance.
+                value["collaborate_with"]=[a for a in sorted(invited)
+                    if rng.random()<min(0.9,0.30+0.10*view["trust"].get(a,0)+0.25*(a in neighbors))]
+                value["withdraw_from"]=[a for a in value["withdraw_from"] if a not in value["collaborate_with"]]
+                received=[m for m in view["messages"] if m["target"]==actor
+                    and m["root_act"] in society.NORM_PROPOSAL_ACTS]
+                peers=sorted(set(view["contacts"])|invited)
+                sent={(m["reference_record_id"],m["target"]) for m in view["messages"]
+                    if m["sender"]==actor and m["act"]=="forward"}
+                relay_options=[(m,target) for m in received for target in peers
+                    if target!=m["sender"] and (m["speech_act_record_id"],target) not in sent]
+                if relay_options and rng.random()<0.25:
+                    message,target=rng.choice(relay_options)
+                    value["messages"]=[{"target":target,"act":"forward","text":message["text"],
+                        "language":message["language"],"topic":message["topic"],
+                        "reference_record_id":message["speech_act_record_id"]}]
+                # Choose a local institutional proposal from actual receipts,
+                # not from a researcher-selected destination or norm.
+                candidates=[(g,m) for g in view["collectives"] if g["can_propose_motion"]
+                    for m in received if len(m["text"].encode("utf-8"))<=1024
+                    and m["text"]==m["text"].strip() and m["text"]!=g["charter"]
+                    and not any(r["kind"]=="constitution"
+                        and r["terms"]["norm_reference_record_id"]==m["speech_act_record_id"]
+                        for r in g["motions"])]
+                if value["collective_motion"] is None and candidates and rng.random()<0.25:
+                    group,message=rng.choice(candidates)
+                    value["collective_motion"]={"proposal_record_id":group["proposal_record_id"],
+                        "kind":"constitution","terms":{"charter":message["text"],
+                            "activity_rule":group["activity_rule"],"norm_reference_record_id":message["speech_act_record_id"]}}
+                for group in view["collectives"]:
+                    for motion in group["motions"]:
+                        mid=motion["motion_record_id"]
+                        if motion["kind"]!="activity" and mid in value["collective_votes"]:
+                            value["collective_votes"][mid]["resource_units"]=0
+            return scenario("workspace-autonomous-"+str(seed),
+                "Open state-reactive continuation with independent seed "+str(seed),react,seed=seed)
+        autonomous_seeds=(27,71)
+        autonomous_rounds=16
+        autonomous_artifacts,autonomous_comparison=experiments.run_phenomenon_scenarios(
+            autonomous_source,autonomous_case,bodies=diffusion_artifacts[0]["bodies"],
+            scenarios=[autonomous_scenario(seed) for seed in autonomous_seeds],
+            rounds=autonomous_rounds,received_at=LATER)
+        autonomous_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")}
+            for a in autonomous_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(autonomous_source,autonomous_case,
+            scenarios=autonomous_saved,rounds=autonomous_rounds),autonomous_comparison)
+        self.assertEqual(autonomous_source.content_hash,autonomous_source_hash)
+        autonomous_branches=[]
+        for seed,artifact,branch in zip(autonomous_seeds,autonomous_artifacts,autonomous_comparison["scenarios"]):
+            baseline=autonomous_frames[54]
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],baseline["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:baseline["receipt_cutoff"]],
+                autonomous_source.records[:baseline["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            self.assertEqual([f["tick"] for f in branch["frames"]],list(range(54,71)))
+            # Describe actual realized histories only. No minimum number of
+            # relays, formations, amendments or cooperation ties is required.
+            rows=[]
+            for frame in branch["frames"]:
+                state=frame["phenomena"]["state"]
+                change=frame["phenomena"]["transitions"] if frame["tick"]>54 else None
+                profile=next(p for p in state["information_profiles"] if p["information_record_id"]==carried_root)
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "personal":[{"actor":p["actor"],"behavior":p["behavior"],
+                        "cooperation_degree":p["cooperation_degree"]} for p in frame["personal"]],
+                    "cooperation":[[r["source"],r["target"],r["strength"]] for r in frame["graphs"]["relation"]["edges"]],
+                    "trust":[[r["source"],r["target"],r["strength"]] for r in frame["graphs"]["trust"]["edges"]],
+                    "formed_organizations":[{"record_id":g["proposal_record_id"],"members":g["members"],
+                        "constitution_record_id":g["constitution_record_id"]} for g in frame["collectives"] if g["status"]=="formed"],
+                    "carried_norm_receipts":profile["receptions"],
+                    "norm_roots":sum(p["root_act"] in society.NORM_PROPOSAL_ACTS for p in state["information_profiles"]),
+                    "norm_authorities":[{"root":r["norm"]["record_id"],"organization":r["organization"],
+                        "motion_record_id":r["motion_record_id"]} for r in state["norm_institutionalizations"] if r["governing"]],
+                    "observed_changes":{} if change is None else {
+                        kind:len(change[kind]) for kind in ("relationship_changes","organization_changes",
+                            "organization_formations","information_relays","information_stance_changes",
+                            "norm_alternative_changes","norm_institutionalization_changes",
+                            "norm_organization_diffusion_changes","cross_layer_evolution")},
+                    "formation_refs":[] if change is None else [
+                        {"index":i,"record_id":r["proposal_record_id"],"founders":r["founders"]}
+                        for i,r in enumerate(change["organization_formations"])],
+                    "relay_refs":[] if change is None else [
+                        {"index":i,"root":r["root_speech_act_record_id"],"path":r["path"]}
+                        for i,r in enumerate(change["information_relays"])],
+                    "institutional_refs":[] if change is None else [
+                        {"index":i,"root":r["norm"]["record_id"],"organization":r["after"]["organization"],
+                            "motion_record_id":r["after"]["motion_record_id"],"phase":r["phase"],
+                            "status":r["after"]["status"],"governing":r["after"]["governing"]}
+                        for i,r in enumerate(change["norm_institutionalization_changes"])]})
+            autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
+                "journal_hash":artifact["journal"].content_hash,"steps":rows})
+        autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
+            "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
+            "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
+            "rounds":autonomous_rounds,"scheduled_interventions":False,
+            "policy":"Local state-reactive choices, trust-sensitive cooperation, optional receipt-based relay and constitutional proposal",
+            "branches":autonomous_branches}
+        print("AGENT_WORKSPACE_AUTONOMOUS_STUDY_JSON="+json.dumps(autonomous_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case,revision_case,diffusion_case,autonomous_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -6616,6 +6733,25 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"post-dissolution-norm-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":diffusion_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("autonomous-case.json",autonomous_case),
+                    ("autonomous-study.json",autonomous_study),
+                    ("autonomous-comparison.json",autonomous_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"autonomous-comparison.html").write_text(
+                render_society_html(autonomous_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in autonomous_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"autonomous-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":autonomous_rounds,
                 "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
