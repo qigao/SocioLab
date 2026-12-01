@@ -2610,6 +2610,16 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(frames[12]["organization_network"]["resource_flows"],
             frames[10]["organization_network"]["resource_flows"])
         self.assertEqual(len(frames[10]["organization_network"]["edges"]),1)
+        self.assertEqual(frames[7]["phenomena"]["transitions"]["organization_pair_changes"],[])
+        pair=frames[10]["phenomena"]["transitions"]["organization_pair_changes"][0]
+        self.assertEqual(pair["changed_layers"],["agreements","resource_flows"])
+        self.assertEqual(pair["after"]["agreements"],frames[10]["organization_network"]["edges"])
+        self.assertEqual(pair["after"]["resource_flows"],frames[10]["organization_network"]["resource_flows"])
+        self.assertEqual(pair["relationship_changes"],[])
+        ended=frames[12]["phenomena"]["transitions"]["organization_pair_changes"][0]
+        self.assertEqual(ended["changed_layers"],["agreements"])
+        self.assertEqual(ended["after"]["resource_flows"],pair["after"]["resource_flows"])
+        self.assertEqual(ended["after"]["agreements"],[])
         self.assertEqual(frames[12]["organization_network"]["agreements"][0]["status"],"terminated")
         self.assertEqual(len(frames[12]["organization_network"]["edges"]),0)
         self.assertEqual([a["status"] for a in frames[22]["organization_network"]["agreements"]],
@@ -2745,6 +2755,17 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(networks[8]["alliances"][0]["status"],"active")
         self.assertEqual(len(networks[8]["alliance_memberships"]),3)
         self.assertEqual({s["relation"] for s in networks[8]["stance_edges"]},{"competition","conflict"})
+        pairs=frames[8]["phenomena"]["transitions"]["organization_pair_changes"]
+        self.assertEqual(len(pairs),3)
+        self.assertTrue(all(p["after"]["alliances"]==[networks[8]["alliances"][0]["offer_record_id"]]
+            and not p["after"]["personal_connections"] and not p["relationship_changes"] for p in pairs))
+        conflict=next(p for p in pairs if any(s["relation"]=="conflict" for s in p["after"]["stances"]))
+        self.assertEqual(conflict["changed_layers"],["stances","alliances"])
+        ended=next(p for p in frames[10]["phenomena"]["transitions"]["organization_pair_changes"]
+            if p["organizations"]==conflict["organizations"])
+        self.assertEqual(ended["after"]["alliances"],[])
+        self.assertEqual(ended["after"]["stances"],[])
+        self.assertEqual(ended["relationship_changes"],[])
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="A")
             for f in frames[:10]],[0]*9+[2])
         self.assertEqual(networks[10]["alliances"][0]["status"],"active")
@@ -2944,6 +2965,15 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(len(cross["execution"]["organizations"]),2)
         self.assertEqual(cross["relationship_changes"][0]["shared_organizations"],[])
         self.assertEqual(cross["relationship_changes"][0]["attendance_context"],"both_attended")
+        pair=next(p for p in frames[14]["phenomena"]["transitions"]["organization_pair_changes"]
+            if p["organizations"]==cross["execution"]["organizations"])
+        connection=next(e for e in pair["after"]["personal_connections"]
+            if e["layer"]=="cooperation" and (e["source"],e["target"])==("A","C"))
+        self.assertEqual(len(connection["source_organizations"]),1)
+        self.assertEqual(len(connection["target_organizations"]),1)
+        self.assertNotEqual(connection["source_organizations"],connection["target_organizations"])
+        self.assertTrue(any(e["layer"]=="cooperation" and (e["source"],e["target"])==("A","C")
+            and e["evidence_record_ids"] for e in pair["relationship_changes"]))
         self.assertEqual([p["after"]["cooperation_ties"] for p in cross["party_structure"]],[[],[]])
         later=feedback(15)[0]
         self.assertEqual(later["phase"],"next_round")
@@ -4162,6 +4192,8 @@ class AgentSocietyTest(unittest.TestCase):
                 return next(r["record_id"] for r in group["admission_options"]["applications"]
                     if r["candidate"]==candidate)
 
+            if tick==1 and actor=="A":
+                result["trust_updates"]={"C":3}
             if tick==1 and actor in "AD":
                 result["collective_proposal"]={"name":"studio" if actor=="A" else "library",
                     "charter":"Voluntary learning","invitees":["B" if actor=="A" else "E"]}
@@ -4284,6 +4316,30 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(group(21,"studio")["members"],["A","B","C"])
         self.assertEqual(group(22,"studio")["members"],["A","B"])
         self.assertEqual(group(22,"studio")["treasury"]["balance"],4)
+        pair_ids=sorted(group(12,name)["proposal_record_id"] for name in ("studio","library"))
+        def pair_at(tick):
+            return next(p for p in frames[tick]["phenomena"]["transitions"]["organization_pair_changes"]
+                if p["organizations"]==pair_ids)
+        joined=pair_at(12)
+        self.assertEqual(joined["before"]["personal_connections"],[])
+        self.assertEqual(joined["after"]["shared_members"],["C"])
+        trust=joined["after"]["personal_connections"][0]
+        self.assertEqual((trust["layer"],trust["source"],trust["target"],trust["strength"]),
+            ("trust","A","C",3))
+        self.assertEqual(trust["target_organizations"],pair_ids)
+        self.assertEqual(joined["relationship_changes"],[])
+        self.assertEqual(joined["membership_changes"],[{"person":"C",
+            "organization":group(12,"library")["proposal_record_id"],"change":"joined"}])
+        left=pair_at(13)
+        self.assertEqual(left["after"]["shared_members"],[])
+        self.assertEqual(left["after"]["personal_connections"][0]["target_organizations"],
+            [group(13,"library")["proposal_record_id"]])
+        self.assertEqual(left["relationship_changes"],[])
+        dissolved=pair_at(21)
+        self.assertEqual(dissolved["after"]["personal_connections"],[])
+        self.assertEqual(dissolved["relationship_changes"],[])
+        self.assertTrue(any(e["source"]=="A" and e["target"]=="C" and e["strength"]==3
+            for e in frames[21]["graphs"]["trust"]["edges"]))
         self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
         self.assertTrue(all(not f["organization_network"]["edges"] for f in frames))
         catalog=experiments.discover_phenomena(journal)
@@ -4305,6 +4361,12 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(invitation["observation"]["after"]["status"],"pending")
         case=experiments.select_phenomenon(journal,**{k:admitted[k] for k in ("tick","kind","index","anchor")})
         self.assertEqual(case["after"],frames[11])
+        candidate=next(p for p in catalog["candidates"] if p["kind"]=="organization_pair_changes"
+            and p["tick"]==12 and p["observation"]["organizations"]==pair_ids)
+        case=experiments.select_phenomenon(journal,**{k:candidate[k] for k in ("tick","kind","index","anchor")})
+        self.assertEqual(case["observation"],joined)
+        self.assertEqual(case["before"],frames[11])
+        self.assertEqual(case["after"],frames[12])
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         forged=journal.to_dict()
         withdrawal=next(r for r in forged["records"] if r["kind"]=="collective.response.observed"
@@ -4314,6 +4376,7 @@ class AgentSocietyTest(unittest.TestCase):
             EventDataset.from_mapping(forged)
         html=render_society_html(report)
         self.assertIn("Open membership admissions",html)
+        self.assertIn("Organization pair evolution",html)
         summary={"actual_model_inference":False,"ticks":[f["tick"] for f in frames],
             "studio_members":[group(t,"studio")["members"] for t in range(1,23)],
             "library_members":[group(t,"library")["members"] for t in range(1,23)],
