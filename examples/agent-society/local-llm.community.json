@@ -1,5 +1,5 @@
 {
-  "schema": "sociolab.agent-llm-society.v17",
+  "schema": "sociolab.agent-llm-society.v18",
   "run_id": "community-workshop-constitution",
   "rounds": 24,
   "personal_agents": {
@@ -42,5 +42,9 @@
     "mode": "adaptive",
     "charter": "Maintain a fictional shared learning space with changing external institutional opportunities. Respond to observed attendance and resource use; vary resource and capacity limits within their configured ceilings. Do not prescribe relationships, goals or social outcomes."
   },
-  "population_schedule": {}
+  "population": {
+    "mode": "adaptive",
+    "charter": "Consider whether observed institutional opportunities and existing cooperation can support a new fictional participant. Admit only when warranted; personal agents independently decide whether to leave. Do not seek a prescribed network or population outcome.",
+    "max_arrivals": 1
+  }
 }

@@ -774,7 +774,7 @@ v10 replace the prior contracts.
 
 ### S2b.6c.1 — explicit dynamic population boundaries
 
-The current runner configuration requires population_schedule (an object keyed
+S2b.6c.1 used population_schedule (an object keyed
 by decimal tick strings). Empty means no lifecycle input. Each entry contains
 arrivals (fresh actor ID to behavior, goal, persona profile) and departures
 (active actor IDs). The caller declares these exogenous boundary decisions;
@@ -796,3 +796,44 @@ compares mean pairwise differences, not sums across changing populations.
 Journal v19, LLM v17, observation v18 and case/live v11 replace prior versions.
 Autonomous admission/departure policy and long-lived execution remain future
 work; there is no guessed schedule or automatic postponement on failure.
+
+
+### S2b.6c.2 — autonomous population decisions
+
+The v18 run configuration replaces population_schedule with a single explicit
+population policy. Controlled experiments use {"mode":"scheduled",
+"schedule":{...}}, with an empty schedule for a static population.
+Open experiments use {"mode":"adaptive","charter":"...", "max_arrivals":1}
+with a per-boundary arrival limit of zero to two and a lifetime limit of 64.
+
+Adaptive population decisions observe only the previous committed state.
+A separate population role of the environment proposes new fictional
+profiles (behavior, goal, persona); the resolver allocates fresh identities
+in the reserved @entrant: namespace. Every active person independently
+chooses whether to leave, through its own departure role, with its own
+declared state, bounded local experience, membership and message memory.
+Neither role sees the other's current decisions. The environment cannot
+remove people. Private rationales are declared reasons, not inferred causes.
+All decisions and traces, including no-change decisions, are retained in
+the corresponding private round evidence with its journal anchor. Private
+personas and departure reasons are not added to the public observation.
+
+The decision stage is not due at initialization, immediately following a
+population boundary, or while previously approved activities must execute.
+These reasons are explicit in private evidence; there is no fallback policy
+or silently skipped approved activity. When due, the exact independent
+choices form one simultaneous population batch. No change proceeds to the
+normal decision round. A nonempty valid batch consumes one population-only
+tick, using the existing advance_population owner. Invalid model output or
+a batch violating the minimum of two active people stops the run at its
+prior committed head; no ID-based winner, retry, forced stay or partial
+boundary. New entrants first act on the next normal round. No consecutive
+adaptive boundary ticks. Adaptive population requires adaptive environment
+or a scheduled environment with only null contexts, so an explicit context
+is never silently consumed by a lifecycle tick.
+
+LLM configuration and private run evidence move to v18. The journal remains
+v19, observer v18 and case/live v11: the same committed population and
+organization events are observed without regard to the decision source.
+A real local LLM execution, autonomous population scenarios with different
+policies, and long-lived execution remain separate from deterministic CI.

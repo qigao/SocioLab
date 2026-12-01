@@ -272,3 +272,14 @@ phenomena through the existing case/discover API and live timeline. The
 organization resolver releases memberships and stale authority without
 fabricating personal withdrawal decisions. Previously approved activity
 settlement must precede a population-only boundary.
+
+
+### Autonomous population experiments (S2b.6c.2)
+
+The existing population boundary view and population_changes cases now also
+observe boundaries resulting from independent adaptive entry and exit
+decisions. Public frames describe realized entrants and departures, not
+private motives. The corresponding private runner round preserves the
+decision provenance, including no-change and not-due outcomes. The read-only
+observer does not run any policies or score models. No observer schema change
+is necessary.
