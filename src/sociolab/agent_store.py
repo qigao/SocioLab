@@ -5,6 +5,7 @@ its receipt suffix, new content-addressed message bodies, and decision
 evidence in one transaction. A journal export contains public events only.
 """
 from contextlib import closing, contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ from .events import EventDataset, load_event_dataset
 from .snapshots import content_hash
 
 DATABASE="society.sqlite3"
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
 _DDL="""
 CREATE TABLE run (
     id INTEGER PRIMARY KEY CHECK (id=1),
@@ -26,7 +27,7 @@ CREATE TABLE commits (
     tick INTEGER PRIMARY KEY CHECK (tick>=0),
     receipt_cutoff INTEGER NOT NULL UNIQUE CHECK (receipt_cutoff>0),
     journal_hash TEXT NOT NULL,
-    evidence_hash TEXT NOT NULL,
+    evidence_chain_hash TEXT NOT NULL,
     round_evidence TEXT,
     CHECK ((tick=0 AND round_evidence IS NULL) OR
            (tick>0 AND round_evidence IS NOT NULL))
@@ -107,38 +108,64 @@ def _journal(db,head,previous=None):
     return journal
 
 
+def _evidence_anchor(previous,tick,cutoff,journal_hash,header,round_,bodies):
+    """One domain-separated private commit digest; independent of earlier bytes."""
+    return content_hash({"schema":"sociolab.society-store-evidence.v2",
+        "previous":previous,"tick":tick,"receipt_cutoff":cutoff,
+        "journal_hash":journal_hash,"header":header,"round":round_,"bodies":bodies})
+
+
+def _validate_bodies(bodies):
+    for key,body in bodies.items():
+        if type(body) is not str or key!="sha256:"+sha256(body.encode("utf-8")).hexdigest():
+            raise ValueError("society store private message content hash mismatch")
+
+
 def _load(db):
     head=_head(db)
     journal=_journal(db,head)
     tick,_,anchor=head
-    evidence_hash=db.execute("SELECT evidence_hash FROM commits WHERE tick=?",(tick,)).fetchone()[0]
     evidence=_decode(db.execute("SELECT evidence_header FROM run WHERE id=1").fetchone()[0])
     rounds=[]
-    anchors=db.execute("SELECT tick,receipt_cutoff,journal_hash,round_evidence "
+    bodies={}
+    by_tick={}
+    for key,at,body in db.execute("SELECT content_hash,first_tick,body FROM message_bodies ORDER BY first_tick,content_hash"):
+        if not 1<=at<=tick:
+            raise ValueError("society store message body has no committed introduction")
+        by_tick.setdefault(at,{})[key]=body
+        bodies[key]=body
+    _validate_bodies(bodies)
+    anchors=db.execute("SELECT tick,receipt_cutoff,journal_hash,evidence_chain_hash,round_evidence "
         "FROM commits ORDER BY tick").fetchall()
     if len(anchors)!=tick+1:
         raise ValueError("society store commit sequence is incomplete")
     previous=0
+    chain=None
+    previous_journal_hash=None
     records=journal.records
-    for expected,(at,cutoff,digest,raw) in enumerate(anchors):
+    for expected,(at,cutoff,digest,stored_chain,raw) in enumerate(anchors):
         if (at!=expected or not previous<cutoff<=len(records) or records[cutoff-1]["occurred_at"]!=at
                 or any(r["occurred_at"]!=at for r in records[previous:cutoff])):
             raise ValueError("society store commit index is not an exact closed round")
         if at==0:
             if digest!=evidence["initial_journal_hash"] or raw is not None:
                 raise ValueError("society store initialization anchor mismatch")
+            round_=None
         else:
             round_=_decode(raw)
-            if round_["tick"]!=at or round_["journal_hash"]!=digest:
+            if (round_["tick"]!=at or round_["journal_hash"]!=digest or
+                    round_["decision_audit"]["previous_journal_hash"]!=previous_journal_hash):
                 raise ValueError("society store round evidence anchor mismatch")
             rounds.append(round_)
+        chain=_evidence_anchor(chain,at,cutoff,digest,evidence if at==0 else None,
+            round_,by_tick.get(at,{}))
+        if chain!=stored_chain:
+            raise ValueError("society store private evidence hash mismatch")
         previous=cutoff
-    bodies={key:body for key,body in db.execute("SELECT content_hash,body FROM message_bodies ORDER BY content_hash")}
+        previous_journal_hash=digest
     evidence.update(journal_hash=anchor,rounds=rounds,bodies=bodies)
-    if content_hash(evidence)!=evidence_hash:
-        raise ValueError("society store private evidence hash mismatch")
-    evidence["evidence_hash"]=evidence_hash
-    return journal,evidence
+    evidence["evidence_hash"]=content_hash(evidence)
+    return journal,evidence,chain
 
 
 @contextmanager
@@ -159,7 +186,8 @@ def read_journal(path,previous=None):
 def load(directory):
     """Restore the entire retained run; caller verifies the society replay."""
     with _reader(Path(directory)/DATABASE) as db:
-        return _load(db)
+        journal,evidence,_=_load(db)
+        return journal,evidence
 
 
 def load_society_journal(path):
@@ -171,52 +199,50 @@ def load_society_journal(path):
 
 
 class _Store:
-    def __init__(self,db,checkpoint):
+    def __init__(self,db,checkpoint,chain):
         self.db=db
         self.checkpoint=checkpoint
+        self._journal=None if checkpoint is None else checkpoint[0]
+        self._tick=-1 if checkpoint is None else len(checkpoint[1]["rounds"])
+        self._body_keys=set() if checkpoint is None else set(checkpoint[1]["bodies"])
+        self._chain=chain
 
-    def append(self,journal,evidence):
-        value=journal.to_dict()
-        records=value.pop("records")
-        tick=len(evidence["rounds"])
-        header={k:v for k,v in evidence.items()
-            if k not in {"journal_hash","rounds","bodies","evidence_hash"}}
-        if self.checkpoint is None:
-            if tick!=0 or not records or any(r["occurred_at"]!=0 for r in records):
+    def append(self,journal,delta):
+        """Publish one new private evidence delta with its exact public suffix."""
+        if type(delta) is not dict or set(delta)!={"tick","header","round","bodies"}:
+            raise ValueError("society store requires a private commit delta")
+        tick,header,round_,bodies=(delta[k] for k in ("tick","header","round","bodies"))
+        if type(tick) is not int or tick!=self._tick+1 or type(bodies) is not dict:
+            raise ValueError("society store requires the next closed tick")
+        if self._journal is None:
+            if header is None or round_ is not None or bodies or header["initial_journal_hash"]!=journal.content_hash:
                 raise ValueError("society store requires exact initialization")
-            start=0
-            prior_bodies={}
+            tail=journal.records
         else:
-            old,prior=self.checkpoint
-            if journal.content_hash==old.content_hash:
-                if evidence!=prior:
-                    raise ValueError("unchanged store head has changed evidence")
-                return
-            start=old._receipt_count
-            prior_bodies=prior["bodies"]
-            if (not journal._extends(old) or tick!=len(prior["rounds"])+1 or
-                    evidence["rounds"][:-1]!=prior["rounds"] or
-                    header!={k:v for k,v in prior.items()
-                        if k not in {"journal_hash","rounds","bodies","evidence_hash"}} or
-                    any(evidence["bodies"].get(k)!=v for k,v in prior_bodies.items())):
+            tail=journal._receipts_after(self._journal)
+            if (header is not None or type(round_) is not dict or round_["tick"]!=tick or
+                    round_["journal_hash"]!=journal.content_hash or
+                    round_["decision_audit"]["previous_journal_hash"]!=self._journal.content_hash or
+                    self._body_keys.intersection(bodies)):
                 raise ValueError("society store append must extend exact committed evidence")
-        tail=records[start:]
-        if (not tail or any(r["occurred_at"]!=tick for r in tail) or
-                evidence["journal_hash"]!=journal.content_hash or
-                content_hash({k:v for k,v in evidence.items() if k!="evidence_hash"})!=evidence["evidence_hash"]):
+        if not tail or any(r["occurred_at"]!=tick for r in tail):
             raise ValueError("society store requires one complete anchored round")
-        round_json=None if tick==0 else _json(evidence["rounds"][-1])
+        _validate_bodies(bodies)
+        chain=_evidence_anchor(self._chain,tick,journal._receipt_count,journal.content_hash,header,round_,bodies)
+        round_json=None if tick==0 else _json(round_)
         with self.db:
             if tick==0:
-                self.db.execute("INSERT INTO run VALUES(1,?,?)",(_json(value),_json(header)))
+                self.db.execute("INSERT INTO run VALUES(1,?,?)",(_json(journal._header()),_json(header)))
             self.db.execute("INSERT INTO commits VALUES(?,?,?,?,?)",
-                (tick,len(records),journal.content_hash,evidence["evidence_hash"],round_json))
+                (tick,journal._receipt_count,journal.content_hash,chain,round_json))
             self.db.executemany("INSERT INTO events VALUES(?,?,?)",
                 ((r["ingest_seq"],tick,_json(r)) for r in tail))
             self.db.executemany("INSERT INTO message_bodies VALUES(?,?,?)",
-                ((key,tick,body) for key,body in sorted(evidence["bodies"].items()) if key not in prior_bodies))
-        self.checkpoint=(journal,evidence)
-
+                ((key,tick,body) for key,body in sorted(bodies.items())))
+        self._journal=journal
+        self._tick=tick
+        self._chain=chain
+        self._body_keys.update(bodies)
 
 @contextmanager
 def writer(directory,*,resume):
@@ -236,9 +262,11 @@ def writer(directory,*,resume):
                 db.execute("PRAGMA synchronous=FULL")
                 db.executescript("BEGIN;"+_DDL+f"PRAGMA user_version={SCHEMA_VERSION};COMMIT;")
                 checkpoint=None
+                chain=None
             else:
                 db.execute("PRAGMA synchronous=FULL")
                 db.execute("BEGIN")
                 with db:
-                    checkpoint=_load(db)
-            yield _Store(db,checkpoint)
+                    journal,evidence,chain=_load(db)
+                    checkpoint=(journal,evidence)
+            yield _Store(db,checkpoint,chain)
