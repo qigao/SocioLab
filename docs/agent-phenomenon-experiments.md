@@ -1411,3 +1411,95 @@ state owner. A new run is not required to exhibit the selected
 phenomenon. Keep the existing replay and anchored case artifacts.
 The observed result is a seeded simulation, not actual LLM inference
 or an empirical causal finding.
+
+## S3f.20: Individual commitments across multiple affiliations
+
+Source: [CI #257](https://github.com/qigao/SocioLab/actions/runs/46654737207)
+at HEAD `6a6b16e318736c28ddcdc199f7a86590410a8541`,
+[artifact 15491529236](https://github.com/qigao/SocioLab/actions/runs/46654737207/artifacts/15491529236).
+All 53 event tests completed in 400.196 seconds. The realized
+seed 71 B-C pair case hash was
+`sha256:f550fa0a4ce794176b2307bd069e5fa6608023974d62384dd91ff73bc3bc6bbf`.
+B proposed agent:65:32 and C proposed agent:65:33. Both formed
+at T66 with zero initial treasury. At T68 B withdraws from
+agent:65:33, which dissolves, while both actors remain in
+agent:65:32. C proposes an activity in the surviving group
+(agent:68:38); at T69 B votes approve with one pledged unit,
+C rejects and no contribution is credited. B proposes another
+activity at T70. The B-C cooperation tie has retained the
+same evidence agent:62:38 throughout the selected interval.
+One organization's dissolution, an unsuccessful pledge, and
+the personal cooperation tie are independent observations.
+
+The earlier dual-membership study is a complementary realized
+example, from the same CI artifact. D remains in A-D and C-D
+through T11–T16. In both branches D's T13 one-unit vote on
+the T12 activity motion is actually credited to the selected
+organization. At T14 D does not attend that activity in either
+branch; A attends in the A-D branch (one unit spent) and no
+one attends in the C-D branch (zero spent). The proposal
+destination was an explicit study intervention, not a spontaneously
+chosen organization. The autonomous B-C case is a separate
+open seeded continuation; neither is actual LLM inference.
+
+Migrate the existing organization_sequence to case v25:
+each historical member has a per-round member_commitments
+projection with prior and current actual affiliations, recorded
+ballots in the selected pair, newly credited contributions in
+those organizations, and all observed invitations/attendance
+across the society. Participation retains the committed
+opportunity/attendance references and actual executing motion
+and organizations when present. A joint activity is one
+attendance event even if its participant belongs to both parties.
+Resource used for attendance is the activity's realized resource
+cost, not a debit from the individual's own account or a division
+of joint treasury charges among organizations. A vote pledge is
+not credited unless the existing resolver credits it. An
+absent record does not establish a private choice or motive.
+Baseline has no new decision or participation transitions.
+The selected pair's existing agreement, resource flow, activity
+and relationship observations remain authoritative.
+
+Migrate the existing HTML pair timeline to show those individual
+observations in the same row as organization governance and
+roster state. Validate the existing dual-membership cases,
+including D's actual contribution and nonattendance, and retain
+the enriched observed same-roster case. No extra long-run
+experiment, new production decision policy, observer state
+owner, storage, dependency, model evaluation or CI workflow.
+This is an observational projection of the existing committed
+journal, not a resource allocation optimizer or causal model.
+
+### Native CI #259: eliminate repeated observation reconstruction in case selection
+
+[CI #259](https://github.com/qigao/SocioLab/actions/runs/46656948142)
+at HEAD `929d22557cb34ea1118df2dd4cec65725628afc0`
+was cancelled during the existing autonomous study after the post-dissolution
+result, with no reported assertion failure. The same long research chain
+had completed in CI #257. The exact cause of cancellation was not
+identified from the available log; do not infer a behavioral regression.
+
+The existing aligned scenario reports already contain actual committed
+frames with absolute tick and branch-specific journal anchors. The
+independent replay comparison checks those frames and the complete
+report hashes before subsequent case selection. Previously each
+research selection materialized the entire journal again, often several
+times for the same branch. Reuse the canonical internal case projection
+on the already observed interval. Translate absolute tick indices
+relative to the first observed frame in all existing sequence projections.
+Retain exactly the same case schema, anchors, selected bounds, and
+payloads. Reject selections whose required baseline is outside the
+observed interval. The public journal-based selection and independent
+scenario validation are unchanged. The reconstruction study explicitly
+starts before its aligned window and therefore still uses the
+journal-based selection. HTML checks use the existing actual comparison
+rather than building a redundant full report for static assertions.
+
+The existing short organization case verifies that a clipped observation
+produces exactly the same case as full journal replay, and rejects a
+missing baseline. All independent scenario replay comparisons, committed
+record checks, research artifacts and required outcome-independent
+checks remain. No new state owner, storage, report cache, parallel
+case API, dependency, CI workflow, timeout extension or additional
+long-run experiment. Exact-head native CI must confirm output and
+performance; no speedup is claimed until measured.

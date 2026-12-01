@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v24"
+CASE="sociolab.society-phenomenon-case.v25"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -51,12 +51,13 @@ def discover_phenomena(dataset):
 
 def _sequence(frames,start,tick,index):
     """Researcher-selected ordered observations of one continuing actor."""
-    baseline=frames[start]["personal"]
+    first=frames[0]["tick"]
+    baseline=frames[start-first]["personal"]
     if index>=len(baseline):
         raise ValueError("sequence actor index must identify a baseline participant")
     actor=baseline[index]["actor"]
     steps=[]
-    for frame in frames[start+1:tick+1]:
+    for frame in frames[start-first+1:tick-first+1]:
         if actor not in {p["actor"] for p in frame["personal"]}:
             raise ValueError("sequence requires a continuously observed actor")
         for step in frame["phenomena"]["transitions"]["actor_evolution"]:
@@ -72,7 +73,8 @@ def _sequence(frames,start,tick,index):
 
 def _organization_sequence(frames,start,tick,index):
     """Study a baseline pair through every committed observation, even dissolution."""
-    baseline=frames[start]
+    first=frames[0]["tick"]
+    baseline=frames[start-first]
     pairs=list(combinations(sorted(n["id"] for n in baseline["organization_network"]["nodes"]
         if n["status"]=="formed"),2))
     if index>=len(pairs):
@@ -83,7 +85,7 @@ def _organization_sequence(frames,start,tick,index):
     previous_people=set()
     previous_agreements={}
     party_members={key:set() for key in pair}
-    for frame in frames[start:tick+1]:
+    for frame in frames[start-first:tick-first+1]:
         network=frame["organization_network"]
         nodes={n["id"]:n for n in network["nodes"]}
         collectives={g["proposal_record_id"]:g for g in frame["collectives"]}
@@ -154,7 +156,7 @@ def _organization_sequence(frames,start,tick,index):
             if exposure["person"] in scope and exposure["organization"] not in pair]
         governance=[]
         if change is not None:
-            prior={g["proposal_record_id"]:g for g in frames[frame["tick"]-1]["collectives"]}
+            prior={g["proposal_record_id"]:g for g in frames[frame["tick"]-first-1]["collectives"]}
             for key in pair:
                 before,after=prior[key],collectives[key]
                 old_motions={m["motion_record_id"]:m for m in before["motions"]}
@@ -184,8 +186,50 @@ def _organization_sequence(frames,start,tick,index):
                     for name,value in after["treasury"].items() if before["treasury"][name]!=value}
                 if motions or treasury_changes:
                     governance.append({"organization":key,"motions":motions,"treasury_changes":treasury_changes})
+        # Attribute recorded ballots and newly credited pledges to their
+        # exact organization. Attendance is a distinct society-wide event;
+        # a joint activity is one opportunity, not one per affiliation.
+        offers={a["activity"]:a for a in frame["institutional"]}
+        executions={} if change is None else {
+            r["execution"]["activity"]:r["execution"]
+            for r in change["organization_activity_feedback"] if r["phase"]=="execution"}
+        prior_affiliations=[] if change is None else frames[frame["tick"]-first-1]["organization_network"]["memberships"]
+        ballots={}
+        credits={}
+        for entry in governance:
+            for motion in entry["motions"]:
+                for vote in motion["new_votes"]:
+                    ballots.setdefault(vote["actor"],[]).append({"organization":entry["organization"],**vote})
+                for contribution in motion["credited_contributions"]:
+                    credits.setdefault(contribution["actor"],[]).append({"organization":entry["organization"],
+                        "motion_record_id":motion["motion_record_id"],**contribution})
+        participation={}
+        if change is not None:
+            for event in frame["events"]:
+                if event["kind"]!="participation.observed":
+                    continue
+                record=event["payload"]
+                actor=record["actor"]
+                if actor not in scope:
+                    continue
+                activity=offers[record["activity"]]
+                execution=executions.get(activity["activity"])
+                participation.setdefault(actor,[]).append({"activity":activity["activity"],
+                    "organizer":activity["organizer"],"activity_type":activity["activity_type"],
+                    "opportunity_record_id":activity["evidence_record_id"],"attendance_record_id":event["record_id"],
+                    "status":record["status"],"resource_used_for_attendance":activity["resource_per_attendee"]
+                        if record["status"]=="attended" else 0,
+                    "organizations":[] if execution is None else execution["organizations"],
+                    "authority_record_id":None if execution is None else execution["authority_record_id"],
+                    "execution_record_id":None if execution is None else execution["execution_record_id"]})
+        member_commitments=[{"actor":a,"active":a in people,
+            "prior_affiliations":None if change is None else sorted(m["organization"] for m in prior_affiliations if m["person"]==a),
+            "affiliations":sorted(m["organization"] for m in network["memberships"] if m["person"]==a),
+            "pair_ballots":ballots.get(a,[]),"pair_credited_contributions":credits.get(a,[]),
+            "participation":participation.get(a,[])} for a in sorted(scope)]
         left,right=(set(g["members"]) for g in groups)
         steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
+            "member_commitments":member_commitments,
             "roster_overlap":{"shared":sorted(left&right),"left_only":sorted(left-right),
                 "right_only":sorted(right-left),"identical_nonempty":bool(left) and left==right},
             "governance":governance,"pair_context":context,
@@ -215,10 +259,11 @@ def _organization_sequence(frames,start,tick,index):
 
 def _norm_sequence(frames,start,tick,index):
     """Observe communication, expressed positions and authority independently."""
+    first=frames[0]["tick"]
     def profiles(frame):
         return {p["information_record_id"]:p for p in frame["phenomena"]["state"]["information_profiles"]
             if p["root_act"] in society.NORM_PROPOSAL_ACTS}
-    end_profiles=profiles(frames[tick])
+    end_profiles=profiles(frames[tick-first])
     keys=sorted(end_profiles)
     if index>=len(keys):
         raise ValueError("norm sequence index must identify an observed end-frame norm")
@@ -227,7 +272,7 @@ def _norm_sequence(frames,start,tick,index):
     steps=[]
     authority_intervals=[]
     active={}
-    for frame in frames[start:tick+1]:
+    for frame in frames[start-first:tick-first+1]:
         at=frame["tick"]
         state=frame["phenomena"]["state"]
         observed_profiles=profiles(frame)
@@ -332,7 +377,8 @@ def _norm_sequence(frames,start,tick,index):
 
 def _cross_layer_sequence(frames,start,tick,index):
     """Follow one observed cross-layer seed, not an inferred causal loop."""
-    seeds=[(frame,offset,seed) for frame in frames[start+1:tick]
+    first=frames[0]["tick"]
+    seeds=[(frame,offset,seed) for frame in frames[start-first+1:tick-first]
         for offset,seed in enumerate(frame["phenomena"]["transitions"]["cross_layer_evolution"])]
     if index>=len(seeds):
         raise ValueError("cross-layer sequence index must identify a seed before the end tick")
@@ -354,7 +400,7 @@ def _cross_layer_sequence(frames,start,tick,index):
 
     steps=[]
     old_people=set()
-    for frame in frames[start:tick+1]:
+    for frame in frames[start-first:tick-first+1]:
         at=frame["tick"]
         state=frame["phenomena"]["state"]
         personal=[p for p in frame["personal"] if p["actor"] in endpoints]
@@ -416,8 +462,9 @@ def _cross_layer_sequence(frames,start,tick,index):
 
 def _structure_sequence(frames,start,tick,index):
     """Follow observed structural overlap, never infer a persistent group identity."""
+    first=frames[0]["tick"]
     kinds=("cooperation_circle_changes","organization_structure_changes")
-    seeds=[(frame,kind,i,row) for frame in frames[start+1:tick] for kind in kinds
+    seeds=[(frame,kind,i,row) for frame in frames[start-first+1:tick-first] for kind in kinds
         for i,row in enumerate(frame["phenomena"]["transitions"][kind]) if row["after"]]
     if index>=len(seeds):
         raise ValueError("structure sequence index must identify a nonempty structural seed before the end tick")
@@ -436,7 +483,7 @@ def _structure_sequence(frames,start,tick,index):
     seen_people=set()
     ended=None
     steps=[]
-    for frame in frames[start:tick+1]:
+    for frame in frames[start-first:tick-first+1]:
         at=frame["tick"]
         state=frame["phenomena"]["state"]
         canonical=state["cooperation_circles"] if layer is None else state["organization_structure"][layer]["components"]
@@ -473,7 +520,7 @@ def _structure_sequence(frames,start,tick,index):
             seen_people.update(current_people)
         people_scope=current_people if at<origin else seen_people
         active={p["actor"] for p in frame["personal"]}
-        previous_active=set() if at==start else {p["actor"] for p in frames[at-1]["personal"]}
+        previous_active=set() if at==start else {p["actor"] for p in frames[at-first-1]["personal"]}
         # Structural evidence and wider actor context are deliberately separate.
         before_ties=ties([b for r in selected_rows for b in r["before"]])
         after_ties=ties([b for r in selected_rows for b in r["after"]])
@@ -522,6 +569,7 @@ def _constraint_episodes(frames,steps):
     Only explicit environmental observations start or restore an episode.
     Restoration of limits is independent of the subsequent social state.
     """
+    first=frames[0]["tick"]
     by_tick={row["tick"]:row for row in steps}
     episodes=[]
     episode=None
@@ -548,13 +596,13 @@ def _constraint_episodes(frames,steps):
 
     for step in steps:
         at=step["tick"]
-        frame=frames[at]
+        frame=frames[at-first]
         condition=step["condition"]
         previous=None if condition is None else condition["previous_observation"]
         now=None if condition is None else condition["observation"]
         reduced=[] if previous is None else [k for k in fields if now["limits"][k]<previous["limits"][k]]
         if reduced and (episode is None or episode["first_limits_restoration"] is not None):
-            before=frames[previous["tick"]]
+            before=frames[previous["tick"]-first]
             cohort=set(by_tick[previous["tick"]]["historical_invitees"])&{p["actor"] for p in before["personal"]}
             original=ties(before,cohort)
             original_groups=groups(before,cohort)
@@ -607,7 +655,8 @@ def _constraint_episodes(frames,steps):
 
 def _environment_sequence(frames,start,tick,index):
     """Compare observed external constraints, realized opportunities and social context."""
-    interval=frames[start:tick+1]
+    first=frames[0]["tick"]
+    interval=frames[start-first:tick-first+1]
     organizers=sorted({name for frame in interval if frame["environment"] is not None
         for name in frame["environment"]["institution_limits"]})
     if index>=len(organizers):
@@ -687,15 +736,16 @@ SEQUENCES={"actor_sequence":_sequence,"organization_sequence":_organization_sequ
 
 def _case(report,tick,kind,index,anchor,*,start_tick=None):
     frames=report["frames"]
-    if type(tick) is not int or not 1<=tick<len(frames):
+    first=frames[0]["tick"]
+    if type(tick) is not int or not max(1,first+1)<=tick<first+len(frames):
         raise ValueError("phenomenon case requires an observed noninitial tick")
     if kind not in (*KINDS,*SEQUENCES) or type(index) is not int or index<0:
         raise ValueError("unknown phenomenon selection")
-    after=frames[tick]
+    after=frames[tick-first]
     if anchor!=after["journal_hash"]:
         raise ValueError("phenomenon anchor does not identify its committed tick")
     if kind in SEQUENCES:
-        if type(start_tick) is not int or not 0<=start_tick<tick-1:
+        if type(start_tick) is not int or not first<=start_tick<tick-1:
             raise ValueError("sequence requires an explicit earlier baseline and at least two rounds")
         start=start_tick
         observation=SEQUENCES[kind](frames,start,tick,index)
@@ -724,13 +774,15 @@ def _case(report,tick,kind,index,anchor,*,start_tick=None):
             start=observation["norm"]["tick"]-1
         elif kind=="cross_layer_evolution":
             start=observation["context_start_tick"]
+    if start<first:
+        raise ValueError("phenomenon case requires its complete observed baseline")
     # One case contract retains the entire selected interval, including
     # quiet ticks and other actors. No future frames or private body bytes.
     result={"schema":CASE,"profile":"PRIVATE_FICTIONAL_PHENOMENON_CASE",
         "dataset_id":report["dataset_id"],"tick":tick,"kind":kind,"index":index,
         "anchor":anchor,"observation":deepcopy(observation),
-        "before":deepcopy(frames[start]),"after":deepcopy(after),
-        "intermediate_frames":deepcopy(frames[start+1:tick]),
+        "before":deepcopy(frames[start-first]),"after":deepcopy(after),
+        "intermediate_frames":deepcopy(frames[start-first+1:tick-first]),
         "context_meaning":"COMPLETE_OBSERVED_INTERVAL_NOT_CAUSAL_EXPLANATION",
         "future_frames_included":False,"message_bodies_exported":False,
         "causal_effect_identified":False}
