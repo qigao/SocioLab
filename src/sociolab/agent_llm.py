@@ -43,7 +43,12 @@ invited people in that exact activity, not yourself. Message targets
 must be previous contacts or invited people in the selected activity,
 not yourself. Every message declares its act: statement, proposal,
 accept, reject, counterproposal, conflict, forward, endorse, disagree,
-uncertain, or restate. For accept, reject and counterproposal,
+uncertain, restate, or norm_proposal. A norm_proposal explicitly suggests a
+shared expectation of conduct, not a binding rule, and uses a null
+reference_record_id. Other people may forward, endorse, disagree with,
+express uncertainty about or restate its actual received message. No
+proposal or expression of support automatically changes behavior,
+relationships, authority or membership. For accept, reject and counterproposal,
 reference_record_id must be the exact received earlier proposal or
 counterproposal speech_act_record_id, with reversed endpoints and the
 same topic. Forward is exact retransmission of an earlier received
