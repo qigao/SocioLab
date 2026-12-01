@@ -192,3 +192,14 @@ not misidentified as a voluntary tie withdrawal. All changes are
 descriptive candidates for a researcher to inspect, not causal effects
 or predictions. The existing case and experimental fork mechanism
 remains the single research path.
+
+
+### S3a.2 — Ordered coevolution over researcher-selected intervals
+
+An actor's relationships, goals and organization affiliations may
+change at different ticks. The observer supplies exact per-actor steps;
+the researcher chooses a baseline and end observation. The interval
+retains the intervening evidence and unchanged observations, and
+independent experiments start at that baseline. Temporal ordering
+alone does not imply an effect. This is descriptive analysis of
+realized fictional events, not a new model evaluation or storage system.

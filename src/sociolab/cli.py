@@ -281,12 +281,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_serve.add_argument("--port", type=int, default=8765)
     society_discover = society_actions.add_parser("discover", help="enumerate unranked observed phenomenon selectors")
     society_discover.add_argument("dataset")
-    society_case = society_actions.add_parser("case", help="select an anchored observed phenomenon and adjacent evidence")
+    society_case = society_actions.add_parser("case", help="select an anchored observed transition or actor sequence")
     society_case.add_argument("dataset")
     society_case.add_argument("--tick", type=int, required=True)
     society_case.add_argument("--kind", required=True)
     society_case.add_argument("--index", type=int, default=0)
     society_case.add_argument("--anchor", required=True)
+    society_case.add_argument("--start-tick", type=int, help="explicit baseline for actor_sequence; index identifies a baseline participant")
     society_compare = society_actions.add_parser("compare", help="replay aligned observations from retained fictional scenario journals")
     society_compare.add_argument("dataset", help="original parent journal")
     society_compare.add_argument("case", help="selected phenomenon JSON")
@@ -578,7 +579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.action == "case":
                 from .agent_experiments import select_phenomenon
                 report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
-                    index=args.index,anchor=args.anchor)
+                    index=args.index,anchor=args.anchor,start_tick=args.start_tick)
             elif args.action == "discover":
                 from .agent_experiments import discover_phenomena
                 report=discover_phenomena(dataset)

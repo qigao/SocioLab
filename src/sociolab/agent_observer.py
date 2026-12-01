@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v19"
+SCHEMA="sociolab.agent-society-observation.v20"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -113,7 +113,7 @@ def _actor_evolution(personal,previous,records,cooperation,trust,member_changes)
                 "evidence_record_ids":relation_evidence[(layer,a,b)]})
     relationships.sort(key=lambda e:(e["layer"],e["source"],e["target"]))
     goals=[]
-    joint=[]
+    steps=[]
     for actor in sorted(common):
         changed={}
         for field,name in (("behavior",society.BEHAVIOR),("goal",society.GOAL)):
@@ -127,12 +127,14 @@ def _actor_evolution(personal,previous,records,cooperation,trust,member_changes)
         affiliations=[m for m in member_changes if m["person"]==actor]
         dimensions=[name for name,present in (("behavior",changed),
             ("relationships",ties),("organization",affiliations)) if present]
-        if len(dimensions)>=2:
-            joint.append({"actor":actor,"dimensions":dimensions,"personal_changes":changed,
+        if dimensions:
+            steps.append({"actor":actor,"dimensions":dimensions,"personal_changes":changed,
                 "relationship_changes":ties,"membership_changes":affiliations,
                 "cooperation_degree":{"before":old[actor]["cooperation_degree"],
                     "after":new[actor]["cooperation_degree"]}})
-    return {"goal_changes":goals,"relationship_changes":relationships,"actor_coevolution":joint}
+    # Store each actor's observed change once. Same-tick coevolution is
+    # a selection of these steps, not a second independently built trace.
+    return {"goal_changes":goals,"relationship_changes":relationships,"actor_evolution":steps}
 
 
 def _phenomena(graph,personal,previous,observed,records,changes,trust_changes):

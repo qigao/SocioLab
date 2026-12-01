@@ -10,7 +10,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v11"
+CASE="sociolab.society-phenomenon-case.v12"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -21,7 +21,10 @@ KINDS=("component_splits","component_merges","articulation_gained",
 
 
 def _values(frame,kind):
-    value=frame["phenomena"]["transitions"][kind]
+    transitions=frame["phenomena"]["transitions"]
+    if kind=="actor_coevolution":
+        return [step for step in transitions["actor_evolution"] if len(step["dimensions"])>=2]
+    value=transitions[kind]
     return ([] if value=="UNCHANGED" else [value]) if kind=="behavior_dispersion_direction" else value
 
 
@@ -42,39 +45,72 @@ def discover_phenomena(dataset):
     return result
 
 
-def _case(report,tick,kind,index,anchor):
+def _sequence(frames,start,tick,index):
+    """Researcher-selected ordered observations of one continuing actor."""
+    baseline=frames[start]["personal"]
+    if index>=len(baseline):
+        raise ValueError("sequence actor index must identify a baseline participant")
+    actor=baseline[index]["actor"]
+    steps=[]
+    for frame in frames[start+1:tick+1]:
+        if actor not in {p["actor"] for p in frame["personal"]}:
+            raise ValueError("sequence requires a continuously observed actor")
+        for step in frame["phenomena"]["transitions"]["actor_evolution"]:
+            if step["actor"]==actor:
+                steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],**step})
+    dimensions=[name for name in ("behavior","relationships","organization")
+        if any(name in s["dimensions"] for s in steps)]
+    if len(steps)<2 or len(dimensions)<2:
+        raise ValueError("sequence requires changes across two dimensions and distinct ticks")
+    return {"actor":actor,"start_tick":start,"end_tick":tick,"dimensions":dimensions,
+        "steps":steps,"meaning":"ORDERED_OBSERVED_CHANGES_NOT_CAUSAL_PATH"}
+
+
+def _case(report,tick,kind,index,anchor,*,start_tick=None):
     frames=report["frames"]
     if type(tick) is not int or not 1<=tick<len(frames):
         raise ValueError("phenomenon case requires an observed noninitial tick")
-    if kind not in KINDS or type(index) is not int or index<0:
+    if kind not in (*KINDS,"actor_sequence") or type(index) is not int or index<0:
         raise ValueError("unknown phenomenon selection")
-    before,after=frames[tick-1:tick+1]
+    after=frames[tick]
     if anchor!=after["journal_hash"]:
         raise ValueError("phenomenon anchor does not identify its committed tick")
-    values=_values(after,kind)
-    if index>=len(values):
-        raise ValueError("phenomenon selection does not identify an observed change")
-    # Context includes both complete observed frames and the actual interval
-    # event evidence. Do not filter away unselected actors or infer causes.
+    if kind=="actor_sequence":
+        if type(start_tick) is not int or not 0<=start_tick<tick-1:
+            raise ValueError("sequence requires an explicit earlier baseline and at least two rounds")
+        start=start_tick
+        observation=_sequence(frames,start,tick,index)
+    else:
+        if start_tick is not None:
+            raise ValueError("single-tick case does not accept a sequence baseline")
+        start=tick-1
+        values=_values(after,kind)
+        if index>=len(values):
+            raise ValueError("phenomenon selection does not identify an observed change")
+        observation=values[index]
+    # One case contract retains the entire selected interval, including
+    # quiet ticks and other actors. No future frames or private body bytes.
     result={"schema":CASE,"profile":"PRIVATE_FICTIONAL_PHENOMENON_CASE",
         "dataset_id":report["dataset_id"],"tick":tick,"kind":kind,"index":index,
-        "anchor":anchor,"observation":deepcopy(values[index]),
-        "before":deepcopy(before),"after":deepcopy(after),
-        "context_meaning":"ADJACENT_COMPLETE_OBSERVATION_NOT_CAUSAL_EXPLANATION",
+        "anchor":anchor,"observation":deepcopy(observation),
+        "before":deepcopy(frames[start]),"after":deepcopy(after),
+        "intermediate_frames":deepcopy(frames[start+1:tick]),
+        "context_meaning":"COMPLETE_OBSERVED_INTERVAL_NOT_CAUSAL_EXPLANATION",
         "future_frames_included":False,"message_bodies_exported":False,
         "causal_effect_identified":False}
     result["case_hash"]=content_hash(result)
     return result
 
 
-def select_phenomenon(dataset,*,tick,kind,index,anchor):
-    """Select a real transition from the canonical observed trace."""
-    return _case(SocietyObserver().refresh(dataset),tick,kind,index,anchor)
+def select_phenomenon(dataset,*,tick,kind,index,anchor,start_tick=None):
+    """Select a committed transition or an explicitly bounded actor sequence."""
+    return _case(SocietyObserver().refresh(dataset),tick,kind,index,anchor,start_tick=start_tick)
 
 
 def _case_prefix(dataset,case):
     report=SocietyObserver().refresh(dataset)
-    if case!=_case(report,case["tick"],case["kind"],case["index"],case["anchor"]):
+    start=case["before"]["tick"] if case["kind"]=="actor_sequence" else None
+    if case!=_case(report,case["tick"],case["kind"],case["index"],case["anchor"],start_tick=start):
         raise ValueError("phenomenon case does not replay exactly")
     cutoff=case["before"]["receipt_cutoff"]
     value=dataset.to_dict()
@@ -97,7 +133,7 @@ def _fork_prefix(prior,case,run_id):
     manifest={"schema":FORK,"profile":"PRIVATE_FICTIONAL_EXPERIMENT",
         "parent_dataset_id":prior.dataset_id,"source_case_hash":case["case_hash"],
         "source_prefix_hash":prior.content_hash,"source_receipt_cutoff":len(prior.records),
-        "start_tick":case["tick"]-1,"experiment_dataset_id":run_id,
+        "start_tick":case["before"]["tick"],"experiment_dataset_id":run_id,
         "experiment_initial_journal_hash":fork.content_hash,
         "inherited_content_hashes":hashes,
         "policy_reexecution_required":True,"future_source_records_inherited":False,
@@ -133,7 +169,7 @@ MAX_EXPERIMENT_ROUNDS=32
 def _scenario_request(dataset,case,scenarios,rounds,fields):
     if type(rounds) is not int or not 1<=rounds<=MAX_EXPERIMENT_ROUNDS:
         raise ValueError("scenario rounds must be between one and thirty-two")
-    if case["tick"]-1+rounds>=MAX_TICKS:
+    if case["before"]["tick"]+rounds>=MAX_TICKS:
         raise ValueError("scenario exceeds the society observation tick budget")
     if type(scenarios) is not list or not 2<=len(scenarios)<=MAX_SCENARIOS:
         raise ValueError("two to eight independently named scenarios required")
@@ -164,7 +200,7 @@ def _comparison(dataset,case,rounds,observed):
     # branches and their evidence, never choose an optimal one.
     result={"schema":SCENARIOS,"profile":"PRIVATE_FICTIONAL_SCENARIO_OBSERVATION",
         "source_case_hash":case["case_hash"],"source_prefix_hash":case["before"]["journal_hash"],
-        "source_dataset_id":dataset.dataset_id,"start_tick":case["tick"]-1,"rounds":rounds,
+        "source_dataset_id":dataset.dataset_id,"start_tick":case["before"]["tick"],"rounds":rounds,
         "elapsed_ticks":list(range(rounds+1)),"scenarios":observed,
         "message_bodies_exported":False,"model_evaluation_required":False,
         "causal_effect_identified":False,"future_source_records_inherited":False,
