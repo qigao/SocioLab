@@ -2,7 +2,7 @@
 
 The event journal remains authoritative. A replay fork shares the private
 archive file but owns its own version; only ancestors of that version
-can be queried. Closed local motions retain their full vote evidence.
+can be queried. Closed motions retain their full vote and settlement evidence.
 """
 from contextlib import contextmanager
 import json
@@ -59,6 +59,38 @@ class GovernanceArchive:
             ((version,group,field,at,json.dumps(item,ensure_ascii=False,allow_nan=False,
                 separators=(",",":"))) for group,field,at,item in entries))
         return version
+
+    def transfer_totals(self,version):
+        """Aggregate immutable settled transfers, not whole historical motions."""
+        sql="""WITH RECURSIVE ancestry(version) AS (
+            SELECT ? UNION ALL
+            SELECT v.parent FROM versions v JOIN ancestry a ON v.version=a.version
+            WHERE v.parent IS NOT NULL
+        )
+        SELECT h.group_id,json_extract(h.item,'$.terms.counterparty'),
+            SUM(json_extract(h.item,'$.resource_transferred'))
+        FROM history h JOIN ancestry a ON h.version=a.version
+        WHERE h.field='motions' AND json_extract(h.item,'$.kind')='agreement_offer'
+            AND json_extract(h.item,'$.resource_transferred')>0
+        GROUP BY h.group_id,json_extract(h.item,'$.terms.counterparty')
+        ORDER BY h.group_id,json_extract(h.item,'$.terms.counterparty')"""
+        with self._lock:
+            return self.db.execute(sql,(version,)).fetchall()
+
+    def recent_joint_executions(self,version):
+        # Global chronological order matches joint_activities.network.
+        # Eight archived executions suffice when merged with live offers.
+        sql="""WITH RECURSIVE ancestry(version) AS (
+            SELECT ? UNION ALL
+            SELECT v.parent FROM versions v JOIN ancestry a ON v.version=a.version
+            WHERE v.parent IS NOT NULL
+        )
+        SELECT h.group_id,h.item FROM history h JOIN ancestry a ON h.version=a.version
+        WHERE h.field='motions' AND json_extract(h.item,'$.kind')='joint_activity_offer'
+            AND json_extract(h.item,'$.status')='executed'
+        ORDER BY h.at DESC,json_extract(h.item,'$.motion_record_id') DESC LIMIT 8"""
+        with self._lock:
+            return [(key,json.loads(item)) for key,item in self.db.execute(sql,(version,))]
 
     def items(self,version,group,field,limit=None):
         if version is None:

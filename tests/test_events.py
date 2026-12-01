@@ -1912,7 +1912,7 @@ class AgentSocietyTest(unittest.TestCase):
                 result["collective_motion"]={"proposal_record_id":groups[0]["proposal_record_id"],
                     "kind":"agreement_end","terms":{"offer_record_id":ends[0]["offer_record_id"]}}
             ballots={4:("A","B"),7:("A","B"),9:("C",),10:("D",),12:("C","D"),
-                14:("A","B"),16:("C","D"),18:("A","B"),20:("A","B"),22:("C","D")}
+                14:("A","B"),16:("C","D"),18:("A","B"),20:("A","B"),22:("C",),23:("D",)}
             if actor in ballots.get(tick,()):
                 ids=groups[0]["allowed_motion_votes"]
                 self.assertEqual(len(ids),1)
@@ -1923,7 +1923,7 @@ class AgentSocietyTest(unittest.TestCase):
             return result
 
         policies={a:policy for a in actors}
-        for tick in range(1,23):
+        for tick in range(1,24):
             journal,audit,bodies=society.advance_society(journal,
                 {"discussion":institution} if tick==1 else {},policies,bodies=bodies,received_at=LATER)
             report=observer.refresh(journal)
@@ -1974,6 +1974,33 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertTrue(all(a["balance"]>=a["reserved"]>=0 for a in accounts))
             self.assertEqual(frame["graphs"]["relation"]["edges"],[])
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        # At T22 the source dissolves while the receiver's acceptance is
+        # still pending. Retain the terminal referenced offer until T23
+        # resolves the final vote, then archive both with their evidence.
+        replay=society.collectives.CollectiveReplay()
+        pending_offer=frames[22]["organization_network"]["agreements"][-1]["offer_record_id"]
+        for frame in frames:
+            tick=frame["tick"]
+            cutoff=frame["receipt_cutoff"]
+            projected=replay.refresh(journal,tick,cutoff,compact=True)
+            full=replay.materialize()
+            self.assertEqual(full,frame["collectives"])
+            self.assertEqual(full,society.collectives.collective_state(journal.records[:cutoff],tick))
+            self.assertEqual(replay.network(full),frame["organization_network"])
+            self.assertEqual(society.collectives.organization_relations.public_context(
+                replay.network(projected,compact=True)),
+                society.collectives.organization_relations.public_context(frame["organization_network"]))
+            if tick==22:
+                carried=[m for group in replay._groups.values() for m in group["motions"]]
+                self.assertIn(pending_offer,{m["motion_record_id"] for m in carried})
+                self.assertTrue(any(m["kind"]=="agreement_accept" and m["status"]=="pending"
+                    and m["terms"]["offer_record_id"]==pending_offer for m in carried))
+        self.assertFalse(any(m["motion_record_id"]==pending_offer
+            for group in replay._groups.values() for m in group["motions"]))
+        self.assertEqual(groups(23)["library"]["motions"][-1]["status"],"cancelled_agreement")
+        self.assertEqual(replay._archive.transfer_totals(replay._version)[0][2],3)
+        self.assertEqual(frames[23]["organization_network"]["resource_flows"],
+            frames[10]["organization_network"]["resource_flows"])
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["kind"]=="agreement_accept")
@@ -2115,6 +2142,15 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(f["organization_network"]["resource_flows"],[])
             self.assertTrue(all(g["treasury"]["balance"]==0 for g in f["collectives"]))
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        replay=society.collectives.CollectiveReplay()
+        for frame in frames:
+            groups=replay.refresh(journal,frame["tick"],frame["receipt_cutoff"],compact=True)
+            self.assertEqual(replay.materialize(),frame["collectives"])
+            self.assertEqual(society.collectives.organization_relations.public_context(
+                replay.network(groups,compact=True)),
+                society.collectives.organization_relations.public_context(frame["organization_network"]))
+        self.assertFalse(any(m["kind"] in {"alliance_offer","stance_declare"}
+            for g in replay._groups.values() for m in g["motions"]))
         corrupted=journal.to_dict()
         motion=next(r for r in corrupted["records"] if r["kind"]=="collective.motion.observed"
             and r["payload"]["kind"]=="alliance_accept")
@@ -2301,6 +2337,13 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([next(p["behavior"] for p in f["personal"] if p["actor"]=="C")
             for f in frames],[0]*15+[3]*18)
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        replay=society.collectives.CollectiveReplay()
+        for frame in frames:
+            groups=replay.refresh(journal,frame["tick"],frame["receipt_cutoff"],compact=True)
+            self.assertEqual(replay.materialize(),frame["collectives"])
+            self.assertEqual(society.collectives.organization_relations.public_context(
+                replay.network(groups,compact=True)),
+                society.collectives.organization_relations.public_context(frame["organization_network"]))
         corrupted=journal.to_dict()
         offer=next(r for r in corrupted["records"] if r["kind"]=="activity.opportunity.observed"
             and r["payload"]["organizer"].startswith("@collective:joint:"))
