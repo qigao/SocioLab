@@ -48,7 +48,15 @@ You may propose a voluntary collective with a name, charter and one to
 seven distinct reachable invitees, or choose null. A proposal commits
 only yourself; all other members must accept in later rounds. Use
 collective_responses to select an allowed action for exact existing
-proposal IDs in your collectives list, or an empty object. No unilateral
+proposal IDs in your collectives or public membership_options lists, or an
+empty object. Apply to a formed group with apply; cancel an outstanding
+application with cancel_application. An independently approved invitation
+requires accept_invitation or reject_invitation. Only use withdraw for your
+own current membership. Founding accept/reject remains for initial formation.
+Existing members can unanimously approve membership_invite with an eligible
+candidate ID, or membership_admit/membership_reject with an exact pending
+application_record_id. All membership votes pledge zero units. New members
+are eligible to vote only after committed admission. No unilateral
 membership, automatic cooperation, or authority over others.
 A member of a formed group may propose one collective_motion with an
 eligible proposal_record_id, kind and terms, or null. Activity terms
@@ -210,12 +218,22 @@ def _personal_schema(view):
             "charter":{"type":"string","minLength":1,"maxLength":1024},
             "invitees":{"type":"array","items":{"enum":contacts},"minItems":1,"maxItems":min(7,len(contacts))}})]}
         collective_responses={g["proposal_record_id"]:{"enum":g["allowed_responses"]}
-            for g in view["collectives"] if g["allowed_responses"]}
+            for g in [*view["collectives"],*view["membership_options"]] if g["allowed_responses"]}
         motion_options=[{"type":"null"}]
         vote_options={}
         for g in view["collectives"]:
             key={"enum":[g["proposal_record_id"]]}
             if g["can_propose_motion"]:
+                admission=g["admission_options"]
+                if admission["invitees"]:
+                    motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["membership_invite"]},
+                        "terms":_object({"candidate":{"enum":admission["invitees"]}})}))
+                for kind in ("membership_admit","membership_reject"):
+                    applications=[a["record_id"] for a in admission["applications"]
+                        if kind=="membership_reject" or a["can_admit"]]
+                    if applications:
+                        motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":[kind]},
+                            "terms":_object({"application_record_id":{"enum":applications}})}))
                 motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["activity"]},
                     "terms":_object({"activity_type":{"type":"string","minLength":1,"maxLength":256},
                         "capacity":_integer(1,len(g["members"])),"resource_budget":_integer(0,society.MAX_RESOURCE_UNITS),
