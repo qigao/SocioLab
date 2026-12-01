@@ -7025,11 +7025,61 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual([(row["tick"],row["anchor"]) for row in entry["steps"]],
                     [(f["tick"],f["journal_hash"]) for f in branch_frames])
                 self.assertTrue(any(len(row["affiliations"])>1 for row in entry["steps"]))
+            # Study changed personal cooperation edges, not inferred
+            # organization ties. Include their whole observed trajectory.
+            changed_pairs=sorted({(row["source"],row["target"])
+                for observed in branch_frames[1:]
+                for row in observed["phenomena"]["transitions"]["relationship_changes"]
+                if row["layer"]=="cooperation"})
+            cooperation_restructuring=[]
+            for pair in changed_pairs:
+                trajectory=[]
+                last_positive_tick=None
+                for offset,observed in enumerate(branch_frames):
+                    people={p["actor"]:p for p in observed["personal"]}
+                    edge=next((e for e in observed["graphs"]["relation"]["edges"]
+                        if tuple(sorted((e["source"],e["target"])))==pair),None)
+                    endpoint_affiliations={actor:affiliation_frames[offset].get(actor,[]) for actor in pair}
+                    left,right=(endpoint_affiliations[actor] for actor in pair)
+                    transition=None
+                    if offset:
+                        changes=observed["phenomena"]["transitions"]["relationship_changes"]
+                        match=next(((i,row) for i,row in enumerate(changes)
+                            if row["layer"]=="cooperation" and (row["source"],row["target"])==pair),None)
+                        if match is not None:
+                            index,record=match
+                            prior_edge=trajectory[-1]["edge"]
+                            before=None if prior_edge is None else prior_edge["strength"]
+                            after=None if edge is None else edge["strength"]
+                            self.assertEqual((record["before"],record["after"]),(before,after))
+                            item=retain(observed,"relationship_changes",index)
+                            self.assertEqual(item["observation"],record)
+                            self.assertEqual(item["before"],branch_frames[offset-1])
+                            kind=("reappeared_in_window" if last_positive_tick is not None else "appeared_in_window") if before is None else (
+                                "lost" if after is None else "strength_changed")
+                            transition={"kind":kind,"index":index,"case_hash":item["case_hash"],
+                                "evidence_record_ids":record["evidence_record_ids"],
+                                "previous_positive_tick":last_positive_tick,
+                                "prior_affiliations":trajectory[-1]["affiliations"]}
+                    trajectory.append({"tick":observed["tick"],"anchor":observed["journal_hash"],
+                        "endpoint_states":[{"actor":actor,"active":actor in people,
+                            "behavior":people[actor]["behavior"] if actor in people else None,
+                            "goal":people[actor]["goal"] if actor in people else None}
+                            for actor in pair],
+                        "edge":edge,"affiliations":endpoint_affiliations,
+                        "shared_organizations":sorted(set(left).intersection(right)),
+                        "cross_organization_assignments":[{"source_organization":a,"target_organization":b}
+                            for a in left for b in right if a!=b],
+                        "transition":transition})
+                    if edge is not None:
+                        last_positive_tick=observed["tick"]
+                cooperation_restructuring.append({"actors":list(pair),"steps":trajectory})
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
                 "baseline_pair_cases":baseline_pair_cases,"post_dissolution_formation_cases":regrouping_cases,
-                "multi_affiliation_study":multi_affiliation_study})
+                "multi_affiliation_study":multi_affiliation_study,
+                "cooperation_restructuring":cooperation_restructuring})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
