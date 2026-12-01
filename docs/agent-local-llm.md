@@ -1142,3 +1142,30 @@ records, admission history, complete evidence restore and observation
 provenance still incur history-dependent work. Durable schema v2 and
 public Journal, Evidence and observer report formats remain unchanged.
 The configured 255-round horizon is unchanged.
+
+
+### S2b.6d.3d.5c — terminal external governance and settlement history
+
+Terminal agreement, alliance, stance, joint activity and mandate motions
+now share the existing immutable governance archive. A terminal offer or
+declaration remains resident while any unresolved motion references its
+exact record ID. It is archived only after the dependent vote or
+settlement has resolved. All active, offered, ratified, approved and
+pending motions remain in the original resolver; no new authorization
+path is introduced.
+
+The compact policy organization network derives from current live
+governance, aggregates archived settled bilateral transfers by exact
+source/target, and merges the latest eight archived joint executions
+with current joint activity state. This preserves the existing public
+policy context totals and recent activity selection without restoring
+all historical offer payloads. The complete observation path reconstructs
+all original offers, votes, termination records and transfer evidence IDs.
+The personal LLM governance projection now bounds recent terminal
+motions across both local and external kinds; real model decision
+equivalence to the older unbounded prompt is not claimed.
+
+Member response/admission history, growing active organization state,
+complete observation reports and full checkpoint evidence still incur
+history-dependent costs. Durable schema v2, journal and full observer
+formats, and the 255-round horizon remain unchanged.

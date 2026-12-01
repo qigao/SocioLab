@@ -157,12 +157,12 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None,_c
                 if offer["organizer"] not in limits:
                     raise ValueError("external offer lacks committed environmental limits")
                 environment.validate_offer(offer,limits[offer["organizer"]])
-    groups=(collectives.CollectiveReplay() if _collective_replay is None
-        else _collective_replay).refresh(dataset,tick,cutoff,compact=_compact_governance)
+    collective_replay=collectives.CollectiveReplay() if _collective_replay is None else _collective_replay
+    groups=collective_replay.refresh(dataset,tick,cutoff,compact=_compact_governance)
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
-        "collectives":groups,"organization_network":collectives.organization_network(groups),
+        "collectives":groups,"organization_network":collective_replay.network(groups,compact=_compact_governance),
         "institutional":institutional,"institution_decisions":institution_decisions,
         "public_context":public_context,"environment":conditions,"population_transition":transition}
 
@@ -192,7 +192,7 @@ class SocietyReplay:
         if self._observed is not None and compact!=self._compact_governance:
             groups=other._collectives.materialize(compact=compact)
             other._observed={**self._observed,"collectives":groups,
-                "organization_network":collectives.organization_network(groups)}
+                "organization_network":other._collectives.network(groups,compact=compact)}
         return other
 
     def observe(self,dataset,tick):

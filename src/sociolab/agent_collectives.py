@@ -573,23 +573,28 @@ def _apply_round(groups,at,rows):
             "treasury":{"contributed":0,"spent":0,"reserved":0,"transferred_in":0,"transferred_out":0}}
 
 
-# These local terminal motions are never a live offer, mandate, pending
-# electorate, or settlement. Cross-organization offer histories remain
-# in the resolver until their reference/settlement paths are split.
-_ARCHIVABLE_KINDS={"activity","constitution",organization_strategy.KIND,*membership.KINDS}
-_TERMINAL_LOCAL={"adopted","executed","rejected","unfunded","cancelled_membership",
-    "cancelled_request","cancelled_capacity"}
+# Only terminal states are eligible for archival. A pending vote may
+# still need its now-terminal external offer to resolve a cancellation.
+_TERMINAL_MOTIONS={"adopted","executed","rejected","unfunded","cancelled_membership",
+    "cancelled_request","cancelled_capacity","cancelled_constitution","cancelled_authority",
+    "cancelled_authorization","cancelled_agreement","cancelled_relation","cancelled_mandate",
+    "terminated","terminated_dissolution","declined","withdrawn","revoked","exhausted","expired"}
+_PENDING_REFERENCE_FIELDS={"offer_record_id","declaration_record_id","relation_record_id",
+    "mandate_record_id"}
 RECENT_MOTIONS=6
 RECENT_GOVERNANCE=4
 
 
 def _archive_closed(groups):
-    """Move finalized local evidence out of the carried mutable state."""
+    """Archive terminal evidence only after all live references are settled."""
+    protected={value for group in groups.values() for motion in group["motions"]
+        if motion["status"] not in _TERMINAL_MOTIONS
+        for field,value in motion["terms"].items() if field in _PENDING_REFERENCE_FIELDS}
     entries=[]
     for key,group in groups.items():
         keep=[]
         for motion in group["motions"]:
-            if motion["kind"] in _ARCHIVABLE_KINDS and motion["status"] in _TERMINAL_LOCAL:
+            if motion["status"] in _TERMINAL_MOTIONS and motion["motion_record_id"] not in protected:
                 entries.append((key,"motions",motion["proposed_tick"],motion))
             else:
                 keep.append(motion)
@@ -659,6 +664,29 @@ class CollectiveReplay:
 
     def materialize(self,*,compact=False):
         return _materialize(self._groups,self._archive,self._version,compact=compact)
+
+    def network(self,groups,*,compact=False):
+        """Exact public policy context without reloading archived offer history."""
+        if not compact:
+            return organization_network(groups)
+        # Use the resolver state, not the recent archive items mixed into
+        # the personal group view. This avoids counting a transfer twice.
+        current=[{**g,"motions":list(g["motions"])} for g in self._groups.values()]
+        if self._archive is not None and self._version is not None:
+            by_id={g["proposal_record_id"]:g for g in current}
+            for key,motion in self._archive.recent_joint_executions(self._version):
+                by_id[key]["motions"].append(motion)
+        network=organization_network(current)
+        totals={(f["source"],f["target"]):f["units"] for f in network["resource_flows"]}
+        if self._archive is not None and self._version is not None:
+            for source,target,units in self._archive.transfer_totals(self._version):
+                key=(source,target)
+                totals[key]=totals.get(key,0)+units
+        # The compact network is private to policy evaluation. Full public
+        # observation retains every original offer and acceptance ID.
+        network["resource_flows"]=[{"source":a,"target":b,"units":totals[a,b]}
+            for a,b in sorted(totals)]
+        return network
 
     def refresh(self,dataset,tick,cutoff,*,compact=False):
         if (self._journal is not None and not dataset._extends(self._journal) or
