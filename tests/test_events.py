@@ -4147,5 +4147,186 @@ class AgentSocietyTest(unittest.TestCase):
             sort_keys=True),flush=True)
 
 
+    def test_scoped_long_term_recall_preserves_exact_experience_on_resume(self):
+        from sociolab import agent_llm as llm, agent_memory as memory
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.snapshots import content_hash
+        from copy import deepcopy
+
+        entrant="@entrant:6:1"
+        archives={}
+        proposal_ids=[]
+        budget={"max_items":12,"max_bytes":8192}
+
+        class Provider:
+            identity={"scope":"DETERMINISTIC_RECALL_FIXTURE_NOT_MODEL_INFERENCE"}
+
+            def __init__(self):
+                self.calls=[]
+                self.archives={}
+
+            def decide(self,role,subject,tick,context,schema):
+                self.calls.append((role,subject,tick))
+                if role in ("personal","departure","social","organization"):
+                    view=context["perception"] if role=="personal" else context
+                    archive=view["long_term_memory"]
+                    self.archives[(role,subject,tick)]=deepcopy(archive)
+                    if archive["older_than_tick"]!=max(0,tick-1):
+                        raise AssertionError("archive overlaps recent memory")
+                    if archive["selected_count"]!=len(archive["items"]) or archive["item_bytes"]>budget["max_bytes"]:
+                        raise AssertionError("archive exceeded explicit retrieval budget")
+                    if any(i["tick"]>=archive["older_than_tick"] for i in archive["items"]):
+                        raise AssertionError("uncommitted or recent event in recall")
+                    encoded=json.dumps(archive,ensure_ascii=False)
+                    if role in ("social","organization") or subject not in ("A","B"):
+                        if "AB_PRIVATE_PROPOSAL" in encoded:
+                            raise AssertionError("unrelated message in recall")
+                    if role in ("social","organization") or subject not in ("C","D"):
+                        if "CD_PRIVATE_MESSAGE" in encoded:
+                            raise AssertionError("unrelated message in recall")
+                    if subject==entrant and any(i["tick"]<6 for i in archive["items"]):
+                        raise AssertionError("new agent inherited other people's experiences")
+                else:
+                    if "long_term_memory" in context:
+                        raise AssertionError("population role received private memory")
+                if role=="population":
+                    value={"arrivals":[{"behavior":0,"goal":"共享学习","persona":"new participant"}]
+                        if tick==6 and context["formed_organizations"]==1 and
+                        context["lifetime_identity_count"]==4 else [],"rationale":"observed society"}
+                elif role=="departure":
+                    value={"depart":False,"reason":"continue participating"}
+                    if tick==6 and subject=="B":
+                        if not any(i["kind"]=="message" and "AB_PRIVATE_PROPOSAL" in i["data"]["text"]
+                                for i in archive["items"]):
+                            raise AssertionError("departure policy lost older relevant experience")
+                elif role=="social":
+                    if tick==1:
+                        invited=("A","B") if subject=="workshop" else ("C","D")
+                        value={"opportunity":{"activity_type":"共享学习" if subject=="workshop" else "private seminar",
+                            "invitation":{"first":invited[0],"additional":{
+                                a:a in invited for a in context["actors"] if a!=invited[0]}},
+                            "capacity":2,"resource_budget":2,"resource_per_attendee":1}}
+                    else:
+                        value={"opportunity":None}
+                    if tick==7:
+                        offered=[i for i in archive["items"] if i["kind"]=="institution.decision.observed"
+                            and i["data"]["action"]=="offer"]
+                        if len(offered)!=1 or offered[0]["data"]["organizer"]!=subject:
+                            raise AssertionError("institution recall must retain only its own actual offer")
+                        if offered[0]["data"]["attendee_count"]!=2:
+                            raise AssertionError("institution recall lost realized attendance")
+                elif role=="organization":
+                    value={"recommendation":None,"delegated_activity":None,"delegated_negotiation":None}
+                    if tick==7:
+                        executions=[i for i in archive["items"] if i["kind"]=="collective.motion.executed"]
+                        if len(executions)!=1 or executions[0]["data"]["attendee_count"]!=2:
+                            raise AssertionError("organization recall lost realized activity")
+                elif role=="personal":
+                    value=personal(subject,tick,context["perception"],schema)
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        def personal(actor,tick,view,schema):
+            own={g["name"]:g for g in view["collectives"]}
+            opportunities=view["opportunities"]
+            value={"activity":opportunities[0]["activity"] if opportunities else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            if tick==1:
+                if actor in ("A","B"):
+                    value["collaborate_with"]=["B" if actor=="A" else "A"]
+                if actor=="A":
+                    value["collective_proposal"]={"name":"studio","charter":"共享学习","invitees":["B"]}
+                    value["messages"]=[{"target":"B","text":"AB_PRIVATE_PROPOSAL 共享学习","language":"zh",
+                        "topic":"共享学习","act":"proposal","reply_to":None}]
+                elif actor=="C":
+                    value["messages"]=[{"target":"D","text":"CD_PRIVATE_MESSAGE private seminar","language":"en",
+                        "topic":"private seminar","act":"statement","reply_to":None}]
+            if tick==2 and actor=="B":
+                value["collective_responses"]={own["studio"]["proposal_record_id"]:"accept"}
+            if tick==3 and actor=="A":
+                value["collective_motion"]={"proposal_record_id":own["studio"]["proposal_record_id"],
+                    "kind":"activity","terms":{"activity_type":"共享学习","capacity":2,
+                        "resource_budget":2,"resource_per_attendee":1}}
+            if tick==4 and actor in ("A","B"):
+                value["collective_votes"]={own["studio"]["allowed_motion_votes"][0]:{
+                    "approve":True,"resource_units":1}}
+            if tick==5 and actor=="B":
+                self.assertEqual(view["messages"],[])
+                found=[i for i in view["long_term_memory"]["items"] if i["kind"]=="message"
+                    and "AB_PRIVATE_PROPOSAL" in i["data"]["text"]]
+                self.assertEqual(len(found),1)
+                message=found[0]["data"]
+                self.assertEqual(message["tick"],1)
+                self.assertIn(message["speech_act_record_id"],json.dumps(schema))
+                proposal_ids.append(message["speech_act_record_id"])
+                value["messages"]=[{"target":"A","text":"I accept the earlier proposal.",
+                    "language":"en","topic":message["topic"],"act":"accept",
+                    "reply_to":message["speech_act_record_id"]}]
+            if tick==7 and actor==entrant:
+                self.assertEqual(view["long_term_memory"]["items"],[])
+                self.assertEqual(view["messages"],[])
+                self.assertEqual(view["contacts"],[])
+            return value
+
+        config={"schema":llm.CONFIG,"memory_recall":budget,"run_id":"fictional-long-term-recall",
+            "rounds":8,"memory_ticks":1,"organization_advisor":True,
+            "environment":{"mode":"scheduled","agenda":[None]*8},
+            "population":{"mode":"adaptive","charter":"observe membership opportunities","max_arrivals":1},
+            "personal_agents":{a:{"behavior":0,"goal":"共享学习" if a in ("A","B") else "private seminar",
+                "persona":"fictional participant"} for a in "ABCD"},
+            "social_agents":{"workshop":{"charter":"共享学习 workshop","resource_limit":2,"capacity_limit":2},
+                "seminar":{"charter":"private seminar","resource_limit":2,"capacity_limit":2}}}
+
+        first=Provider()
+        expected,evidence=llm.run_local_society(config,first,received_at=LATER)
+        before=Provider()
+        prefix,partial=llm.run_local_society(config,before,received_at=LATER,steps=4)
+        after=Provider()
+        actual,retained=llm.run_local_society(config,after,received_at=LATER,checkpoint=(prefix,partial))
+        self.assertEqual(actual.to_dict(),expected.to_dict())
+        self.assertEqual(retained,evidence)
+        self.assertEqual(before.calls+after.calls,first.calls)
+        self.assertEqual({**before.archives,**after.archives},first.archives)
+        self.assertEqual(len(set(proposal_ids)),1)
+        report=SocietyObserver().refresh(actual)
+        replies=[m for m in report["frames"][5]["speech_acts"] if m["act"]=="accept"]
+        self.assertEqual(len(replies),1)
+        self.assertEqual(replies[0]["reply_to"],proposal_ids[0])
+        records={r["record_id"]:r for r in actual.records}
+        for row in retained["rounds"]:
+            for trace in row["inference_traces"]:
+                key=(trace["role"],trace["subject"],trace["tick"])
+                if key not in first.archives:
+                    self.assertNotIn("memory_recall",trace)
+                    continue
+                archive=first.archives[key]
+                selection=trace["memory_recall"]
+                self.assertEqual(selection["archive_hash"],content_hash(archive))
+                self.assertEqual(selection["record_ids"],[r for i in archive["items"] for r in i["record_ids"]])
+                self.assertTrue(all(records[r]["occurred_at"]<selection["older_than_tick"]
+                    for r in selection["record_ids"]))
+        incremental=memory.RecallIndex()
+        incremental.refresh(prefix,partial["bodies"])
+        incremental.refresh(actual,retained["bodies"])
+        rebuilt=memory.RecallIndex()
+        rebuilt.refresh(actual,retained["bodies"])
+        query={"texts":["共享学习"],"related":["A"]}
+        self.assertEqual(incremental.select("personal","B",6,budget,**query),
+            rebuilt.select("personal","B",6,budget,**query))
+        tiny,_=rebuilt.select("personal","B",6,{"max_items":1,"max_bytes":1},**query)
+        self.assertGreater(tiny["candidate_count"],0)
+        self.assertEqual(tiny["items"],[])
+        outsider,_=rebuilt.select("personal","D",6,budget,**query)
+        self.assertFalse(any("AB_PRIVATE_PROPOSAL" in json.dumps(i) for i in outsider["items"]))
+        self.assertNotIn("AB_PRIVATE_PROPOSAL",json.dumps(report,ensure_ascii=False))
+        print("AGENT_LONG_TERM_RECALL_JSON="+json.dumps({"actual_model_inference":False,
+            "committed_rounds":8,"memory_window_ticks":1,
+            "recalled_proposal_tick":1,"realized_reply_tick":5,"exact_resumed_evidence":True,
+            "journal_hash":actual.content_hash,"observer_report_hash":report["report_hash"]},sort_keys=True),flush=True)
+
+
 if __name__ == "__main__":
     unittest.main()
