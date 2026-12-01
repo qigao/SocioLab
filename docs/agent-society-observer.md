@@ -283,3 +283,14 @@ private motives. The corresponding private runner round preserves the
 decision provenance, including no-change and not-due outcomes. The read-only
 observer does not run any policies or score models. No observer schema change
 is necessary.
+
+
+### Incremental society observation source (S2b.6d.2a)
+
+A running experiment now commits to society.sqlite3. The observer reads its
+public event rows and head anchor in one read transaction, fetches only the
+new receipt suffix when polling, and feeds the existing exact observer cache.
+No private message bodies or run evidence enter the observation. Exported
+JSON remains a standalone observation and research-case input, not a second
+run-state persistence path. The SQL file itself contains private evidence;
+do not share the database as a public export.

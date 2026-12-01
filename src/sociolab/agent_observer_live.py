@@ -1,17 +1,19 @@
 """Read-only loopback delivery of committed society observation frames.
 
-The producer owns the journal and atomically replaces the snapshot file.
-The single-threaded server holds only a derived observer/cache, never writes
-the file and never runs an agent policy.
+The producer owns the incremental SQLite journal. Standalone exported JSON
+journals can also be observed. The server reads only committed event rows,
+never private evidence or bodies, and never runs an agent policy.
 """
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler,HTTPServer
 import json
+import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qs,urlsplit
 
 from ._json import unique_object
 from .events import EventDataset
+from .agent_store import read_journal
 from .agent_observer import SocietyObserver
 from .agent_experiments import _case
 from .agent_observer_html import render_society_html
@@ -26,8 +28,16 @@ class _JournalObserver:
         self.observer=SocietyObserver()
         self.fingerprint=None
         self.report=None
+        self.dataset=None
 
     def refresh(self):
+        if self.path.suffix==".sqlite3":
+            dataset=read_journal(self.path,self.dataset)
+            if dataset is not self.dataset:
+                report=self.observer.refresh(dataset)
+                self.dataset=dataset
+                self.report=report
+            return self.report
         with self.path.open("rb") as stream:
             raw=stream.read(MAX_JOURNAL_BYTES+1)
         if len(raw)>MAX_JOURNAL_BYTES:
@@ -112,7 +122,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         try:
             report=self.server.source.refresh()
-        except (OSError,ValueError,KeyError,TypeError) as error:
+        except (OSError,ValueError,KeyError,TypeError,sqlite3.Error) as error:
             # Never publish an invalid partial tail or silently serve stale data.
             self._json(409,{"error":f"journal admission failed: {type(error).__name__}"})
             return

@@ -969,7 +969,7 @@ class AgentSocietyTest(unittest.TestCase):
         from sociolab import agent_llm as llm,agent_society as society
         from sociolab.agent_observer import SocietyObserver
         from sociolab.cli import main
-        from sociolab.events import load_event_dataset
+        from sociolab.agent_store import load as load_store
         from sociolab.snapshots import content_hash
         calls=[]
         failing={"tick":None,"collaboration":False}
@@ -1045,8 +1045,11 @@ class AgentSocietyTest(unittest.TestCase):
                         "--port",str(server.server_port),"--model",alias,"--model-file",str(model)]),0)
                 summary=json.loads(output.getvalue())
                 self.assertEqual(summary["status"],"completed")
-                journal=load_event_dataset(destination/"society.json")
-                private=json.loads((destination/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
+                journal,private=load_store(destination)
+                output=StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(["society","export",summary["store"]]),0)
+                self.assertEqual(json.loads(output.getvalue()),journal.to_dict())
                 self.assertEqual(summary["completed_rounds"],3)
                 self.assertEqual(summary["journal_hash"],journal.content_hash)
                 self.assertEqual(private["journal_hash"],journal.content_hash)
@@ -1117,8 +1120,7 @@ class AgentSocietyTest(unittest.TestCase):
                 provider=llm.LocalSocietyChat(server.server_port,alias,str(model))
                 with self.assertRaisesRegex(ValueError,"exceeded declared institutional limits"):
                     llm.run_local_society_directory(configuration,provider,rejected)
-                retained=load_event_dataset(rejected/"society.json")
-                retained_evidence=json.loads((rejected/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
+                retained,retained_evidence=load_store(rejected)
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),1)
                 self.assertEqual(len(retained_evidence["rounds"]),1)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
@@ -1127,8 +1129,7 @@ class AgentSocietyTest(unittest.TestCase):
                 rejected=directory/"rejected-collaboration"
                 with self.assertRaisesRegex(ValueError,"invalid personal collaborate_with decision"):
                     llm.run_local_society_directory(configuration,provider,rejected)
-                retained=load_event_dataset(rejected/"society.json")
-                retained_evidence=json.loads((rejected/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
+                retained,retained_evidence=load_store(rejected)
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),2)
                 self.assertEqual(len(retained_evidence["rounds"]),2)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
@@ -3919,13 +3920,14 @@ class AgentSocietyTest(unittest.TestCase):
 
 
     def test_resumable_society_preserves_exact_committed_state_beyond_32_rounds(self):
-        from sociolab import agent_llm as llm, agent_checkpoint as checkpoints, agent_society as society
+        from sociolab import agent_llm as llm, agent_store as storage, agent_society as society
         from sociolab.agent_observer import SocietyObserver
         from sociolab.snapshots import content_hash
-        from sociolab.events import load_event_dataset
+        from sociolab.agent_observer_live import _JournalObserver
         from tempfile import TemporaryDirectory
-        from copy import deepcopy
+        from contextlib import closing
         from pathlib import Path
+        import sqlite3
 
         class Provider:
             identity={"scope":"DETERMINISTIC_RESUME_FIXTURE_NOT_MODEL_INFERENCE"}
@@ -4028,8 +4030,21 @@ class AgentSocietyTest(unittest.TestCase):
             first=Provider()
             paused=llm.run_local_society_directory(config,first,directory,steps=33,received_at=LATER)
             self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",33))
-            head33,evidence33=checkpoints.load(directory)
-            projection33=(directory/"society.json").read_bytes()
+            head33,evidence33=storage.load(directory)
+            path=directory/storage.DATABASE
+            source=_JournalObserver(path)
+            observed33=source.refresh()
+            self.assertEqual(len(observed33["frames"]),34)
+            self.assertIs(source.refresh(),observed33)
+            with closing(sqlite3.connect(path)) as db:
+                prefix_rows=db.execute("SELECT receipt,tick,record FROM events ORDER BY receipt").fetchall()
+                # Prohibit accidental UPDATE/DELETE of previously committed rows.
+                # The production writer must succeed with INSERT only.
+                for table in ("run","commits","events","message_bodies"):
+                    for verb in ("UPDATE","DELETE"):
+                        db.execute(f"CREATE TRIGGER reject_{verb.lower()}_{table} BEFORE {verb} ON {table} "
+                            "BEGIN SELECT RAISE(ABORT, 'history is immutable'); END")
+                db.commit()
             self.assertEqual(head33.content_hash,paused["journal_hash"])
             group=society.observe_society(head33,33)["collectives"][0]
             self.assertEqual(group["motions"][-1]["status"],"approved")
@@ -4043,7 +4058,7 @@ class AgentSocietyTest(unittest.TestCase):
             paused=llm.run_local_society_directory(None,second,directory,resume=True,steps=2,received_at=LATER)
             self.assertEqual((paused["status"],paused["completed_rounds"]),("paused",35))
             self.assertEqual({t for _,_,t in second.calls},{34})
-            head35,evidence35=checkpoints.load(directory)
+            head35,evidence35=storage.load(directory)
             group=society.observe_society(head35,35)["collectives"][0]
             self.assertEqual(group["motions"][-1]["status"],"executed")
             self.assertEqual(group["treasury"]["reserved"],0)
@@ -4051,38 +4066,70 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(group["members"],["A","C"])
             self.assertEqual(evidence35["rounds"][:33],evidence33["rounds"])
             self.assertEqual(head35.records[:len(head33.records)],head33.records)
-            # Simulate interruption after the canonical checkpoint committed
-            # but before the observer's journal projection was replaced.
-            (directory/"society.json").write_bytes(projection33)
-            self.assertEqual(load_event_dataset(directory/"society.json").content_hash,head33.content_hash)
-            divergent=deepcopy(head33.to_dict())
-            divergent["dataset_id"]="different-society"
-            divergent["clock"]["run_id"]="different-society"
-            (directory/"society.json").write_text(json.dumps(divergent),encoding="utf-8")
+            self.assertEqual(storage.read_journal(path,head33).to_dict(),head35.to_dict())
+            self.assertIs(storage.read_journal(path,head35),head35)
+            observed35=source.refresh()
+            self.assertEqual(observed35["frames"][:34],observed33["frames"])
+            self.assertEqual(len(observed35["frames"]),36)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT receipt,tick,record FROM events WHERE receipt<=? ORDER BY receipt",
+                    (len(head33.records),)).fetchall(),prefix_rows)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM commits").fetchone()[0],36)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM message_bodies").fetchone()[0],1)
+                # A separate reader cannot see an uncommitted newer head.
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("INSERT INTO commits VALUES(36,999999,'uncommitted','uncommitted','{}')")
+                self.assertEqual(storage.read_journal(path).content_hash,head35.content_hash)
+                self.assertIs(source.refresh(),observed35)
+                db.rollback()
+                # Force failure after the new commit row is inserted but before
+                # its events finish. SQLite must roll back the entire tick.
+                db.execute("CREATE TRIGGER fail_next_round BEFORE INSERT ON events WHEN NEW.tick=36 "
+                    "BEGIN SELECT RAISE(ABORT, 'injected transaction failure'); END")
+                db.commit()
+            failed=Provider()
+            with self.assertRaisesRegex(sqlite3.IntegrityError,"injected transaction failure"):
+                llm.run_local_society_directory(None,failed,directory,resume=True,received_at=LATER)
+            retained,retained_evidence=storage.load(directory)
+            self.assertEqual(retained.to_dict(),head35.to_dict())
+            self.assertEqual(retained_evidence,evidence35)
+            self.assertIs(source.refresh(),observed35)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("DROP TRIGGER fail_next_round")
+                db.commit()
+            # Reject inconsistent private evidence before a new policy call.
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("DROP TRIGGER reject_update_commits")
+                digest=db.execute("SELECT evidence_hash FROM commits WHERE tick=35").fetchone()[0]
+                db.execute("UPDATE commits SET evidence_hash='corrupt' WHERE tick=35")
+                db.commit()
             invalid=Provider()
-            with self.assertRaisesRegex(ValueError,"not a closed checkpoint prefix"):
+            with self.assertRaisesRegex(ValueError,"private evidence hash mismatch"):
                 llm.run_local_society_directory(None,invalid,directory,resume=True,received_at=LATER)
             self.assertEqual(invalid.calls,[])
-            (directory/"society.json").write_bytes(projection33)
-            saved=(directory/"checkpoint.json").read_bytes()
-            tampered=json.loads(saved)
-            tampered["evidence"]["rounds"][-1]["tick"]=99
-            (directory/"checkpoint.json").write_text(json.dumps(tampered),encoding="utf-8")
-            with self.assertRaisesRegex(ValueError,"checkpoint integrity"):
-                llm.run_local_society_directory(None,invalid,directory,resume=True,received_at=LATER)
-            self.assertEqual(invalid.calls,[])
-            (directory/"checkpoint.json").write_bytes(saved)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("UPDATE commits SET evidence_hash=? WHERE tick=35",(digest,))
+                db.execute("CREATE TRIGGER reject_update_commits BEFORE UPDATE ON commits "
+                    "BEGIN SELECT RAISE(ABORT, 'history is immutable'); END")
+                db.commit()
             third=Provider()
             summary=llm.run_local_society_directory(None,third,directory,resume=True,received_at=LATER)
             self.assertEqual((summary["status"],summary["completed_rounds"],summary["target_rounds"]),
                 ("completed",36,36))
             self.assertEqual({t for _,_,t in third.calls},{36})
-            actual,evidence=checkpoints.load(directory)
+            actual,evidence=storage.load(directory)
             self.assertEqual(actual.to_dict(),expected.to_dict())
             self.assertEqual(evidence,expected_evidence)
             self.assertEqual(first.calls+second.calls+third.calls,uninterrupted.calls)
-            self.assertEqual(load_event_dataset(directory/"society.json").content_hash,actual.content_hash)
-            self.assertNotIn("PRIVATE_RESTORED_ENTRANT",(directory/"society.json").read_text(encoding="utf-8"))
+            self.assertEqual(storage.read_journal(path).content_hash,actual.content_hash)
+            self.assertNotIn("PRIVATE_RESTORED_ENTRANT",json.dumps(storage.read_journal(path).to_dict()))
+            self.assertFalse((directory/"society.json").exists())
+            self.assertFalse((directory/"checkpoint.json").exists())
+            self.assertEqual(source.refresh(),SocietyObserver().refresh(actual))
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM events").fetchone()[0],len(actual.records))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM commits").fetchone()[0],37)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM message_bodies").fetchone()[0],1)
             # A completed checkpoint is a no-op, without another provider call.
             completed=Provider()
             self.assertEqual(llm.run_local_society_directory(None,completed,directory,resume=True,
@@ -4095,6 +4142,7 @@ class AgentSocietyTest(unittest.TestCase):
         print("AGENT_RESUMABLE_SOCIETY_JSON="+json.dumps({"actual_model_inference":False,
             "committed_rounds":36,"pause_ticks":[33,35],"final_active":["A","C","E"],
             "exact_uninterrupted_journal":True,"exact_uninterrupted_evidence":True,
+            "append_only_sql":True,"failed_transaction_rolled_back":True,"uncommitted_head_hidden":True,
             "journal_hash":expected.content_hash,"observer_report_hash":report["report_hash"]},
             sort_keys=True),flush=True)
 

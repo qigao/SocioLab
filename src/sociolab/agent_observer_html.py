@@ -137,7 +137,7 @@ function selectCase(){
  const [kind,item]=choice.split(":");
  const query=new URLSearchParams({tick:String(frame.tick),kind,index:item,anchor:frame.journal_hash});
  link.href="/case?"+query;link.hidden=!live;
- $("case-command").textContent="python -m sociolab society case society.json --tick "+frame.tick+
+ $("case-command").textContent="python -m sociolab society case <journal-or-store> --tick "+frame.tick+
   " --kind "+kind+" --index "+item+" --anchor "+frame.journal_hash+" > phenomenon.json";
 }
 let caseSelectionTick=null;

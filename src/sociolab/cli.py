@@ -274,11 +274,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     society = commands.add_parser("society", help="observe an executed fictional agent society")
     society_actions = society.add_subparsers(dest="action", required=True)
     society_observe = society_actions.add_parser("observe", help="replay committed society rounds as JSON or standalone HTML")
-    society_observe.add_argument("dataset", help="private current agent society journal JSON")
+    society_observe.add_argument("dataset", help="society SQLite store or exported journal JSON")
     society_observe.add_argument("--format", choices=("json","html"), default="json")
-    society_serve = society_actions.add_parser("serve", help="observe an atomically published journal on loopback")
-    society_serve.add_argument("dataset", help="current private fictional society journal JSON")
+    society_serve = society_actions.add_parser("serve", help="observe committed society journal events on loopback")
+    society_serve.add_argument("dataset", help="society SQLite store or exported journal JSON")
     society_serve.add_argument("--port", type=int, default=8765)
+    society_export = society_actions.add_parser("export", help="export public committed events without private evidence")
+    society_export.add_argument("dataset", help="society SQLite store or exported journal JSON")
     society_discover = society_actions.add_parser("discover", help="enumerate unranked observed phenomenon selectors")
     society_discover.add_argument("dataset")
     society_case = society_actions.add_parser("case", help="select an anchored observed phenomenon and adjacent evidence")
@@ -299,7 +301,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_run.add_argument("--model", required=True, help="local server model alias")
     society_run.add_argument("--model-file", required=True, help="absolute operator-declared GGUF path")
     society_run.add_argument("--steps", type=int, help="pause after this many committed rounds")
-    society_resume = society_actions.add_parser("resume", help="continue a verified private society checkpoint")
+    society_resume = society_actions.add_parser("resume", help="continue a verified private society store")
     society_resume.add_argument("output_directory")
     society_resume.add_argument("--port", type=int, required=True)
     society_resume.add_argument("--model", required=True)
@@ -548,8 +550,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     threshold.add_argument("--random-seed", type=int, default=0)
     args = parser.parse_args(argv)
     if args.command == "society":
+        import sqlite3
         from .agent_observer import SocietyObserver
-        from .events import load_event_dataset
+        from .agent_store import load_society_journal
         try:
             if args.action == "serve":
                 from .agent_observer_live import serve_society
@@ -566,8 +569,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     steps=args.steps,resume=args.action=="resume")
                 print(json.dumps(report,ensure_ascii=False,sort_keys=True))
                 return 0
-            dataset = load_event_dataset(args.dataset)
-            if args.action == "case":
+            dataset = load_society_journal(args.dataset)
+            if args.action == "export":
+                report=dataset.to_dict()
+            elif args.action == "case":
                 from .agent_experiments import select_phenomenon
                 report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
                     index=args.index,anchor=args.anchor)
@@ -590,7 +595,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         raise ValueError("scenario manifest entry requires identity, description, journal and lineage")
                     if type(entry["journal"]) is not str or not entry["journal"]:
                         raise ValueError("scenario journal path must be nonempty text")
-                    scenarios.append({**entry,"journal":load_event_dataset(Path(args.manifest).parent/entry["journal"])})
+                    scenarios.append({**entry,"journal":load_society_journal(Path(args.manifest).parent/entry["journal"])})
                 report=compare_phenomenon_scenarios(dataset,read_json(args.case),
                     scenarios=scenarios,rounds=manifest["rounds"])
             else:
@@ -599,7 +604,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .agent_observer_html import render_society_html
                 sys.stdout.write(render_society_html(report))
                 return 0
-        except (ValueError, OSError) as error:
+        except (ValueError, OSError, sqlite3.Error) as error:
             parser.error(str(error))
     elif args.command == "tracking":
         from .events import load_event_dataset

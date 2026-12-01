@@ -11,7 +11,7 @@ from pathlib import Path
 from . import agent_society as society
 from . import agent_environment as environment
 from . import agent_population as population
-from . import agent_checkpoint as checkpoints
+from . import agent_store as storage
 from .agent_observer import MAX_TICKS,SocietyObserver
 from ._json import unique_object
 from .local_llm import local_chat_completion
@@ -880,12 +880,7 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
 
 
 def run_local_society_directory(config,provider,output_directory,*,steps=None,resume=False,received_at=None):
-    """One writer, one private checkpoint, one derived observation projection.
-
-    A new run requires a new directory and explicit config. Resume requires
-    the retained configuration and exact provider identity, never reinference
-    of committed rounds. Steps is a closed-round pause budget.
-    """
+    """Persist each closed tick in the single authoritative SQLite run store."""
     directory=Path(output_directory)
     if resume:
         if config is not None or not directory.is_dir():
@@ -893,21 +888,13 @@ def run_local_society_directory(config,provider,output_directory,*,steps=None,re
     else:
         config=_configuration(config)
         directory.mkdir(mode=0o700)
-    with checkpoints.writer(directory):
-        checkpoint=checkpoints.load(directory) if resume else None
+    with storage.writer(directory,resume=resume) as store:
+        checkpoint=store.checkpoint
         if resume:
             config=checkpoint[1]["configuration"]
-        first=True
-        def publish(journal,evidence):
-            nonlocal first
-            if resume and first:
-                checkpoints.synchronize_projection(directory,journal,evidence)
-            else:
-                checkpoints.publish(directory,journal,evidence)
-            first=False
         journal,evidence=run_local_society(config,provider,checkpoint=checkpoint,steps=steps,
-            received_at=received_at,publish=publish)
+            received_at=received_at,publish=store.append)
         return {"dataset_id":journal.dataset_id,"completed_rounds":len(evidence["rounds"]),
             "target_rounds":config["rounds"],"status":"completed" if len(evidence["rounds"])==config["rounds"] else "paused",
             "journal_hash":journal.content_hash,"evidence_hash":evidence["evidence_hash"],
-            "journal":str(directory/checkpoints.JOURNAL),"checkpoint":str(directory/checkpoints.CHECKPOINT)}
+            "store":str(directory/storage.DATABASE)}
