@@ -6735,6 +6735,31 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertFalse(item["message_bodies_exported"])
                 selected.append(item)
                 return item
+            # Compare the same inherited organization identities in both
+            # independent realized histories. Select all formed baseline
+            # pairs in this small study, without requiring any divergence.
+            baseline_pair_cases=[]
+            inherited_organizations=sorted(g["proposal_record_id"]
+                for g in branch_frames[0]["collectives"] if g["status"]=="formed")
+            for index,pair in enumerate(combinations(inherited_organizations,2)):
+                item=retain(end,"organization_sequence",index,start_tick=branch_frames[0]["tick"])
+                observed=item["observation"]
+                self.assertEqual(item["before"],branch_frames[0])
+                self.assertEqual(observed["organizations"],list(pair))
+                self.assertEqual([(s["tick"],s["anchor"]) for s in observed["steps"]],
+                    [(f["tick"],f["journal_hash"]) for f in branch_frames])
+                baseline_pair_cases.append({"organizations":list(pair),"case_hash":item["case_hash"],
+                    "steps":[{"tick":s["tick"],"anchor":s["anchor"],
+                        "organization_statuses":[{"organization":g["id"],"status":g["status"]}
+                            for g in s["organizations"]],
+                        "shared_members":s["roster_overlap"]["shared"],
+                        "network_connectivity":{layer:r["connectivity"]
+                            for layer,r in s["organization_network_context"].items()},
+                        "personal_connections":[] if s["pair_context"] is None else
+                            s["pair_context"]["personal_connections"],
+                        "pair_connection_changes":s["pair_connection_changes"],
+                        "norm_transition_indices":[r["transition_index"] for r in s["pair_norm_changes"]]}
+                        for s in observed["steps"]]})
             relay=next(((f,i,r) for f in branch_frames[1:]
                 for i,r in enumerate(f["phenomena"]["transitions"]["information_relays"])
                 if r["root_speech_act_record_id"]==carried_root and r["forward_count"]>=2),None)
@@ -6819,7 +6844,8 @@ class AgentSocietyTest(unittest.TestCase):
                     and r["start_tick"]==frame["tick"] for r in item["observation"]["authority_intervals"]))
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
-                "journal_hash":artifact["journal"].content_hash,"steps":rows})
+                "journal_hash":artifact["journal"].content_hash,"steps":rows,
+                "baseline_pair_cases":baseline_pair_cases})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
