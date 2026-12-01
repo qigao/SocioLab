@@ -6162,6 +6162,67 @@ class AgentSocietyTest(unittest.TestCase):
                         if {"C","E"}.intersection((e["source"],e["target"]))],
                     "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
                         if {"C","E"}.intersection((e["source"],e["target"]))]})
+            # Validate the linked-norm projection against both realized
+            # root selections, with no inferred support or succession.
+            original_steps={s["tick"]:s for s in original_interval["observation"]["steps"]}
+            other_steps={} if alternative_interval is None else {
+                s["tick"]:s for s in alternative_interval["observation"]["steps"]}
+            for tick,frame in sorted(frames.items()):
+                state=frame["phenomena"]["state"]
+                change=frame["phenomena"]["transitions"] if tick>41 else None
+                expected_pairs=[(i,p) for i,p in enumerate(state["norm_alternatives"])
+                    if transfer_root in (p["original"]["record_id"],p["alternative"]["record_id"])]
+                observed_pairs=original_steps[tick]["linked_norm_pairs"]
+                self.assertEqual([r["state_index"] for r in observed_pairs],[i for i,_ in expected_pairs])
+                for observed,(i,pair) in zip(observed_pairs,expected_pairs):
+                    original,alternative=pair["original"]["record_id"],pair["alternative"]["record_id"]
+                    self.assertEqual((observed["original_record_id"],observed["alternative_record_id"]),
+                        (original,alternative))
+                    self.assertEqual(observed["positions"],pair["positions"])
+                    self.assertEqual(observed["support_groups"],pair["support_groups"])
+                    roots={original,alternative}
+                    self.assertEqual([(r["norm_record_id"],r["motion_record_id"],r["governing"],
+                        r["organization_status"]) for r in observed["authorities"]],
+                        [(r["norm"]["record_id"],r["motion_record_id"],r["governing"],r["organization_status"])
+                            for r in state["norm_institutionalizations"] if r["norm"]["record_id"] in roots])
+                    self.assertEqual(observed["alternative_change_indices"],[] if change is None else [
+                        j for j,r in enumerate(change["norm_alternative_changes"])
+                        if r["alternative"]["record_id"]==alternative])
+                    self.assertEqual(observed["institutional_change_indices"],[] if change is None else [
+                        j for j,r in enumerate(change["norm_institutionalization_changes"])
+                        if r["norm"]["record_id"] in roots])
+                    if alternative==alternative_id:
+                        self.assertIn(observed,other_steps[tick]["linked_norm_pairs"])
+            # These are observed facts from CI #243, not desired
+            # outcomes imposed on the agents.
+            if express:
+                self.assertEqual(original_steps[42]["linked_norm_pairs"],[])
+                at45=next(r for r in original_steps[45]["linked_norm_pairs"]
+                    if r["alternative_record_id"]==alternative_id)
+                self.assertEqual([(r["norm_record_id"],r["governing"]) for r in at45["authorities"]
+                    if r["organization"]==ce_id],[(transfer_root,False),(alternative_id,True)])
+                at49=next(r for r in original_steps[49]["linked_norm_pairs"]
+                    if r["alternative_record_id"]==alternative_id)
+                self.assertTrue(all(not r["governing"] and r["organization_status"]=="dissolved"
+                    for r in at49["authorities"] if r["organization"]==ce_id))
+                self.assertTrue(any(p["actor"]=="C" for p in at49["positions"]))
+                prior_span=next(r for r in original_interval["observation"]["authority_intervals"]
+                    if r["organization"]==ce_id and r["motion_record_id"]==motion_id)
+                next_span=next(r for r in alternative_interval["observation"]["authority_intervals"]
+                    if r["organization"]==ce_id)
+                self.assertEqual((prior_span["end_reason"],prior_span["end_tick_exclusive"],
+                    prior_span["replacement_constitution_record_id"]),
+                    ("constitution_replaced",45,next_span["motion_record_id"]))
+                self.assertEqual((next_span["start_tick"],next_span["end_tick_exclusive"],
+                    next_span["end_reason"],next_span["replacement_constitution_record_id"]),
+                    (45,47,"organization_dissolved",None))
+            else:
+                span=next(r for r in original_interval["observation"]["authority_intervals"]
+                    if r["organization"]==ce_id and r["motion_record_id"]==motion_id)
+                self.assertEqual((span["end_tick_exclusive"],span["end_reason"],
+                    span["replacement_constitution_record_id"]),(47,"organization_dissolved",None))
+            self.assertIn("Linked alternative positions and authority",
+                render_society_html(SocietyObserver().refresh(artifact["journal"])))
             revision_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
                 "alternative_record_id":alternative_id,
                 "original_authority_intervals":original_interval["observation"]["authority_intervals"],
