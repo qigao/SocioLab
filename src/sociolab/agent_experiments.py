@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v25"
+CASE="sociolab.society-phenomenon-case.v26"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -84,6 +84,7 @@ def _organization_sequence(frames,start,tick,index):
     historical_members=set()
     previous_people=set()
     previous_agreements={}
+    previous_formal={}
     party_members={key:set() for key in pair}
     for frame in frames[start-first:tick-first+1]:
         network=frame["organization_network"]
@@ -128,6 +129,34 @@ def _organization_sequence(frames,start,tick,index):
                         "before_status":None if old is None else old["status"],"after_status":row["status"],
                         "resource_transferred_delta":row["resource_transferred"]-
                             (0 if old is None else old["resource_transferred"])})
+        # Keep complete committed formal records, including offers that
+        # never became active and former multilateral parties. Do not
+        # reduce a multilateral authorization or its charges to a pair.
+        formal={
+            "stances":[r for r in network["stances"] if {r["source"],r["target"]}==set(pair)],
+            "alliances":[r for r in network["alliances"] if set(pair)<=set(r["parties"])],
+            "joint_activities":[r for r in network["joint_activities"] if set(pair)<=r["allocations"].keys()],
+            "resource_flows":[r for r in network["resource_flows"] if {r["source"],r["target"]}==set(pair)]}
+        identity_fields={"stances":"declaration_record_id","alliances":"offer_record_id",
+            "joint_activities":"offer_record_id"}
+        formal_changes=[]
+        current_formal={}
+        for kind,rows in formal.items():
+            for row in rows:
+                identity=[row[identity_fields[kind]]] if kind in identity_fields else [row["source"],row["target"]]
+                key=(kind,*identity)
+                current_formal[key]=row
+                old=previous_formal.get(key)
+                if change is not None and old!=row:
+                    formal_changes.append({"kind":kind,"identity":identity,"before":old,"after":row})
+        previous_formal=current_formal
+        # These are independent observed projections, not evidence of
+        # alliance membership inferred from personal cooperation.
+        structures=frame["phenomena"]["state"]["organization_structure"]
+        network_context={layer:{"components":[r for r in structure["components"]
+                if set(pair).intersection(r["members"])],
+            "isolated_organizations":[r for r in structure["isolated_organizations"] if r in pair]}
+            for layer,structure in structures.items()}
         # Retain actual incident ties of historical members independently
         # of present affiliations. The relation is not an organization edge.
         member_relationships={layer:[r for r in frame["graphs"][graph]["edges"]
@@ -234,6 +263,8 @@ def _organization_sequence(frames,start,tick,index):
                 "right_only":sorted(right-left),"identical_nonempty":bool(left) and left==right},
             "governance":governance,"pair_context":context,
             "agreements":agreements,"agreement_changes":agreement_changes,
+            "formal_cooperation":formal,"formal_cooperation_changes":formal_changes,
+            "organization_network_context":network_context,
             "historical_members":sorted(scope),"former_members":sorted((scope-members)&people),
             "personal":[p for p in frame["personal"] if p["actor"] in scope],
             "member_relationships":member_relationships,
