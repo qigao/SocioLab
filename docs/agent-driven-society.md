@@ -536,3 +536,18 @@ changed focus tie. Activity follow-up is linked by the original execution
 record ID. Endpoint changes are observed even without a new cross-layer
 case. No feedback effect, causal loop or ranking is inferred. Reuse the
 existing frames and case/fork mechanism; no new persistent state.
+
+## S3e.3: Macro structure evolution
+
+The structure_sequence research case follows a nonempty committed structural
+seed through existing cooperation-circle or organization-component overlap
+transitions, one projection at a time. Exact tracked before rosters select
+canonical transitions; their after blocks continue the observed trajectory,
+including merger partners and split branches. Quiet unchanged blocks carry
+over from the current frame. Complete disappearance closes the observed
+trajectory; a later matching roster is not treated as the same identity.
+Retain earlier context and subsequent behavior of the historical cohort,
+actual affiliation and population boundaries, and exact structural evidence
+separately from broader member evolution. Organizational structures are not
+new formal institutions, and the observed trajectory does not identify
+causation. No new observer state, persistence, or inference engine.

@@ -485,3 +485,18 @@ behavior change. The constitution fixture retains the actual execution's
 next-round feedback and later authority replacement. Workbench and CLI
 use the existing anchored case interface. The sequence describes ordered
 observations, not an identified causal feedback mechanism.
+
+## S3e.3: Macro structure interval cases
+
+Select `structure_sequence` with a baseline and an end tick. Index selects
+an observed nonempty structural transition strictly inside the interval,
+in chronological order (personal cooperation circles, then organization
+structure transitions at each tick). Follow the exact canonical overlap
+through formation, stability, merging, splitting, reorganization, rewiring,
+turnover and disappearance. The seed context is retrospective; prior frames
+do not claim the later structure already exists. After disappearance retain
+historical participants' observations, without automatically attaching any
+reappearance. Member changes are contextual, not attributed effects. Extend
+the existing circle and four-organization fixtures to verify stability,
+branching, turnover, complete disappearance, independent reappearance,
+post-disappearance member changes, exact historical selection and fork.
