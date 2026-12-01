@@ -219,7 +219,7 @@ function showPhenomena(frame){
    (item.before?item.before.stances.join(" + "):"Not previously expressed")+" → "+item.after.stances.join(" + ")+" · "+item.information_record_id]);
   for(const item of change.information_group_changes){
    const pairs=rows=>rows.map(p=>p.join(" / ")).join(", ")||"None";
-   tableRow(body,["Group expression change · "+item.information_record_id+" · "+(item.organization??"Society"),
+   tableRow(body,[(item.root_act==="norm_proposal"?"Norm expression change":"Group expression change")+" · "+item.information_record_id+" · "+(item.organization??"Society"),
     "Converged: "+pairs(item.converged_pairs)+" · Diverged: "+pairs(item.diverged_pairs)+
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
@@ -276,7 +276,8 @@ function showInformationProfiles(frame){
  for(const p of frame.phenomena.state.information_profiles){
   for(const s of p.scopes){
    const g=s.groups;
-   tableRow(body,[(p.topic??"Unspecified topic")+" · "+p.information_record_id+" · "+
+   const root=p.root_act==="norm_proposal"?"Norm proposal by "+p.root_sender+" at T"+p.root_tick+" · ":"";
+   tableRow(body,[root+(p.topic??"Unspecified topic")+" · "+p.information_record_id+" · "+
     (s.scope==="society"?"Society":names.get(s.organization)+" ("+s.organization+")"),
     s.members.join(", "),g.endorse.join(", ")||"—",g.disagree.join(", ")||"—",
     (g.uncertain.join(", ")||"—")+" / "+(g.mixed.join(", ")||"—"),

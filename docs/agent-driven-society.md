@@ -387,3 +387,27 @@ newly formed or dissolved organizations separately. Changes in the type
 or multiplicity of supporting evidence without changed connectivity
 remain pair observations, not new structural changes. No aggregate
 score, new policy, storage or inferred causality is introduced.
+
+## S3d.1: Explicit voluntary norm proposals and expressed uptake
+
+A personal agent may choose a `norm_proposal` speech act to express a
+candidate shared expectation of conduct. It is a delivered utterance
+with exact content and an original record ID, not authority, a
+collective motion, an automatically enforced rule or evidence of
+actual compliance. Ordinary proposal/response authorization is
+unchanged. Existing exact forwarding, endorsement, disagreement,
+uncertainty and restatement are used without a new message format.
+A restatement is a distinct expression, not automatically the same
+norm or an explicitly proposed new norm. Identical independently
+delivered proposals remain separate roots.
+
+Observation v30 makes explicit norm proposals visible from their
+first committed delivery, even without replies. The existing
+information profile and group expression transitions retain root act,
+sender and tick. Actual reception, silence, differing/mixed
+expressions and shared expressed support remain separate. Failed
+delivery is not reception. Support or disagreement does not
+determine a person's private intention, behavior, trust, authority
+or affiliations; the proposer need not have expressed a stance on
+their own utterance. No population-wide consensus, automatic
+normative enforcement, conformity score or model is inferred.

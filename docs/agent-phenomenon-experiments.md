@@ -379,3 +379,19 @@ that formal authorization, trust, dual affiliation and personal
 cooperation are not interchangeable. Exact replay, historical case
 selection and fork prefixes are checked. These are observed fictional
 trajectories, not real-world effect estimates.
+
+## S3d.1: Norm proposal and expression cases
+
+The existing information_group_changes selector includes explicit
+norm proposals and subsequent expressed uptake, identified by root
+act, sender and tick. A norm-root case retains the whole interval
+from immediately before its original proposal, allowing an
+independent replay from that prefix. The workbench identifies
+norm-root profiles and group expression changes. A deterministic
+fixture exercises blocked delivery, independent equal-content
+proposals, exact relay, shared support, later divergence, distinct
+restatement, quiet observations, unchanged relationship and
+organization states, exact replay and pre-proposal fork. Actual
+conformity/violation of a norm is not inferred from a scalar behavior
+or an endorsement; behavior-linked evidence remains a separate
+subsequent research step.

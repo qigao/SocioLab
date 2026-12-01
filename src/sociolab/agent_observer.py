@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v29"
+SCHEMA="sociolab.agent-society-observation.v30"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -316,6 +316,8 @@ def _information_group_changes(before,after):
         return {(p["information_record_id"],s["scope"],s["organization"] or ""):s
             for p in profiles for s in p["scopes"]}
     old,new=index(before),index(after)
+    old_profiles={p["information_record_id"]:p for p in before}
+    new_profiles={p["information_record_id"]:p for p in after}
     def definite(scope):
         if scope is None:
             return {}
@@ -334,7 +336,9 @@ def _information_group_changes(before,after):
                 (converged if is_same else diverged).append([first,second])
         old_members=set(prior["members"]) if prior else set()
         new_members=set(current["members"]) if current else set()
-        result.append({"information_record_id":key[0],"scope":key[1],
+        profile=(new_profiles if current is not None else old_profiles)[key[0]]
+        result.append({"information_record_id":key[0],"root_act":profile["root_act"],
+            "root_tick":profile["root_tick"],"root_sender":profile["root_sender"],"scope":key[1],
             "organization":key[2] or None,"before":prior,"after":current,
             "members_added":sorted(new_members-old_members),
             "members_removed":sorted(old_members-new_members),
@@ -374,6 +378,7 @@ def _information_observations(dataset,speech,previous,actors,network):
     prior_profiles=[] if previous is None else previous["phenomena"]["state"]["information_profiles"]
     roots={p["information_record_id"]:{"information_record_id":p["information_record_id"],
         "content_hash":p["content_hash"],"topic":p["topic"],
+        "root_act":p["root_act"],"root_tick":p["root_tick"],"root_sender":p["root_sender"],
         "receptions":[r for r in p["receptions"] if r["actor"] in active]}
         for p in prior_profiles}
     relays=[]
@@ -389,6 +394,7 @@ def _information_observations(dataset,speech,previous,actors,network):
         interaction=by_id[content["interaction_record_id"]]["payload"]
         root=roots.setdefault(key,{"information_record_id":key,
             "content_hash":content["content_hash"],"topic":interaction["topic"],
+            "root_act":path[0]["act"],"root_tick":path[0]["tick"],"root_sender":path[0]["sender"],
             "receptions":[]})
         first={r["actor"]:r for r in root["receptions"]}
         for hop in path:
@@ -401,11 +407,16 @@ def _information_observations(dataset,speech,previous,actors,network):
                 first[actor]=candidate
         root["receptions"]=[first[a] for a in sorted(first)]
         return key,content
-    relevant=[m for m in speech if m["act"] in society.INFORMATION_ACTS]
+    # A delivered explicit norm proposal is immediately observable, even
+    # without a subsequent response. Other roots keep their existing rule.
+    relevant=[m for m in speech if m["act"] in society.INFORMATION_ACTS or m["act"]=="norm_proposal"]
     if relevant:
         by_id={r["record_id"]:r for r in dataset.records}
         for message in relevant:
             act=message["act"]
+            if act=="norm_proposal":
+                received(_relay_path(by_id,message["speech_act_record_id"]))
+                continue
             if act=="forward":
                 path=_relay_path(by_id,message["speech_act_record_id"])
                 received(path)

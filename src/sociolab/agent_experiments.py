@@ -140,6 +140,9 @@ def _case(report,tick,kind,index,anchor,*,start_tick=None):
             start=observation["proposal_tick"]-1
         elif kind=="organization_activity_feedback":
             start=observation["execution"]["tick"]-1
+        elif kind=="information_group_changes" and observation["root_act"]=="norm_proposal":
+            # Include the actual proposal, not just a later response.
+            start=observation["root_tick"]-1
     # One case contract retains the entire selected interval, including
     # quiet ticks and other actors. No future frames or private body bytes.
     result={"schema":CASE,"profile":"PRIVATE_FICTIONAL_PHENOMENON_CASE",

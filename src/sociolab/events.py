@@ -44,7 +44,7 @@ _ORIGINS = frozenset({"synthetic", "external_observation", "simulation_export"})
 RESPONSE_ACTS = frozenset({"accept", "reject", "counterproposal"})
 STANCE_ACTS = frozenset({"endorse", "disagree", "uncertain"})
 INFORMATION_ACTS = STANCE_ACTS | {"forward", "restate"}
-SPEECH_ACTS = frozenset({"statement", "proposal", "conflict"}) | RESPONSE_ACTS | INFORMATION_ACTS
+SPEECH_ACTS = frozenset({"statement", "proposal", "conflict", "norm_proposal"}) | RESPONSE_ACTS | INFORMATION_ACTS
 _PAYLOAD_FIELDS = {
     "entity.observed": {"entity_id", "entity_type"},
     "identity.mapped": {"alias", "canonical"},
