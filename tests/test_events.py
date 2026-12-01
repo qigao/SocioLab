@@ -436,6 +436,44 @@ class FixedRosterAdmissionTests(unittest.TestCase):
         self.assertEqual(owner.dataset,result)
 
 
+class SimulationReceiptAdmissionTests(unittest.TestCase):
+    def test_branch_isolation_exact_unicode_hash_and_atomic_failed_suffix(self):
+        from hashlib import sha256
+        value=empty_dataset().to_dict()
+        value.update(origin="simulation_export",dataset_id="社会 🌐")
+        root=EventDataset.from_mapping(value)
+        base=ingest_records(root,[entity_record("alice"),entity_record("bob")],received_at=RECEIPT)
+        value=base.to_dict()
+        admitted=EventDataset.from_mapping(value)
+        value["records"][0]["payload"]["entity_id"]="mutated input"
+        fresh=raw_record("goal","actor.attribute.observed",
+            {"actor":"alice","name":"goal","value":"共同学习 🌱"},occurred_at=1)
+        missing=raw_record("bad","actor.attribute.observed",
+            {"actor":"missing","name":"goal","value":"invalid"},occurred_at=1)
+        with self.assertRaises(ValueError):
+            ingest_records(admitted,[entity_record("carol",occurred_at=1),fresh,missing],received_at=LATER)
+        with self.assertRaises(ValueError):
+            ingest_records(admitted,[raw_record("unknown","actor.attribute.observed",
+                {"actor":"carol","name":"goal","value":"not committed"})],received_at=LATER)
+        with patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as accepted:
+            left=ingest_records(admitted,[fresh,deepcopy(fresh)],received_at=LATER)
+            self.assertEqual(accepted.call_count,1)
+            self.assertIs(ingest_records(left,[fresh],received_at=LATER),left)
+            self.assertEqual(accepted.call_count,1)
+        right=ingest_records(admitted,[entity_record("carol",occurred_at=1)],received_at=LATER)
+        for journal in (root,base,admitted,left,right):
+            canonical=json.dumps(journal.to_dict(),sort_keys=True,ensure_ascii=False,
+                separators=(",",":"),allow_nan=False).encode("utf-8")
+            self.assertEqual(journal.content_hash,"sha256:"+sha256(canonical).hexdigest())
+            self.assertEqual(journal,EventDataset.from_mapping(journal.to_dict()))
+        self.assertTrue(left._extends(admitted))
+        self.assertTrue(right._extends(admitted))
+        self.assertFalse(left._extends(right))
+        self.assertFalse(right._extends(left))
+        self.assertEqual(base,admitted)
+        self.assertEqual(len(admitted.records),2)
+
+
 class AgentSocietyTest(unittest.TestCase):
     def test_social_opportunity_individual_choices_and_observed_feedback(self):
         from sociolab import agent_society as society, agent_observer as observation
@@ -4034,8 +4072,13 @@ class AgentSocietyTest(unittest.TestCase):
         with (patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as runner_round,
                 patch.object(agent_state.SocietyState,"_apply",autospec=True,
                     side_effect=agent_state.SocietyState._apply) as state_round,
-                patch.object(agent_state,"_snapshot_prefix",wraps=agent_state._snapshot_prefix) as prefix_build):
+                patch.object(agent_state,"_snapshot_prefix",wraps=agent_state._snapshot_prefix) as prefix_build,
+                patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as receipt_admission,
+                patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as full_admission):
             expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+            self.assertEqual(receipt_admission.call_count,len(expected.records))
+            self.assertEqual(full_admission.call_count,1)
+            self.assertEqual(full_admission.call_args.args[0]["records"],[])
             # All decisions share one prior observation; each closed prior
             # organizational round is applied once, even with multiple roles.
             self.assertEqual([call.args[1] for call in runner_round.call_args_list],list(range(36)))
@@ -4090,7 +4133,11 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(group["members"],["A","C"])
             self.assertEqual(evidence35["rounds"][:33],evidence33["rounds"])
             self.assertEqual(head35.records[:len(head33.records)],head33.records)
-            self.assertEqual(storage.read_journal(path,head33).to_dict(),head35.to_dict())
+            with (patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as admitted_tail,
+                    patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as full_tail):
+                self.assertEqual(storage.read_journal(path,head33).to_dict(),head35.to_dict())
+                self.assertEqual(admitted_tail.call_count,len(head35.records)-len(head33.records))
+                self.assertEqual(full_tail.call_count,0)
             self.assertIs(storage.read_journal(path,head35),head35)
             with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as catchup:
                 observed35=source.refresh()
@@ -4161,9 +4208,19 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(llm.run_local_society_directory(None,completed,directory,resume=True,
                 received_at=LATER)["journal_hash"],actual.content_hash)
             self.assertEqual(completed.calls,[])
-        with patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as rebuild:
+        with (patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as rebuild,
+                patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as replay_receipts,
+                patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as replay_full):
             report=SocietyObserver().refresh(expected)
             self.assertEqual([call.args[1] for call in rebuild.call_args_list],list(range(37)))
+            self.assertEqual(replay_full.call_count,1)
+            self.assertEqual(replay_receipts.call_count,report["frames"][35]["receipt_cutoff"])
+        from hashlib import sha256
+        envelope=expected.to_dict()
+        for frame in report["frames"]:
+            canonical=json.dumps({**envelope,"records":envelope["records"][:frame["receipt_cutoff"]]},
+                sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+            self.assertEqual(frame["journal_hash"],"sha256:"+sha256(canonical.encode("utf-8")).hexdigest())
         self.assertEqual(len(report["frames"]),37)
         for frame in report["frames"]:
             state=society.collectives.collective_state(expected.as_known(frame["receipt_cutoff"]),frame["tick"])
@@ -4248,6 +4305,10 @@ class AgentSocietyTest(unittest.TestCase):
             "append_only_sql":True,"failed_transaction_rolled_back":True,"uncommitted_head_hidden":True,
             "runner_organization_round_resolutions":runner_resolutions,
             "runner_personal_state_round_resolutions":state_resolutions,
+            "runner_receipt_admissions":receipt_admission.call_count,
+            "runner_full_journal_admissions":full_admission.call_count,
+            "observer_prefix_receipt_admissions":replay_receipts.call_count,
+            "canonical_sha256_all_frames_match":True,
             "indexed_snapshot_provenance_matches_generic_materializer":True,
             "observer_organization_round_resolutions":rebuild.call_count,
             "incremental_organization_state_matches_full_replay":True,
