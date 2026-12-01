@@ -1160,3 +1160,51 @@ the study artifact. This is a seeded local policy study, not an
 empirical causal finding or actual LLM inference. No production
 engine, observer schema, storage, evaluation model, dependency or
 CI workflow changes.
+
+## S3f.16: Norm reception across changing organization networks
+
+Source: [CI #247](https://github.com/qigao/SocioLab/actions/runs/46641603598)
+at HEAD `22492feb58e914c413e295bf3a1fc87845200932`,
+[artifact 15486007786](https://github.com/qigao/SocioLab/actions/runs/46641603598/artifacts/15486007786).
+Historical comparison hash:
+`sha256:5761b9b45804dcda20258f2a15769e14e6e130d5a9d7d4f2da41a8d68cb97fac`.
+In the forward branch C delivers alternative root agent:43:34 to A
+at T50 (agent:50:23). A and C have both received it in A-C; the
+silent branch retains only C's receipt. A does not propose a linked
+constitution in the observed interval. Both branches authorize
+ordinary member work at T50; at T51 no one attends and no resources
+are spent. Both A-C organizations dissolve at T52 while a new activity
+motion is cancelled on membership loss. C-E cooperation returns at
+T50, but its former organization remains dissolved. By T56 A-E
+and E-F cooperation exist and C has no positive cooperation edge.
+A retains the receipt in the forward branch without an active
+organization affiliation; C retains the receipt and affiliation
+with C-F (agent:39:21). Neither branch has a governing interval for
+the alternative within T48–T56. No new independent authorization
+is observed, and no claim of a causal effect of transmission on
+cooperation or dissolution is made.
+
+Extend the existing norm_sequence (case v23) with
+organization_diffusion, the selected root's canonical committed
+diffusion state, and recipient_context, the actual active recipients'
+personal state, affiliations and incident cooperation/trust evidence.
+An absent diffusion row means no observed institutional context,
+not absence of personal reception. A historical dissolved organization
+retains its observed first affiliated delivery and motion history
+without current member exposure or authority. Receipt is not stance,
+and affiliation is not delivery. The recipient context uses active
+receipts from the existing information profile, not the author as an
+inferred recipient or an inferred inactive person's state. Keep
+unchanged and quiet rounds; never duplicate transition evidence at
+the baseline. No new derived-state owner or observer schema.
+
+Migrate the existing HTML norm sequence, showing receipt IDs,
+personal/affiliation context, actual incident ties, independent
+organization scopes, first affiliated delivery and motion authority.
+Validate against both realized T48–T56 diffusion journals, including
+T50 reception and actual delivery, T52 dissolution, and T56
+persistent individual receipt without organizational affiliation.
+Preserve CI #247's historical artifacts. This is observed seeded
+simulation, not actual LLM inference or empirical causal evidence.
+No new production policy, storage, dependency, evaluation model or
+CI workflow.
