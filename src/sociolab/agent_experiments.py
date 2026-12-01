@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v19"
+CASE="sociolab.society-phenomenon-case.v20"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -79,8 +79,9 @@ def _organization_sequence(frames,start,tick,index):
         raise ValueError("organization sequence index must identify a formed baseline pair")
     pair=list(pairs[index])
     steps=[]
-    previous_members=set()
+    historical_members=set()
     previous_people=set()
+    previous_agreements={}
     for frame in frames[start:tick+1]:
         network=frame["organization_network"]
         nodes={n["id"]:n for n in network["nodes"]}
@@ -90,10 +91,29 @@ def _organization_sequence(frames,start,tick,index):
             "treasury":collectives[key]["treasury"]} for key in pair]
         members={a for group in groups for a in group["members"]}
         people={p["actor"] for p in frame["personal"]}
-        scope=members|previous_members
+        historical_members.update(members)
+        scope=historical_members
         change=frame["phenomena"]["transitions"] if frame["tick"]>start else None
         context=next((row["context"] for row in frame["phenomena"]["state"]["organization_pair_contexts"]
             if row["organizations"]==pair),None)
+        # Pending, rejected and ended agreements remain visible even when
+        # the active pair projection is empty or a party has dissolved.
+        agreements=[row for row in network["agreements"] if {row["source"],row["target"]}==set(pair)]
+        agreement_changes=[]
+        if change is not None:
+            for row in agreements:
+                key=row["offer_record_id"]
+                old=previous_agreements.get(key)
+                if old!=row:
+                    agreement_changes.append({"offer_record_id":key,
+                        "before_status":None if old is None else old["status"],"after_status":row["status"],
+                        "resource_transferred_delta":row["resource_transferred"]-
+                            (0 if old is None else old["resource_transferred"])})
+        # Retain actual incident ties of historical members independently
+        # of present affiliations. The relation is not an organization edge.
+        member_relationships={layer:[r for r in frame["graphs"][graph]["edges"]
+            if scope.intersection((r["source"],r["target"]))]
+            for layer,graph in (("cooperation","relation"),("trust","trust"))}
         governance=[]
         if change is not None:
             prior={g["proposal_record_id"]:g for g in frames[frame["tick"]-1]["collectives"]}
@@ -117,6 +137,7 @@ def _organization_sequence(frames,start,tick,index):
                         "resource_units":v["resource_units"]} for actor,v in sorted(motion["votes"].items())
                         if credit>0 and v["resource_units"]>0]
                     motions.append({"motion_record_id":mid,"kind":motion["kind"],"proposer":motion["proposer"],
+                        "terms":motion["terms"],
                         "before_status":None if old is None else old["status"],"after_status":motion["status"],
                         "new_votes":new_votes,"credited_units_delta":credit,
                         "credited_contributions":contributions,
@@ -127,7 +148,10 @@ def _organization_sequence(frames,start,tick,index):
                     governance.append({"organization":key,"motions":motions,"treasury_changes":treasury_changes})
         steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],"organizations":groups,
             "governance":governance,"pair_context":context,
-            "personal":[p for p in frame["personal"] if p["actor"] in members],
+            "agreements":agreements,"agreement_changes":agreement_changes,
+            "historical_members":sorted(scope),"former_members":sorted((scope-members)&people),
+            "personal":[p for p in frame["personal"] if p["actor"] in scope],
+            "member_relationships":member_relationships,
             "pair_change":None if change is None else next((row for row in change["organization_pair_changes"]
                 if row["organizations"]==pair),None),
             "member_evolution":[] if change is None else [s for s in change["actor_evolution"]
@@ -138,7 +162,7 @@ def _organization_sequence(frames,start,tick,index):
                 if set(pair).intersection(a["execution"]["organizations"])],
             "population_arrivals":[] if change is None else sorted(scope&(people-previous_people)),
             "population_departures":[] if change is None else sorted(scope&(previous_people-people))})
-        previous_members=members
+        previous_agreements={row["offer_record_id"]:row for row in agreements}
         previous_people=people
     return {"organizations":pair,"start_tick":start,"end_tick":tick,"steps":steps,
         "meaning":"OBSERVED_ORGANIZATION_AND_MEMBER_TRAJECTORY_NOT_CAUSAL_EFFECT"}

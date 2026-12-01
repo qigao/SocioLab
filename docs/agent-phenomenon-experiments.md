@@ -746,3 +746,37 @@ comparison and manifest plus journals under negotiation-* in the existing
 artifact. The parent for replay is workspace-dual-membership-CD.json.
 This remains a seeded simulation and local policy experiment, not an LLM
 run, a bounded personal-wealth model or a causal finding.
+
+## S3f.7: Observed agreement lifecycle and post-dissolution society
+
+Source: [CI #229](https://github.com/qigao/SocioLab/actions/runs/46623429301),
+HEAD `2796eed3a9c563b4f52aa20b69be0c43e59e9036`,
+[artifact 15473622795](https://github.com/qigao/SocioLab/actions/runs/46623429301/artifacts/15473622795).
+The historical comparison hash is
+`sha256:ed261c1420b4bc0f9de13dfdf820ecce238ac56aa168510a4e3e65ef9246c5ff`.
+In the offer branch, D's C-D to A-D motion agent:16:25 is ratified by C
+and D at T17 (agent:17:28, agent:17:29). A's acceptance motion
+agent:18:25 is ratified by A and D at T19 (agent:19:26, agent:19:28).
+One unit actually transfers at T19. The C-D organization dissolves at T21,
+terminating the agreement, and A-D dissolves at T22; the settled transfer
+is retained. At T19 D loses both cooperation ties (B and C), at T21 D
+cooperates with F, and at T22 D has no positive cooperation tie. Directed
+trust to C persists. The retain branch exhibits the same listed D
+cooperation/membership course without a formal agreement or transfer.
+Both organizations end with frozen balances, three each in the offer
+branch versus two and four in retain. These are simulated observations;
+no causal claim that the agreement produced dissolution or personal ties.
+
+Extend the existing organization_sequence case (v20), not a separate
+agreement analysis engine. Each step retains exact bilateral agreement
+rows regardless of active status, changes with transfer deltas (settlement
+counted once), governance motion terms linking acceptance to the offer,
+and actual incident relationships of all participants observed in the
+selected organizations since the baseline. Former active members are
+explicitly distinguished from current members; their later personal
+state and ties remain observable after dissolution. This is historical
+context, not a continuing membership or causal path. Baseline has no
+new change events. The same workbench displays these records. Validate
+against the realized negotiation and existing bilateral acceptance,
+termination, unfunded, rejection and membership-cancellation fixture.
+No new state owner, persistence, model evaluation or resource mechanism.
