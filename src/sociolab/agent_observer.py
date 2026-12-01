@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v24"
+SCHEMA="sociolab.agent-society-observation.v25"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -441,7 +441,71 @@ def _information_observations(dataset,speech,previous,actors,network):
         "information_group_changes":_information_group_changes(prior_profiles,profiles)}}
 
 
-def _frame(dataset,tick,records,previous,replay):
+def _formation_contexts(history,frame):
+    """Relate newly formed voluntary organizations to earlier realized observations.
+
+    No circle is a membership decision, a prerequisite, or a causal explanation.
+    All historical evidence comes from the same committed observation prefix.
+    """
+    tick=frame["tick"]
+    result=[]
+    for group in sorted(frame["collectives"],key=lambda g:g["proposal_record_id"]):
+        if group["formed_tick"]!=tick:
+            continue
+        key=group["proposal_record_id"]
+        proposed=group["proposed_tick"]
+        founders=set(group["members"])
+
+        def context(observation):
+            circles=[]
+            for circle in observation["phenomena"]["state"]["cooperation_circles"]:
+                shared=founders&set(circle["members"])
+                if len(shared)>=2:
+                    circles.append({"circle":circle,"shared_members":sorted(shared),
+                        "founders_outside_circle":sorted(founders-shared),
+                        "circle_members_outside_founders":sorted(set(circle["members"])-founders)})
+            return {"tick":observation["tick"],"anchor":observation["journal_hash"],
+                "founder_ties":[e for e in observation["graphs"]["relation"]["edges"]
+                    if {e["source"],e["target"]}<=founders],"circles":circles}
+
+        activities=[]
+        goals=[]
+        acceptances=[]
+        for observation in (*history[1:],frame):
+            at=observation["tick"]
+            phase=("before_proposal" if at<proposed else "proposal_round" if at==proposed
+                else "formation_round" if at==tick else "pending_commitment")
+            attendance={}
+            for event in observation["events"]:
+                payload=event["payload"]
+                if event["kind"]=="participation.observed" and payload["status"]=="attended":
+                    if payload["actor"] in founders:
+                        attendance.setdefault(payload["activity"],{})[payload["actor"]]=event["record_id"]
+                elif event["kind"]=="collective.response.observed" and payload["proposal_record_id"]==key and payload["response"]=="accept":
+                    acceptances.append({"tick":at,"actor":payload["actor"],"record_id":event["record_id"]})
+            for activity in observation["institutional"]:
+                attended=attendance.get(activity["activity"],{})
+                if len(attended)>=2:
+                    activities.append({"tick":at,"phase":phase,"anchor":observation["journal_hash"],
+                        "activity":activity["activity"],"activity_type":activity["activity_type"],
+                        "organizer":activity["organizer"],"opportunity_record_id":activity["evidence_record_id"],
+                        "founders_attending":sorted(attended),
+                        "attendance_record_ids":[attended[a] for a in sorted(attended)]})
+            for change in observation["phenomena"]["transitions"]["goal_changes"]:
+                if change["actor"] in founders:
+                    goals.append({"tick":at,"phase":phase,"anchor":observation["journal_hash"],**change})
+        result.append({"organization":key,"name":group["name"],"proposer":group["proposer"],
+            "founders":sorted(founders),"proposal_tick":proposed,"formation_tick":tick,
+            "proposal_record_id":key,"acceptances":acceptances,
+            "before_proposal":context(history[proposed-1]),
+            "before_formation":context(history[-1]),"at_formation":context(frame),
+            "coattendance":activities,"founder_goal_changes":goals,
+            "meaning":"OBSERVED_FORMATION_CONTEXT_NOT_INFERRED_CAUSE_OR_AUTOMATIC_MEMBERSHIP"})
+    return result
+
+
+def _frame(dataset,tick,records,history,replay):
+    previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
     actors=list(observed["relation"].persons)
     if previous is not None and observed["population_transition"] is None and actors!=[p["actor"] for p in previous["personal"]]:
@@ -478,7 +542,7 @@ def _frame(dataset,tick,records,previous,replay):
         observed["organization_network"])
     phenomena=_phenomena(observed["relation"].to_graph(),personal,previous,observed,
         records,changes,trust_changes,information)
-    return {"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
+    frame={"tick":tick,"journal_hash":dataset.content_hash,"receipt_cutoff":len(dataset.records),
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],
         "organization_network":observed["organization_network"],
@@ -488,6 +552,9 @@ def _frame(dataset,tick,records,previous,replay):
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
             "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
             for r in records]}
+    if previous is not None:
+        phenomena["transitions"]["organization_formations"]=_formation_contexts(history,frame)
+    return frame
 
 
 class SocietyObserver:
@@ -527,8 +594,7 @@ class SocietyObserver:
             # Catch-up builds each intermediate prefix from the preceding
             # admitted prefix, rather than revalidating every historical receipt.
             prefix=dataset if cutoff==len(records) else prefix._extend_receipts(batch)
-            prior=additions[-1] if additions else self._frames[-1] if self._frames else None
-            additions.append(_frame(prefix,tick,batch,prior,replay))
+            additions.append(_frame(prefix,tick,batch,self._frames+additions,replay))
             expected+=1
         # Publish only after all newly supplied rounds have materialized.
         self._frames.extend(additions)
