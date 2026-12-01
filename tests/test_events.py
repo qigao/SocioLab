@@ -887,10 +887,10 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(divergence["shared_prefix"]["actors"],list(actors))
         self.assertEqual([row["elapsed"] for row in divergence["aligned"]],[0,1,2,3])
         self.assertFalse(any(divergence["aligned"][0]["pairs"][0]["differences"].values()))
-        first=divergence["first_observed_differences"][0]["elapsed_by_domain"]
-        self.assertEqual(first["relationships"],1)
-        self.assertEqual(first["cooperation_components"],1)
-        self.assertEqual(first["external_institutions"],1)
+        first_differences=divergence["first_observed_differences"][0]["elapsed_by_domain"]
+        self.assertEqual(first_differences["relationships"],1)
+        self.assertEqual(first_differences["cooperation_components"],1)
+        self.assertEqual(first_differences["external_institutions"],1)
         diff=divergence["aligned"][1]["pairs"][0]["differences"]
         self.assertEqual(diff["relationships"],[{"layer":"cooperation","source":"B","target":"C",
             "left":None,"right":1}])
