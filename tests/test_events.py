@@ -5120,6 +5120,10 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(len(published),config["rounds"]+1)
         self.assertEqual(report["frames"],published)
         self.assertEqual(SocietyObserver().refresh(journal),report)
+        def observed_case(branch,**selector):
+            # The independent replay comparison has already checked these
+            # exact committed frames. Select using the one case projection.
+            return experiments._case({"dataset_id":branch["run_id"],"frames":branch["frames"]},**selector)
         self.assertEqual(evidence["provider"],ReactiveProvider.identity)
         catalog=experiments.discover_phenomena(journal)
         # S3f.2 is a researcher-selected study of an actually observed
@@ -5278,7 +5282,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual({g["proposal_record_id"]:g["members"] for g in at11["collectives"]
             if g["proposal_record_id"] in memberships},{group_id:["A","D"],other_group:["C","D"]})
         pair_index=list(combinations(groups,2)).index(tuple(memberships))
-        membership_case=experiments.select_phenomenon(source,tick=14,kind="organization_sequence",
+        membership_case=observed_case(comparison["scenarios"][0],tick=14,kind="organization_sequence",
             index=pair_index,anchor=source_frames[14]["journal_hash"],start_tick=11)
         self.assertEqual(membership_case["before"]["journal_hash"],at11["journal_hash"])
         self.assertEqual(membership_case["observation"]["organizations"],memberships)
@@ -5314,7 +5318,7 @@ class AgentSocietyTest(unittest.TestCase):
                 if e["kind"]=="collective.motion.observed" and e["payload"]["proposer"]=="D")
             self.assertEqual(motion["payload"]["proposal_record_id"],target)
             self.assertEqual(motion["payload"]["terms"],terms)
-            resource_case=experiments.select_phenomenon(artifact["journal"],tick=16,
+            resource_case=observed_case(branch,tick=16,
                 kind="organization_sequence",index=pair_index,anchor=branch["frames"][-1]["journal_hash"],start_tick=11)
             resource_steps={s["tick"]:s for s in resource_case["observation"]["steps"]}
             self.assertEqual(resource_steps[11]["governance"],[])
@@ -5431,7 +5435,7 @@ class AgentSocietyTest(unittest.TestCase):
         at16=negotiation_frames[16]
         selected=next(i for i,row in enumerate(at16["phenomena"]["transitions"]["information_stance_changes"])
             if row["actor"]=="C" and row["information_record_id"]=="agent:10:23")
-        negotiation_case=experiments.select_phenomenon(negotiation_source,tick=16,
+        negotiation_case=observed_case(membership_comparison["scenarios"][1],tick=16,
             kind="information_stance_changes",index=selected,anchor=at16["journal_hash"])
         self.assertEqual(negotiation_case["before"],before_negotiation)
         self.assertEqual(negotiation_case["observation"]["before"]["stances"],["endorse"])
@@ -5495,7 +5499,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(first_motions[0]["payload"]["terms"],agreement_terms)
             baseline_groups=sorted(g["proposal_record_id"] for g in branch["frames"][0]["collectives"]
                 if g["status"]=="formed")
-            negotiation_interval=experiments.select_phenomenon(artifact["journal"],tick=22,
+            negotiation_interval=observed_case(branch,tick=22,
                 kind="organization_sequence",index=list(combinations(baseline_groups,2)).index(tuple(memberships)),
                 anchor=branch["frames"][-1]["journal_hash"],start_tick=15)
             observed_steps={s["tick"]:s for s in negotiation_interval["observation"]["steps"]}
@@ -5580,7 +5584,7 @@ class AgentSocietyTest(unittest.TestCase):
         selected=next(i for i,row in enumerate(at22["phenomena"]["transitions"]["organization_changes"])
             if row["kind"]=="organization_status" and row["identity"]==group_id
             and row["before"]=="formed" and row["after"]=="dissolved")
-        reconstruction_case=experiments.select_phenomenon(reconstruction_source,tick=22,
+        reconstruction_case=observed_case(negotiation_comparison["scenarios"][0],tick=22,
             kind="organization_changes",index=selected,anchor=at22["journal_hash"])
         self.assertEqual(reconstruction_case["before"],at21)
         cohort={"A","C","D"}
@@ -5712,7 +5716,7 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual([(e["person"],e["norm_record_id"],e["receipt"]["tick"]) for e in exposures],
                 [("C","agent:10:23",10),("C","agent:18:22",18)])
             self.assertEqual(final["member_relationships"]["cooperation"],[])
-            html=render_society_html(SocietyObserver().refresh(artifact["journal"]))
+            html=render_society_html(reconstruction_comparison)
             self.assertIn("Other affiliations and prior norm receipts",html)
             reconstruction_branches.append({"run_id":artifact["run_id"],
                 "journal_hash":artifact["journal"].content_hash,"steps":rows})
@@ -5736,7 +5740,7 @@ class AgentSocietyTest(unittest.TestCase):
         ce_id="agent:28:21"
         formation_index=next(i for i,f in enumerate(transfer_frames[29]["phenomena"]["transitions"]["organization_formations"])
             if f["organization"]==ce_id)
-        transfer_case=experiments.select_phenomenon(transfer_source,tick=29,
+        transfer_case=observed_case(reconstruction_comparison["scenarios"][0],tick=29,
             kind="organization_formations",index=formation_index,anchor=transfer_frames[29]["journal_hash"])
         self.assertEqual(transfer_case["before"],transfer_frames[27])
         def transfer_scenario(forward):
@@ -5814,7 +5818,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(relay["root_speech_act_record_id"],transfer_root)
             root_ids=sorted(p["information_record_id"] for p in frames[35]["phenomena"]["state"]["information_profiles"]
                 if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-            interval=experiments.select_phenomenon(artifact["journal"],tick=35,kind="norm_sequence",
+            interval=observed_case(branch,tick=35,kind="norm_sequence",
                 index=root_ids.index(transfer_root),anchor=frames[35]["journal_hash"],start_tick=29)
             rows=[]
             for step in interval["observation"]["steps"]:
@@ -5870,7 +5874,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertFalse(rejected["votes"]["E"]["approve"])
         roots=sorted(p["information_record_id"] for p in authorization_frames[35]["phenomena"]["state"]["information_profiles"]
             if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-        authorization_case=experiments.select_phenomenon(authorization_source,tick=35,
+        authorization_case=observed_case(transfer_comparison["scenarios"][0],tick=35,
             kind="norm_sequence",index=roots.index(transfer_root),
             anchor=authorization_frames[35]["journal_hash"],start_tick=33)
         self.assertEqual(authorization_case["before"],authorization_frames[33])
@@ -5911,7 +5915,7 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual((ballot["payload"]["approve"],ballot["payload"]["resource_units"]),(approve,0))
             root_ids=sorted(p["information_record_id"] for p in frames[41]["phenomena"]["state"]["information_profiles"]
                 if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-            interval=experiments.select_phenomenon(artifact["journal"],tick=41,kind="norm_sequence",
+            interval=observed_case(branch,tick=41,kind="norm_sequence",
                 index=root_ids.index(transfer_root),anchor=frames[41]["journal_hash"],start_tick=33)
             rows=[]
             for step in interval["observation"]["steps"]:
@@ -5972,7 +5976,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(approved["constitution_record_id"],motion_id)
         feedback_roots=sorted(p["information_record_id"] for p in feedback_frames[35]["phenomena"]["state"]["information_profiles"]
             if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-        feedback_case=experiments.select_phenomenon(feedback_source,tick=35,kind="norm_sequence",
+        feedback_case=observed_case(authorization_comparison["scenarios"][0],tick=35,kind="norm_sequence",
             index=feedback_roots.index(transfer_root),anchor=feedback_frames[35]["journal_hash"],start_tick=33)
         self.assertEqual(feedback_case["before"],feedback_frames[33])
         discussion="resource-sharing discussion"
@@ -6053,7 +6057,7 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertEqual(motion["terms"]["activity_type"],discussion)
             root_ids=sorted(p["information_record_id"] for p in frames[43]["phenomena"]["state"]["information_profiles"]
                 if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-            interval=experiments.select_phenomenon(artifact["journal"],tick=43,kind="norm_sequence",
+            interval=observed_case(branch,tick=43,kind="norm_sequence",
                 index=root_ids.index(transfer_root),anchor=frames[43]["journal_hash"],start_tick=33)
             rows=[]
             for step in interval["observation"]["steps"]:
@@ -6093,7 +6097,7 @@ class AgentSocietyTest(unittest.TestCase):
         revision_frames={f["tick"]:f for f in feedback_comparison["scenarios"][0]["frames"]}
         execution_index=next(i for i,r in enumerate(revision_frames[42]["phenomena"]["transitions"]["organization_activity_feedback"])
             if r["phase"]=="execution" and ce_id in r["execution"]["organizations"])
-        revision_case=experiments.select_phenomenon(revision_source,tick=42,
+        revision_case=observed_case(feedback_comparison["scenarios"][0],tick=42,
             kind="organization_activity_feedback",index=execution_index,anchor=revision_frames[42]["journal_hash"])
         self.assertEqual(revision_case["before"],revision_frames[41])
         observed_execution=revision_case["observation"]["execution"]
@@ -6178,9 +6182,9 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertIn("C",{r["actor"] for r in profile["receptions"]})
             roots=sorted(p["information_record_id"] for p in frames[49]["phenomena"]["state"]["information_profiles"]
                 if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-            original_interval=experiments.select_phenomenon(artifact["journal"],tick=49,kind="norm_sequence",
+            original_interval=observed_case(branch,tick=49,kind="norm_sequence",
                 index=roots.index(transfer_root),anchor=frames[49]["journal_hash"],start_tick=41)
-            alternative_interval=experiments.select_phenomenon(artifact["journal"],tick=49,kind="norm_sequence",
+            alternative_interval=observed_case(branch,tick=49,kind="norm_sequence",
                 index=roots.index(alternative_id),anchor=frames[49]["journal_hash"],start_tick=41) if express else None
             rows=[]
             for tick,frame in sorted(frames.items()):
@@ -6269,7 +6273,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual((span["end_tick_exclusive"],span["end_reason"],
                     span["replacement_constitution_record_id"]),(47,"organization_dissolved",None))
             self.assertIn("Linked alternative positions and authority",
-                render_society_html(SocietyObserver().refresh(artifact["journal"])))
+                render_society_html(revision_comparison))
             revision_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
                 "alternative_record_id":alternative_id,
                 "original_authority_intervals":original_interval["observation"]["authority_intervals"],
@@ -6299,7 +6303,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("A",source_scope["groups"]["no_observed_receipt"])
         stance_index=next(i for i,r in enumerate(diffusion_frames[49]["phenomena"]["transitions"]["information_stance_changes"])
             if r["actor"]=="C" and r["information_record_id"]==carried_root)
-        diffusion_case=experiments.select_phenomenon(diffusion_source,tick=49,
+        diffusion_case=observed_case(revision_comparison["scenarios"][0],tick=49,
             kind="information_stance_changes",index=stance_index,anchor=diffusion_frames[49]["journal_hash"])
         self.assertEqual(diffusion_case["before"],diffusion_frames[48])
         def diffusion_scenario(forward):
@@ -6374,7 +6378,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual([r["speech_act_record_id"] for r in relay["path"]],[carried_root,receipt_id])
             end_roots=sorted(p["information_record_id"] for p in frames[56]["phenomena"]["state"]["information_profiles"]
                 if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-            interval=experiments.select_phenomenon(artifact["journal"],tick=56,kind="norm_sequence",
+            interval=observed_case(branch,tick=56,kind="norm_sequence",
                 index=end_roots.index(carried_root),anchor=frames[56]["journal_hash"],start_tick=48)
             rows=[]
             for step in interval["observation"]["steps"]:
@@ -6463,7 +6467,7 @@ class AgentSocietyTest(unittest.TestCase):
             self.assertEqual(at56["recipient_context"]["affiliations"],
                 [{"person":"C","organization":"agent:39:21"}])
             self.assertIn("Recipient context and organization diffusion",
-                render_society_html(SocietyObserver().refresh(artifact["journal"])))
+                render_society_html(diffusion_comparison))
             diffusion_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
                 "forwarded_record_id":receipt_id,"authority_intervals":interval["observation"]["authority_intervals"],
                 "steps":rows})
@@ -6493,7 +6497,7 @@ class AgentSocietyTest(unittest.TestCase):
         autonomous_frames={f["tick"]:f for f in diffusion_comparison["scenarios"][0]["frames"]}
         roots=sorted(p["information_record_id"] for p in autonomous_frames[56]["phenomena"]["state"]["information_profiles"]
             if p["root_act"] in society.NORM_PROPOSAL_ACTS)
-        autonomous_case=experiments.select_phenomenon(autonomous_source,tick=56,kind="norm_sequence",
+        autonomous_case=observed_case(diffusion_comparison["scenarios"][0],tick=56,kind="norm_sequence",
             index=roots.index(carried_root),anchor=autonomous_frames[56]["journal_hash"],start_tick=54)
         self.assertEqual(autonomous_case["before"],autonomous_frames[54])
         def autonomous_scenario(seed):
@@ -6603,7 +6607,7 @@ class AgentSocietyTest(unittest.TestCase):
                 selector={"tick":frame["tick"],"kind":kind,"index":index,"anchor":frame["journal_hash"]}
                 if start_tick is not None:
                     selector["start_tick"]=start_tick
-                item=experiments.select_phenomenon(artifact["journal"],**selector)
+                item=observed_case(branch,**selector)
                 self.assertEqual(item["dataset_id"],artifact["run_id"])
                 self.assertEqual(item["after"],frame)
                 self.assertFalse(item["future_frames_included"])
@@ -7561,6 +7565,10 @@ class AgentSocietyTest(unittest.TestCase):
             "anchor":frames[21]["journal_hash"],"start_tick":10}
         interval=experiments.select_phenomenon(journal,**selector)
         self.assertEqual(interval["observation"]["organizations"],pair_ids)
+        self.assertEqual(experiments._case({"dataset_id":journal.dataset_id,"frames":frames[10:22]},
+            **selector),interval)
+        with self.assertRaisesRegex(ValueError,"earlier baseline"):
+            experiments._case({"dataset_id":journal.dataset_id,"frames":frames[11:22]},**selector)
         steps={s["tick"]:s for s in interval["observation"]["steps"]}
         self.assertEqual(list(steps),list(range(10,22)))
         self.assertIsNone(steps[10]["pair_context"])
