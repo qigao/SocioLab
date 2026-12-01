@@ -859,12 +859,17 @@ class _DiskReceiptFile:
                 kind TEXT NOT NULL,
                 actor TEXT,
                 target TEXT,
+                link TEXT,
+                digest TEXT,
                 canonical TEXT NOT NULL
             );
             CREATE INDEX receipt_fact ON receipts(source_system,fact_id,seq);
             CREATE INDEX receipt_tick ON receipts(tick,seq);
             CREATE INDEX receipt_actor ON receipts(actor,tick,seq);
             CREATE INDEX receipt_target ON receipts(target,tick,seq);
+            CREATE INDEX receipt_kind_tick ON receipts(kind,tick,seq);
+            CREATE INDEX receipt_link ON receipts(link,kind,seq);
+            CREATE INDEX receipt_digest ON receipts(kind,digest,seq);
         """)
 
     @staticmethod
@@ -874,14 +879,20 @@ class _DiskReceiptFile:
         actor = payload.get("actor") if record["operation"] == "assert" and kind in (
             "actor.attribute.observed", "participation.observed", "interaction.observed") else None
         target = payload.get("target") if actor is not None and kind == "interaction.observed" else None
+        link = digest = None
+        if record["operation"] == "assert":
+            if kind == "content.observed":
+                link, digest = payload["interaction_record_id"], payload["content_hash"]
+            elif kind == "speech_act.observed":
+                link = payload["content_record_id"]
         return (record["ingest_seq"], record["record_id"], *_fact_key(record),
-                record["occurred_at"], kind, actor, target, _canonical_json(record))
+                record["occurred_at"], kind, actor, target, link, digest, _canonical_json(record))
 
     def rows(self, after, cutoff):
         while after < cutoff:
             with self._lock:
                 page = self._db.execute(
-                    "SELECT seq,record_id,source_system,fact_id,tick,kind,actor,target,canonical FROM receipts "
+                    "SELECT seq,record_id,source_system,fact_id,tick,kind,actor,target,link,digest,canonical FROM receipts "
                     "WHERE seq>? AND seq<=? ORDER BY seq LIMIT ?",
                     (after, cutoff, self.PAGE_SIZE)).fetchall()
             if not page:
@@ -913,11 +924,11 @@ class _DiskReceiptFile:
             if cutoff != self._count:
                 target = _DiskReceiptFile()
                 with target._db:
-                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?)",
+                    target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                            self.rows(0, cutoff))
                 target._count = cutoff
             with target._db:
-                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?)", rows)
+                target._db.executemany("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
             target._count = cutoff + count
             return target
 
@@ -1080,6 +1091,38 @@ class EventDataset:
                 "SELECT canonical FROM receipts WHERE (actor=? OR target=?) AND tick>=? "
                 "AND seq<=? ORDER BY seq", (actor, actor, start, cutoff)):
             yield json.loads(raw)
+
+    def _iter_message_contents(self,after,cutoff):
+        for raw, in self._disk.query(
+                "SELECT canonical FROM receipts WHERE kind='content.observed' "
+                "AND digest IS NOT NULL AND seq>? AND seq<=? ORDER BY seq",(after,cutoff)):
+            yield json.loads(raw)["payload"]
+
+    def _message_body_count(self,cutoff):
+        return self._disk.one("SELECT COUNT(DISTINCT digest) FROM receipts "
+            "WHERE kind='content.observed' AND seq<=?",(cutoff,))[0]
+
+    def _iter_speech_receipts(self,actor,start,cutoff,record_id=None):
+        sql="""SELECT i.canonical,c.canonical,s.canonical FROM receipts s
+            JOIN receipts c ON c.record_id=s.link AND c.kind='content.observed'
+            JOIN receipts i ON i.record_id=c.link AND i.kind='interaction.observed'
+            WHERE s.kind='speech_act.observed' AND s.seq<=? AND c.seq<=? AND i.seq<=?
+            AND s.tick>=? AND (i.actor=? OR i.target=?)"""
+        args=(cutoff,cutoff,cutoff,start,actor,actor)
+        if record_id is not None:
+            sql+=" AND s.record_id=?"
+            args+= (record_id,)
+        for row in self._disk.query(sql+" ORDER BY s.seq",args):
+            yield [json.loads(raw) for raw in row]
+
+    def _message_contacts(self,actor,cutoff):
+        return {peer for peer, in self._disk.query("""
+            SELECT DISTINCT CASE WHEN i.actor=? THEN i.target ELSE i.actor END
+            FROM receipts s
+            JOIN receipts c ON c.record_id=s.link AND c.kind='content.observed'
+            JOIN receipts i ON i.record_id=c.link AND i.kind='interaction.observed'
+            WHERE s.kind='speech_act.observed' AND s.seq<=? AND c.seq<=? AND i.seq<=?
+            AND (i.actor=? OR i.target=?)""",(actor,cutoff,cutoff,cutoff,actor,actor))}
 
     def _iter_receipts_after(self, previous=None):
         """Decode an admitted prefix or suffix one canonical record at a time."""

@@ -4398,6 +4398,33 @@ class AgentSocietyTest(unittest.TestCase):
             [r for r in own_attributes if r["occurred_at"]>=32])
         original=owner.message_memory(evidence35["bodies"],["A","C","E"])
         self.assertEqual(len(original["A"]),1)
+        self.assertEqual(owner.message_memory(evidence35["bodies"],["A"],35),{"A":[]})
+        self.assertIn("B",owner.message_contacts("A"))
+        from sociolab.agent_messages import open_body_archive
+        with open_body_archive() as empty:
+            archive=empty.extend(evidence35["bodies"])
+            self.assertEqual(dict(empty),{})
+            self.assertEqual(archive.after(0),evidence35["bodies"])
+            self.assertEqual(archive.after(len(archive)),{})
+            self.assertIs(archive.extend(evidence35["bodies"]),archive)
+            self.assertEqual(owner.message_memory(archive,["A","C","E"]),original)
+            # Once an immutable archive has been admitted, contact and old
+            # reply authorization are metadata-only, with no body access.
+            from sociolab.agent_messages import BodyArchive
+            with patch.object(BodyArchive,"__getitem__",side_effect=AssertionError("unexpected body load")):
+                owner.validate_messages(archive)
+                self.assertIn("B",owner.message_contacts("A"))
+                message=original["A"][0]
+                self.assertEqual(owner.received_message(message["target"],message["speech_act_record_id"]),
+                    {k:v for k,v in message.items() if k!="text"})
+                self.assertIsNone(owner.received_message("E",message["speech_act_record_id"]))
+                self.assertEqual(owner.messages(archive,"A",35),[])
+            with self.assertRaisesRegex(ValueError,"exact content binding"):
+                archive.extend({"sha256:"+"0"*64:"bad"})
+            self.assertEqual(dict(archive),evidence35["bodies"])
+            archive_path=Path(archive._db.execute("PRAGMA database_list").fetchone()[2])
+            self.assertTrue(archive_path.is_file())
+        self.assertFalse(archive_path.exists())
         bad=dict(evidence35["bodies"])
         bad[next(iter(bad))]="altered body"
         with self.assertRaisesRegex(ValueError,"exact content binding"):
@@ -4562,7 +4589,14 @@ class AgentSocietyTest(unittest.TestCase):
                 "seminar":{"charter":"private seminar","resource_limit":2,"capacity_limit":2}}}
 
         first=Provider()
-        expected,evidence=llm.run_local_society(config,first,received_at=LATER)
+        from sociolab.agent_state import SocietyState
+        from sociolab.agent_messages import BodyArchive
+        with (patch.object(SocietyState,"message_memory",
+                    side_effect=AssertionError("live run loaded complete message history")),
+                patch.object(BodyArchive,"extend",autospec=True,side_effect=BodyArchive.extend) as writes):
+            expected,evidence=llm.run_local_society(config,first,received_at=LATER)
+            delivered=[key for call in writes.call_args_list for key in call.args[1]]
+            self.assertEqual(set(delivered),set(evidence["bodies"]))
         before=Provider()
         prefix,partial=llm.run_local_society(config,before,received_at=LATER,steps=4)
         after=Provider()
@@ -4646,6 +4680,7 @@ class AgentSocietyTest(unittest.TestCase):
             "committed_rounds":8,"memory_window_ticks":1,
             "recalled_proposal_tick":1,"realized_reply_tick":5,"exact_resumed_evidence":True,
             "disk_backed_paged_recall_matches_independent_ranking":True,"failed_recall_batch_rolled_back":True,
+            "disk_body_archive_and_metadata_only_reply_lookup":True,
             "journal_hash":actual.content_hash,"observer_report_hash":report["report_hash"]},sort_keys=True),flush=True)
 
 

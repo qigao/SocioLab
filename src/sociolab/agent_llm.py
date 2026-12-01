@@ -14,6 +14,7 @@ from . import agent_population as population
 from . import agent_store as storage
 from . import agent_memory as recall
 from .agent_observer import MAX_TICKS,SocietyObserver
+from .agent_messages import open_body_archive
 from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
@@ -578,7 +579,7 @@ def _adaptive_population_decision(config,provider,observed,people,bodies,ceiling
     traces.append(trace)
     # Arrival identity is assigned by the resolver, never by the model.
     arrivals={f"@entrant:{tick}:{i+1}":p for i,p in enumerate(arrival_decision["arrivals"])}
-    memory=replay.message_memory(bodies,active)
+    replay.validate_messages(bodies)
     graph=observed["relation"].to_graph()
     decisions={}
     for actor in sorted(active):
@@ -592,7 +593,7 @@ def _adaptive_population_decision(config,provider,observed,people,bodies,ceiling
             "memory_start_tick":start,
             "own_history":sorted((r for r in (*history,*attributes) if start<=r["occurred_at"]<tick),
                 key=lambda r:r["ingest_seq"]),
-            "messages":[m for m in memory[actor] if m["tick"]>=start],
+            "messages":replay.messages(bodies,actor,start),
             "prior_public_context":observed["public_context"],
             "active_population":len(active),"minimum_active_population":population.MIN_PERSONS}
         archive,recall_trace=index.select("personal",actor,start,budget,
@@ -750,7 +751,7 @@ def _restore(config,provider,journal,evidence):
         if sorted(people)!=[p["actor"] for p in frame["personal"]]:
             raise ValueError("checkpoint active profiles do not match committed population")
         previous=frame["journal_hash"]
-    observer._replay.message_memory(evidence["bodies"],people)
+    observer._replay.validate_messages(evidence["bodies"])
     return people,dict(evidence["bodies"]),deepcopy(rounds),initial.content_hash,observer._replay.fork()
 
 
@@ -765,11 +766,11 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
     the immutable configured horizon.
     No policy is silently substituted after an inference error.
     """
-    with recall.open_recall_index() as index:
-        return _run_local_society(config,provider,received_at,publish,checkpoint,steps,index)
+    with recall.open_recall_index() as index, open_body_archive() as archive:
+        return _run_local_society(config,provider,received_at,publish,checkpoint,steps,index,archive)
 
 
-def _run_local_society(config,provider,received_at,publish,checkpoint,steps,index):
+def _run_local_society(config,provider,received_at,publish,checkpoint,steps,index,archive):
     config=_configuration(config)
     people,orgs=dict(config["personal_agents"]),config["social_agents"]
     ceilings={name:{k:p[k] for k in ("resource_limit","capacity_limit")} for name,p in orgs.items()}
@@ -778,13 +779,15 @@ def _run_local_society(config,provider,received_at,publish,checkpoint,steps,inde
     if checkpoint is None:
         journal=society.initialize_society(config["run_id"],
             {a:{k:p[k] for k in ("behavior","goal")} for a,p in people.items()},received_at=received_at)
-        bodies={}
+        bodies=archive
         rounds=[]
         initial_hash=journal.content_hash
         replay=society.SocietyReplay()
     else:
         journal,retained=checkpoint
-        people,bodies,rounds,initial_hash,replay=_restore(config,provider,journal,retained)
+        people,retained_bodies,rounds,initial_hash,replay=_restore(config,provider,journal,retained)
+        bodies=archive.extend(retained_bodies)
+        del retained_bodies
     remaining=config["rounds"]-len(rounds)
     if steps is None:
         steps=remaining
@@ -795,23 +798,23 @@ def _run_local_society(config,provider,received_at,publish,checkpoint,steps,inde
     header={"schema":RUN,"configuration":deepcopy(config),"provider":deepcopy(provider.identity),
         "initial_journal_hash":initial_hash,"model_evaluation_required":False,
         "causal_effect_identified":False}
-    published_bodies=set(bodies)
+    published_body_count=len(bodies)
     def evidence():
         result={**deepcopy(header),"journal_hash":journal.content_hash,
             "rounds":deepcopy(rounds),"bodies":dict(bodies)}
         result["evidence_hash"]=content_hash(result)
         return result
     def retain_round(tick,audit,traces,population_decision):
+        nonlocal published_body_count
         round_evidence={"tick":tick,"journal_hash":journal.content_hash,
             "decision_audit":audit,"inference_traces":traces,
             "population_decision":deepcopy(population_decision)}
         round_evidence["round_evidence_hash"]=content_hash(round_evidence)
         rounds.append(round_evidence)
         if publish is not None:
-            new_bodies={key:body for key,body in bodies.items() if key not in published_bodies}
             publish(journal,{"tick":tick,"header":None,"round":deepcopy(round_evidence),
-                "bodies":new_bodies})
-            published_bodies.update(new_bodies)
+                "bodies":bodies.after(published_body_count)})
+            published_body_count=len(bodies)
     if publish is not None and checkpoint is None:
         publish(journal,{"tick":0,"header":deepcopy(header),"round":None,"bodies":{}})
     for tick in range(first_tick,first_tick+steps):

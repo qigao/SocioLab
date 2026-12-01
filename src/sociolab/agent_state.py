@@ -7,6 +7,7 @@ snapshot implementation; complete receipt provenance remains unchanged.
 from copy import deepcopy
 from itertools import groupby
 from . import agent_population as population
+from .agent_messages import BodyArchive
 from .snapshots import (_TemporalView,_materialize_from_temporal,_snapshot_prefix,
     validate_view_spec)
 
@@ -46,14 +47,11 @@ class SocietyState:
         self.coverage={}
         self.behavior={}
         self.goals={}
-        self.speech=()
         self.current_speech=()
-        self._expected_bodies=set()
         self.transition=None
         self.points=()
-        self._bound_bodies={}
-        self._bound_count=0
-        self._messages={}
+        self._bound_archive=None
+        self._bound_cutoff=0
 
     def fork(self):
         # Dictionary values are immutable tuples/owned record dictionaries.
@@ -64,15 +62,13 @@ class SocietyState:
         other.tick=self.tick
         other.known=set(self.known)
         other.active=set(self.active)
-        for key in ("membership","relations","coverage","behavior","goals",
-                "_bound_bodies","_messages"):
+        for key in ("membership","relations","coverage","behavior","goals"):
             setattr(other,key,dict(getattr(self,key)))
-        other.speech=self.speech
         other.current_speech=self.current_speech
-        other._expected_bodies=set(self._expected_bodies)
         other.transition=self.transition
         other.points=self.points
-        other._bound_count=self._bound_count
+        other._bound_archive=self._bound_archive
+        other._bound_cutoff=self._bound_cutoff
         return other
 
     def _apply(self,at,rows,layers):
@@ -80,7 +76,6 @@ class SocietyState:
         transition=population.boundary(self.known,self.active,rows,at,layers)
         population.apply_roster(self.known,self.active,rows)
         population.require_active_actions(rows,self.active)
-        content={}
         for row in rows:
             k,p=row["kind"],row["payload"]
             if k=="coverage.observed":
@@ -108,14 +103,10 @@ class SocietyState:
                     self.behavior[p["actor"]]=p["value"]
                 elif p["name"]==GOAL:
                     self.goals[p["actor"]]=p["value"]
-            elif k=="content.observed":
-                content[row["record_id"]]=p
         # Joining speech/content/interaction is local to a closed round;
         # historical reply references are validated by EventDataset.
         entries=_speech_entries(rows)
         self.current_speech=tuple(entries)
-        self._expected_bodies.update(e["content_hash"] for e in entries)
-        self.speech=(*self.speech,*((e,content[e["content_record_id"]]["content_ref"]) for e in entries))
         self.points=tuple(rows)
         self.transition=transition
         self.tick=at
@@ -174,30 +165,51 @@ class SocietyState:
     def recent(self,start):
         return list(self._journal._iter_tick_receipts(max(0,start),self.tick,self._cutoff))
 
-    def message_memory(self,bodies,actors):
-        """Validate newly bound content once; retained content must not change."""
+    def validate_messages(self,bodies):
+        """Validate exact bindings without retaining a second body/message history.
+
+        Owned immutable body cutoffs only need new content validation.
+        Direct caller dictionaries are independent, mutable inputs and must
+        be admitted again; never reuse a cached result for those inputs.
+        """
         from .agent_society import _text,_message_hash,MAX_MESSAGE_BYTES
-        if type(bodies) is not dict:
+        owned=isinstance(bodies,BodyArchive)
+        if not owned and type(bodies) is not dict:
             raise ValueError("fictional message bodies require a content-addressed mapping")
-        expected=self._expected_bodies
-        if not expected<=set(bodies):
-            raise ValueError("missing committed message body")
-        if set(bodies)!=expected:
-            raise ValueError("message bodies must exactly match committed content")
-        if any(bodies[k]!=v for k,v in self._bound_bodies.items()):
-            raise ValueError("committed message body differs from exact content binding")
-        bound=dict(self._bound_bodies)
-        messages=dict(self._messages)
-        for entry,ref in self.speech[self._bound_count:]:
-            key=entry["content_hash"]
+        after=self._bound_cutoff if owned and bodies.extends(self._bound_archive) else 0
+        for payload in self._journal._iter_message_contents(after,self._cutoff):
+            key=payload["content_hash"]
+            if key not in bodies:
+                raise ValueError("missing committed message body")
             body=_text(bodies[key],"message",MAX_MESSAGE_BYTES)
-            if (ref!=key or (key not in bound and _message_hash(body)!=key) or
-                    entry["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
+            if (payload["content_ref"]!=key or (not owned and _message_hash(body)!=key) or
+                    payload["length"]!={"unicode_codepoint":len(body),"utf8_byte":len(body.encode("utf-8"))}):
                 raise ValueError("committed message body differs from exact content binding")
-            bound[key]=body
-            for actor in (entry["sender"],entry["target"]):
-                _append(messages,actor,{**entry,"text":body})
-        self._bound_bodies=bound
-        self._messages=messages
-        self._bound_count=len(self.speech)
-        return {a:deepcopy(list(messages.get(a,()))) for a in actors}
+        if len(bodies)!=self._journal._message_body_count(self._cutoff):
+            raise ValueError("message bodies must exactly match committed content")
+        if owned:
+            self._bound_archive=bodies
+            self._bound_cutoff=self._cutoff
+
+    def message_contacts(self,actor):
+        return self._journal._message_contacts(actor,self._cutoff)
+
+    def received_message(self,actor,record_id):
+        from .agent_society import _speech_entries
+        for rows in self._journal._iter_speech_receipts(actor,0,self._cutoff,record_id):
+            entry=_speech_entries(rows)[0]
+            if entry["target"]==actor:
+                return entry
+        return None
+
+    def messages(self,bodies,actor,start):
+        from .agent_society import _speech_entries
+        result=[]
+        for rows in self._journal._iter_speech_receipts(actor,start,self._cutoff):
+            entry=_speech_entries(rows)[0]
+            result.append({**entry,"text":bodies[entry["content_hash"]]})
+        return result
+
+    def message_memory(self,bodies,actors,start=0):
+        self.validate_messages(bodies)
+        return {a:self.messages(bodies,a,start) for a in actors}

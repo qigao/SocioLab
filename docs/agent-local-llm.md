@@ -1084,3 +1084,29 @@ Historical provenance, organization state, message eligibility and full
 explicit evidence/report exports still have history-dependent costs.
 The 255-round horizon is unchanged; no hard whole-process memory bound
 or measured runtime improvement is claimed.
+
+
+### S2b.6d.3d.5a — disk-backed private message bodies and exact speech lookup
+
+The live LLM runner uses a disposable content-addressed SQLite body
+archive with immutable linear cutoffs. Newly delivered bodies append once;
+publication selects only the new body suffix. Complete explicit evidence
+export still materializes the body mapping. Direct policy experiments keep
+their existing owned-dictionary contract and independently validate those
+mutable inputs. The durable store remains authoritative, and public
+observers never open the private body archive.
+
+SocietyState no longer caches the complete speech history, duplicate body
+dictionary, or per-actor message lists. Receipt link/digest indexes support
+exact endpoint-scoped speech joins, content-binding admission and contact
+queries. Recent policy context loads only recent owned message bodies.
+Historical reply authorization fetches the original speech act by exact ID
+and validates receiver, sender, act and topic without loading its body.
+The recall index still retrieves selected older messages with their exact
+evidence. Previous immutable archive cutoffs cannot see new bodies; failed
+body admission rolls back. The archive is closed and removed on exit.
+
+This slice does not remove historical organization motion/constitution/
+governance state, full checkpoint restoration, compact snapshot provenance
+or observer history. Durable schema v2, public evidence and journal formats
+and configured horizon are unchanged.
