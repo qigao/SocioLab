@@ -3281,5 +3281,212 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"observer.html").write_text(html,encoding="utf-8")
 
 
+    def test_open_membership_admission_recruitment_and_authority_invalidation(self):
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm
+        from sociolab import agent_experiments as experiments
+        from sociolab.agent_observer_html import render_society_html
+        actors=tuple("ABCDEFG")
+        journal=society.initialize_society("fictional-open-membership",
+            {a:{"behavior":0,"goal":"choose voluntary membership"} for a in actors},received_at=RECEIPT)
+        observer=observation.SocietyObserver()
+        frames=[observer.refresh(journal)["frames"][-1]]
+        audits=[]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"founding discussion","invited":list(actors),
+                "capacity":7,"resource_budget":7,"resource_per_attendee":1}
+
+        def organization(view):
+            allowed=view["delegation"]
+            action=None
+            if view["name"]=="studio" and view["tick"]==10:
+                self.assertIsNotNone(allowed)
+                self.assertEqual(allowed["members"],["A","B"])
+                action={"mandate_record_id":allowed["mandate_record_id"],
+                    "opportunity":{"activity_type":"workshop","invited":["A","B"],
+                        "capacity":2,"resource_budget":2,"resource_per_attendee":1}}
+            if view["name"]=="studio" and view["tick"]>=12:
+                self.assertIsNone(allowed)
+            return {"recommendation":None,"delegated_activity":action,"delegated_negotiation":None}
+
+        def policy(view):
+            actor,tick=view["actor"],view["tick"]
+            own={g["name"]:g for g in view["collectives"]}
+            outside={g["name"]:g for g in view["membership_options"]}
+            opportunities=view["opportunities"]
+            result={"activity":opportunities[0]["activity"] if tick==1 or
+                    (tick==10 and actor in "AB") else None,
+                "behavior":view["behavior"],"goal":view["goal"],"collaborate_with":[],
+                "withdraw_from":[],"messages":[],"trust_updates":{},"collective_proposal":None,
+                "collective_responses":{},"collective_motion":None,"collective_votes":{}}
+            def respond(group,action):
+                self.assertIn(action,group["allowed_responses"])
+                result["collective_responses"][group["proposal_record_id"]]=action
+            def motion(group,kind,terms):
+                result["collective_motion"]={"proposal_record_id":group["proposal_record_id"],
+                    "kind":kind,"terms":terms}
+                self.assertIn(kind,json.dumps(llm._personal_schema(view)))
+            def application(group,candidate):
+                return next(r["record_id"] for r in group["admission_options"]["applications"]
+                    if r["candidate"]==candidate)
+
+            if tick==1 and actor in "AD":
+                result["collective_proposal"]={"name":"studio" if actor=="A" else "library",
+                    "charter":"Voluntary learning","invitees":["B" if actor=="A" else "E"]}
+            if tick==2 and actor in "BE":
+                respond(own["studio" if actor=="B" else "library"],"accept")
+            if (actor,tick) in (("C",3),("F",3),("F",7)):
+                group=outside["studio" if actor=="C" else "library"]
+                self.assertIsNone(group["own_request"])
+                respond(group,"apply")
+            if (actor,tick)==("F",9):
+                respond(outside["library"],"cancel_application")
+            if (actor,tick)==("G",5):
+                respond(outside["library"],"reject_invitation")
+            if (actor,tick) in (("C",12),("F",15),("C",17)):
+                group=outside["studio" if tick==17 else "library"]
+                self.assertEqual(group["own_request"]["kind"],"invitation")
+                respond(group,"accept_invitation")
+                if actor=="C":
+                    result["behavior"]=2 if tick==12 else 3
+            if (actor,tick) in (("C",13),("D",15),("C",21),("C",22)):
+                respond(own["studio" if tick in (13,22) else "library"],"withdraw")
+            if actor=="A":
+                if tick==3:
+                    motion(own["studio"],"activity",{"activity_type":"funding","capacity":2,
+                        "resource_budget":0,"resource_per_attendee":1})
+                elif tick==6:
+                    motion(own["studio"],"strategy",{"goal":"learn","strategy":"workshops",
+                        "rationale":"member choice","prior_strategy_record_id":None,"advice_record_id":None})
+                elif tick==8:
+                    group=own["studio"]
+                    motion(group,"mandate_grant",{"strategy_record_id":group["delegation_options"]["grant_strategy_record_id"],
+                        "activity_type":"workshop","max_capacity":2,"max_activity_budget":2,"total_budget":4,
+                        "max_actions":4,"duration_ticks":10})
+                elif tick==10:
+                    group=own["studio"]
+                    motion(group,"membership_admit",{"application_record_id":application(group,"C")})
+                elif tick in (13,15):
+                    motion(own["studio"],"membership_invite",{"candidate":"F" if tick==13 else "C"})
+                elif tick==17:
+                    motion(own["studio"],"activity",{"activity_type":"stale electorate","capacity":2,
+                        "resource_budget":0,"resource_per_attendee":1})
+            if actor=="D":
+                group=own.get("library")
+                if tick in (3,10,13):
+                    motion(group,"membership_invite",{"candidate":{3:"G",10:"C",13:"F"}[tick]})
+                elif tick in (5,8):
+                    motion(group,"membership_reject" if tick==5 else "membership_admit",
+                        {"application_record_id":application(group,"F")})
+            if (actor,tick)==("C",18):
+                self.assertEqual(own["studio"]["members"],["A","B","C"])
+                motion(own["studio"],"activity",{"activity_type":"new member motion","capacity":3,
+                    "resource_budget":0,"resource_per_attendee":1})
+            ballots={4:("AB","DE"),6:("DE",),7:("AB",),9:("AB","DE"),11:("AB","DE"),
+                14:("CDE",),16:("AB",),19:("ABC",)}
+            for voters in ballots.get(tick,()):
+                if actor not in voters:
+                    continue
+                group=own["studio" if voters.startswith("AB") else "library"]
+                ids=group["allowed_motion_votes"]
+                self.assertEqual(len(ids),1)
+                result["collective_votes"][ids[0]]={"approve":True,
+                    "resource_units":3 if tick==4 and actor in "AB" else 0}
+            if actor=="C" and tick==12:
+                self.assertEqual(own["studio"]["members"],["A","B","C"])
+                self.assertNotIn("library",own)
+            if actor=="C" and tick==13:
+                self.assertEqual(set(own),{"studio","library"})
+            return result
+
+        policies={a:policy for a in actors}
+        for tick in range(1,23):
+            journal,audit,bodies=society.advance_society(journal,
+                {"discussion":institution} if tick==1 else {},policies,bodies=bodies,
+                received_at=LATER,organization_policy=organization)
+            report=observer.refresh(journal)
+            frames.append(report["frames"][-1])
+            audits.append(audit)
+            if tick==10:
+                studio=next(g for g in frames[-1]["collectives"] if g["name"]=="studio")
+                key=studio["motions"][-1]["motion_record_id"]
+                def premature(view):
+                    result=policy(view)
+                    result["collective_votes"]={key:{"approve":True,"resource_units":0}}
+                    return result
+                before=journal.content_hash
+                with self.assertRaisesRegex(ValueError,"collective vote is not eligible"):
+                    society.advance_society(journal,{}, {**policies,"C":premature},bodies=bodies,
+                        received_at=LATER,organization_policy=organization)
+                self.assertEqual(journal.content_hash,before)
+
+        def group(tick,name):
+            return next(g for g in frames[tick]["collectives"] if g["name"]==name)
+        def requests(tick,name,candidate):
+            return [r for r in group(tick,name)["admission_requests"] if r["candidate"]==candidate]
+        self.assertEqual(group(3,"studio")["members"],["A","B"])
+        self.assertEqual(requests(3,"studio","C")[0]["status"],"pending")
+        self.assertEqual(requests(5,"library","G")[0]["status"],"rejected")
+        self.assertEqual(requests(6,"library","F")[0]["status"],"rejected")
+        self.assertEqual([r["status"] for r in requests(9,"library","F")],["rejected","withdrawn"])
+        self.assertEqual(group(9,"library")["motions"][-1]["status"],"cancelled_request")
+        self.assertEqual(group(10,"studio")["treasury"]["balance"],4)
+        self.assertEqual(group(11,"studio")["members"],["A","B","C"])
+        self.assertEqual(requests(11,"studio","C")[0]["status"],"admitted")
+        mandate=next(m for m in group(11,"studio")["motions"] if m["kind"]=="mandate_grant")
+        self.assertEqual(mandate["status"],"cancelled_authority")
+        self.assertEqual(mandate["spent_units"],2)
+        self.assertEqual(group(12,"library")["members"],["C","D","E"])
+        self.assertEqual(group(13,"studio")["members"],["A","B"])
+        self.assertEqual(group(13,"studio")["motions"][-1]["status"],"cancelled_membership")
+        self.assertEqual(group(13,"library")["members"],["C","D","E"])
+        self.assertEqual(group(15,"library")["members"],["C","E"])
+        self.assertEqual(requests(15,"library","F")[-1]["status"],"cancelled_authority")
+        self.assertEqual(group(17,"studio")["members"],["A","B","C"])
+        self.assertEqual([r["status"] for r in requests(17,"studio","C")],["admitted","admitted"])
+        self.assertEqual(group(17,"studio")["motions"][-1]["status"],"cancelled_membership")
+        self.assertEqual(group(19,"studio")["motions"][-1]["electorate"],["A","B","C"])
+        self.assertEqual(group(19,"studio")["motions"][-1]["proposer"],"C")
+        self.assertEqual(group(20,"studio")["motions"][-1]["status"],"executed")
+        self.assertEqual(group(21,"library")["status"],"dissolved")
+        self.assertEqual(group(21,"studio")["members"],["A","B","C"])
+        self.assertEqual(group(22,"studio")["members"],["A","B"])
+        self.assertEqual(group(22,"studio")["treasury"]["balance"],4)
+        self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
+        self.assertTrue(all(not f["organization_network"]["edges"] for f in frames))
+        catalog=experiments.discover_phenomena(journal)
+        admitted=next(p for p in catalog["candidates"] if p["kind"]=="organization_changes"
+            and p["tick"]==11 and p["observation"]["kind"]=="membership_request")
+        self.assertEqual(admitted["observation"]["after"]["status"],"admitted")
+        case=experiments.select_phenomenon(journal,**{k:admitted[k] for k in ("tick","kind","index","anchor")})
+        self.assertEqual(case["after"],frames[11])
+        self.assertEqual(observation.SocietyObserver().refresh(journal),report)
+        forged=journal.to_dict()
+        withdrawal=next(r for r in forged["records"] if r["kind"]=="collective.response.observed"
+            and r["occurred_at"]==13 and r["payload"]["actor"]=="C")
+        withdrawal["payload"]["reference_record_id"]=None
+        with self.assertRaisesRegex(ValueError,"named participant"):
+            EventDataset.from_mapping(forged)
+        html=render_society_html(report)
+        self.assertIn("Open membership admissions",html)
+        summary={"actual_model_inference":False,"ticks":[f["tick"] for f in frames],
+            "studio_members":[group(t,"studio")["members"] for t in range(1,23)],
+            "library_members":[group(t,"library")["members"] for t in range(1,23)],
+            "admissions":[{"name":n,"requests":group(22,n)["admission_requests"]} for n in ("studio","library")],
+            "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"]}
+        print("AGENT_OPEN_MEMBERSHIP_JSON="+json.dumps(summary,sort_keys=True),flush=True)
+        output_dir=os.environ.get("SOCIOLAB_TEST_ARTIFACT_DIR")
+        if output_dir:
+            root=Path(output_dir)/"open-membership"
+            root.mkdir(parents=True,exist_ok=True)
+            for name,value in (("summary.json",summary),("society.json",journal.to_dict()),
+                    ("observation.json",report),("phenomena.json",catalog),
+                    ("fixture-private-evidence.json",{"audits":audits,"bodies":bodies})):
+                (root/name).write_text(json.dumps(value,ensure_ascii=False,sort_keys=True,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"observer.html").write_text(html,encoding="utf-8")
+
+
 if __name__ == "__main__":
     unittest.main()
