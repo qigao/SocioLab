@@ -673,7 +673,7 @@ class CollectiveReplay:
         expected=self._tick+1
         archive=self._archive if self._archive is not None else GovernanceArchive()
         version=self._version
-        with archive.db:
+        with archive.transaction():
             for at,batch in groupby(tail,key=lambda r:r["occurred_at"]):
                 rows=list(batch)
                 if at!=expected or any(r["operation"]!="assert" or r["supersedes"] is not None for r in rows):

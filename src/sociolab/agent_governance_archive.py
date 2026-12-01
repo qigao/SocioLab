@@ -4,10 +4,12 @@ The event journal remains authoritative. A replay fork shares the private
 archive file but owns its own version; only ancestors of that version
 can be queried. Closed local motions retain their full vote evidence.
 """
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
+from threading import RLock
 from weakref import finalize
 
 
@@ -22,7 +24,8 @@ class GovernanceArchive:
     def __init__(self):
         directory=TemporaryDirectory(prefix="sociolab-governance-")
         self.path=Path(directory.name)/"history.sqlite3"
-        self.db=sqlite3.connect(str(self.path))
+        self.db=sqlite3.connect(str(self.path),check_same_thread=False)
+        self._lock=RLock()
         self._cleanup=finalize(self,_close,self.db,directory)
         self.db.execute("PRAGMA cache_size=-2048")
         self.db.execute("PRAGMA temp_store=FILE")
@@ -41,6 +44,11 @@ class GovernanceArchive:
             );
             CREATE INDEX history_scope ON history(group_id,field,version,at,id);
         """)
+
+    @contextmanager
+    def transaction(self):
+        with self._lock,self.db:
+            yield
 
     def append(self,parent,entries):
         """Stage a new immutable version in the caller's transaction."""
@@ -68,6 +76,7 @@ class GovernanceArchive:
         if limit is not None:
             sql+=" LIMIT ?"
             args+=(limit,)
-        result=[json.loads(item) for item, in self.db.execute(sql,args)]
+        with self._lock:
+            result=[json.loads(item) for item, in self.db.execute(sql,args)]
         result.reverse()
         return result
