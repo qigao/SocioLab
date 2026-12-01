@@ -6748,6 +6748,14 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(observed["organizations"],list(pair))
                 self.assertEqual([(s["tick"],s["anchor"]) for s in observed["steps"]],
                     [(f["tick"],f["journal_hash"]) for f in branch_frames])
+                # The pair context disappears after dissolution, but
+                # actual ties of the observed members may persist.
+                for step,frame in zip(observed["steps"],branch_frames):
+                    cohort=set(step["historical_members"])
+                    for layer,graph in (("cooperation","relation"),("trust","trust")):
+                        self.assertEqual(step["member_relationships"][layer],
+                            [edge for edge in frame["graphs"][graph]["edges"]
+                                if cohort.intersection((edge["source"],edge["target"]))])
                 baseline_pair_cases.append({"organizations":list(pair),"case_hash":item["case_hash"],
                     "steps":[{"tick":s["tick"],"anchor":s["anchor"],
                         "organization_statuses":[{"organization":g["id"],"status":g["status"]}
@@ -6758,6 +6766,8 @@ class AgentSocietyTest(unittest.TestCase):
                         "personal_connections":[] if s["pair_context"] is None else
                             s["pair_context"]["personal_connections"],
                         "pair_connection_changes":s["pair_connection_changes"],
+                        "historical_members":s["historical_members"],
+                        "member_relationships":s["member_relationships"],
                         "norm_transition_indices":[r["transition_index"] for r in s["pair_norm_changes"]]}
                         for s in observed["steps"]]})
             relay=next(((f,i,r) for f in branch_frames[1:]
