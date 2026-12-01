@@ -864,3 +864,50 @@ organization timeline. Validate against the actual T15–T29 interval
 of both reconstruction journals, including the observed C-E formation
 and both carried receipts. No new observation state, execution policy,
 storage, model evaluation, dependency or CI workflow.
+
+## S3f.10: Transmission and independent deliberation of a carried norm
+
+Source: [CI #235](https://github.com/qigao/SocioLab/actions/runs/46629559397)
+at HEAD `d513038b00afc7cfa3410649cec98d2f7f58ffe4`,
+[artifact 15476843722](https://github.com/qigao/SocioLab/actions/runs/46629559397/artifacts/15476843722).
+The retained reconstruction-retain journal ends at T29 with hash
+`sha256:ed4fdd5d7f440653de4ca073bdaeabeeabbeae21ce915d2bd3e334464d060e01`.
+C proposes agent:28:21 at T28; E accepts at T29 (agent:29:22).
+At formation C has received D's norm root agent:18:22 at T18 and
+expresses uncertainty at T29. E has no observed receipt of that root.
+The canonical member exposure is not a delivery to E or an authorized
+constitutional rule. Earlier delivered C-to-E norm proposals (agent:2:23
+and agent:3:19) also establish prior contact independently of the lost
+cooperation edge.
+
+Select the realized organization_formations case. Its existing contract
+includes the proposal and consent, so both follow-ups start at T27:
+`sha256:00c6b81d85583c6ddfd81d5e522e15acb74d0de3610ba1ad205e98b95c28e93b`.
+Reexecute T28/T29 using the same local reactive policies, without
+inheriting later records. Verify the common formation and actual
+receipt boundary. At T30 C either forwards the exact previously received
+root agent:18:22 to E or sends no message; the intervention replaces C's
+ordinary message choice for that round in both branches. Both retain
+the same fixed external ceilings and matched role/subject/tick seeds.
+After T30 E can propose a constitution referencing an actual received
+forward when eligible, if its ordinary policy has not chosen a competing
+motion and it has not proposed a constitution in that group. Its
+proposal is a study-specific local decision policy, not automatic
+institutionalization. Votes use the existing independent approve/reject
+draws with zero resource pledges for constitutional motions. No
+adoption, support, further expression, activity, relationship or
+membership outcome is required. Both independent branches run through
+T35. The charter is a fictional study proposal, not a recovered rule
+from a dissolved organization.
+
+Use the existing norm_sequence and aligned scenario observations for
+the actual receipt chain, expressed positions, membership, motion,
+vote and governing authority evidence, including dissolution or authority
+replacement if observed. Retain norm-transfer case, study, comparison
+(JSON and HTML), manifest and branch journals in the existing artifact.
+Replay parent: workspace-reconstruction-retain.json. New record IDs
+remain branch-local. Verify exact prefix, delivery intervention, parent
+isolation, authority provenance and independent replay. This is a
+seeded local policy simulation, not actual LLM inference or empirical
+causal evidence. No production engine, observer schema, persistence,
+model evaluation, dependency or CI workflow changes.
