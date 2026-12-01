@@ -7074,12 +7074,58 @@ class AgentSocietyTest(unittest.TestCase):
                     if edge is not None:
                         last_positive_tick=observed["tick"]
                 cooperation_restructuring.append({"actors":list(pair),"steps":trajectory})
+            # Preserve actual network structure rather than infer a
+            # community or an organization from graph connectivity.
+            network_trajectory=[]
+            structure_kinds=("component_splits","component_merges","cooperation_circle_changes",
+                "articulation_gained","articulation_lost","isolated_gained","isolated_lost")
+            for offset,observed in enumerate(branch_frames):
+                state=observed["phenomena"]["state"]
+                changes=observed["phenomena"]["transitions"] if offset else None
+                components=state["components"]
+                org_context=[]
+                for group in observed["collectives"]:
+                    if group["status"]!="formed":
+                        continue
+                    key=group["proposal_record_id"]
+                    members={m["person"] for m in observed["organization_network"]["memberships"]
+                        if m["organization"]==key}
+                    contexts=[{"component_index":i,"members":sorted(members.intersection(component))}
+                        for i,component in enumerate(components) if members.intersection(component)]
+                    org_context.append({"organization":key,"members":sorted(members),
+                        "component_memberships":contexts})
+                refs={}
+                if changes is not None:
+                    for kind in structure_kinds:
+                        refs[kind]=[]
+                        for index,record in enumerate(changes[kind]):
+                            entry={"index":index}
+                            # Reuse the ordinary anchored case for a
+                            # structural transition; keep other references
+                            # resolvable in the exact source frame.
+                            if kind in ("component_splits","component_merges","cooperation_circle_changes"):
+                                item=retain(observed,kind,index)
+                                self.assertEqual(item["observation"],record)
+                                self.assertEqual(item["before"],branch_frames[offset-1])
+                                entry["case_hash"]=item["case_hash"]
+                            refs[kind].append(entry)
+                    refs["relationship_changes"]=[{"index":i} for i,row in
+                        enumerate(changes["relationship_changes"]) if row["layer"]=="cooperation"]
+                    refs["organization_membership_changes"]=[{"index":i} for i in
+                        range(len(changes["organization_membership_changes"]))]
+                network_trajectory.append({"tick":observed["tick"],"anchor":observed["journal_hash"],
+                    "components":components,"bridges":state["bridges"],
+                    "articulation_points":state["articulation_points"],
+                    "isolated_actors":state["isolated_actors"],
+                    "cooperation_circles":state["cooperation_circles"],
+                    "organization_component_context":org_context,"transition_refs":refs})
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
                 "baseline_pair_cases":baseline_pair_cases,"post_dissolution_formation_cases":regrouping_cases,
                 "multi_affiliation_study":multi_affiliation_study,
-                "cooperation_restructuring":cooperation_restructuring})
+                "cooperation_restructuring":cooperation_restructuring,
+                "cooperation_network_trajectory":network_trajectory})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
