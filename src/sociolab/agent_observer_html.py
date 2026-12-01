@@ -136,7 +136,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
- "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes"];
+ "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes","norm_institutionalization_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -230,6 +230,15 @@ function showPhenomena(frame){
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
     " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
+  for(const item of change.norm_institutionalization_changes){
+   const a=item.after, norm=item.norm, names=frame.organization_network.nodes.find(n=>n.id===a.organization);
+   tableRow(body,["Norm institutionalization · "+item.phase.replaceAll("_"," "),
+    (names?.name??a.organization)+" · Norm "+norm.record_id+" · Motion "+a.motion_record_id+
+    " · "+a.status+" · Governing: "+a.governing+
+    " · Votes: "+JSON.stringify(a.votes)+" · Member evolution: "+JSON.stringify(item.member_evolution)+
+    " · Actual activity: "+(item.activity_feedback?JSON.stringify(item.activity_feedback.execution):"None")+
+    " · Observed authority and feedback, not a causal claim"]);
   }
   for(const item of change.norm_alternative_changes){
    tableRow(body,["Norm alternative evolution",item.original.record_id+" / "+item.alternative.record_id+
@@ -507,7 +516,7 @@ function showOrganizations(frame){
 }
 function showGovernance(frame){
  const body=$("governance");body.replaceChildren();let count=0;
- for(const g of frame.collectives)for(const m of g.motions){count++;const votes=m.authority?"Delegated · "+m.authority.mandate_record_id:m.electorate.map(a=>a+": "+(m.votes[a]?(m.votes[a].approve?"approve "+m.votes[a].resource_units:"reject"):"pending")).join(", ");tableRow(body,[g.name+" / "+(m.kind==="activity"?m.terms.activity_type:m.kind==="constitution"?"constitution: "+m.terms.charter+" / "+m.terms.activity_rule:m.kind+": "+(m.terms.candidate??m.terms.application_record_id??m.terms.goal??m.terms.activity_type??m.terms.purpose??m.terms.offer_record_id??m.terms.declaration_record_id??m.terms.mandate_record_id))+" / "+(m.authority?"delegated":m.approval_rule),m.status,votes,m.kind==="activity"?m.terms.resource_budget+" / "+m.credited_units+" / "+(m.resource_used??"—"):"—",(m.kind==="constitution"||m.kind==="strategy")?(m.approved_tick===null?"—":"adopted T"+m.approved_tick):(m.activity??"—"),m.motion_record_id+" · "+m.constitution_record_id+" · "+Object.values(m.votes).map(v=>v.vote_record_id).join(", ")+" · "+(m.authority?.decision_record_id??m.execution_record_id??"—")]);}
+ for(const g of frame.collectives)for(const m of g.motions){count++;const votes=m.authority?"Delegated · "+m.authority.mandate_record_id:m.electorate.map(a=>a+": "+(m.votes[a]?(m.votes[a].approve?"approve "+m.votes[a].resource_units:"reject"):"pending")).join(", ");tableRow(body,[g.name+" / "+(m.kind==="activity"?m.terms.activity_type:m.kind==="constitution"?"constitution: "+m.terms.charter+" / "+m.terms.activity_rule+" / Norm source: "+(m.terms.norm_reference_record_id??"Independent"):m.kind+": "+(m.terms.candidate??m.terms.application_record_id??m.terms.goal??m.terms.activity_type??m.terms.purpose??m.terms.offer_record_id??m.terms.declaration_record_id??m.terms.mandate_record_id))+" / "+(m.authority?"delegated":m.approval_rule),m.status,votes,m.kind==="activity"?m.terms.resource_budget+" / "+m.credited_units+" / "+(m.resource_used??"—"):"—",(m.kind==="constitution"||m.kind==="strategy")?(m.approved_tick===null?"—":"adopted T"+m.approved_tick):(m.activity??"—"),m.motion_record_id+" · "+m.constitution_record_id+" · "+Object.values(m.votes).map(v=>v.vote_record_id).join(", ")+" · "+(m.authority?.decision_record_id??m.execution_record_id??"—")]);}
  if(!count)tableRow(body,["No collective motions","—","—","—","—","—"]);
 }
 function showDialogue(frame){

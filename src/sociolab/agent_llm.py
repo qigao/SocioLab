@@ -93,9 +93,12 @@ membership, automatic cooperation, or authority over others.
 A member of a formed group may propose one collective_motion with an
 eligible proposal_record_id, kind and terms, or null. Activity terms
 specify activity_type, capacity, resource_budget (0–1000000) and positive
-resource_per_attendee. Constitution terms specify a new charter and
-activity_rule (unanimous or majority); constitution changes always require
-unanimous consent and zero resource pledges. To establish an organizational
+resource_per_attendee. Constitution terms specify a new charter,
+activity_rule (unanimous or majority), and norm_reference_record_id: null
+for an independent amendment, or the exact received norm proposal or
+forward that informs the amendment. This reference identifies provenance,
+not an automatic enactment or a claim of equivalent wording. Constitution
+changes always require unanimous consent and zero resource pledges. To establish an organizational
 agreement, choose agreement_offer with counterparty (formed group ID),
 purpose, and resource_units (0–1000000 from your own group to the other).
 Only its named counterparty can propose agreement_accept with the exact
@@ -289,9 +292,12 @@ def _personal_schema(view):
                     "terms":_object({"activity_type":{"type":"string","minLength":1,"maxLength":256},
                         "capacity":_integer(1,len(g["members"])),"resource_budget":_integer(0,society.MAX_RESOURCE_UNITS),
                         "resource_per_attendee":_integer(1,society.MAX_RESOURCE_UNITS)})}))
+                norm_refs=sorted({m["speech_act_record_id"] for m in view["messages"]
+                    if m["target"]==actor and m["root_act"] in society.NORM_PROPOSAL_ACTS})
                 motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["constitution"]},
                     "terms":_object({"charter":{"type":"string","minLength":1,"maxLength":1024},
-                        "activity_rule":{"enum":list(society.collectives.ACTIVITY_RULES)}})}))
+                        "activity_rule":{"enum":list(society.collectives.ACTIVITY_RULES)},
+                        "norm_reference_record_id":{"enum":[None,*norm_refs]}})}))
                 strategy=society.collectives.organization_strategy
                 prior={"enum":[strategy.current_id(g)]}
                 motion_options.append(_object({"proposal_record_id":key,"kind":{"enum":["strategy"]},

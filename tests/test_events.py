@@ -2745,7 +2745,7 @@ class AgentSocietyTest(unittest.TestCase):
 
 
     def test_collective_constitution_and_governance_rule_evolution(self):
-        from sociolab import agent_society as society, agent_observer as observation
+        from sociolab import agent_society as society, agent_observer as observation, agent_llm as llm, agent_experiments as experiments
         from sociolab.agent_observer_html import render_society_html
         actors=("A","B","C","D")
         journal=society.initialize_society("fictional-organizational-constitution",
@@ -2754,7 +2754,10 @@ class AgentSocietyTest(unittest.TestCase):
         observer=observation.SocietyObserver()
         frames=[observer.refresh(journal)["frames"][-1]]
         audits=[]
+        journals=[journal]
         bodies={}
+        norm="We should build public tools together."
+        alternative="We should reserve the tools for members."
 
         def institution(dataset,tick,context):
             self.assertEqual(tick,1)
@@ -2770,9 +2773,28 @@ class AgentSocietyTest(unittest.TestCase):
                 "withdraw_from":[],"messages":[],"trust_updates":{},
                 "collective_proposal":None,"collective_responses":{},
                 "collective_motion":None,"collective_votes":{}}
+            def message(target,act,text,reference=None):
+                result["messages"].append({"target":target,"act":act,"text":text,"language":"en",
+                    "topic":"tools","reference_record_id":reference})
+            def received(sender,act):
+                return next(m["speech_act_record_id"] for m in view["messages"]
+                    if m["target"]==actor and m["sender"]==sender and m["act"]==act)
             if tick==1 and actor=="A":
+                message("B","norm_proposal",norm)
                 result["collective_proposal"]={"name":"studio","charter":"Share a workbench.",
                     "invitees":["B","C"]}
+            if tick==1 and actor=="C":
+                message("B","statement","We have a workbench.")
+            if tick==2 and actor=="B":
+                reference=received("A","norm_proposal")
+                message("A","norm_alternative",alternative,reference)
+                message("C","forward",norm,reference)
+            if tick==3 and actor in "BC":
+                sender,act=("A","norm_proposal") if actor=="B" else ("B","forward")
+                message(sender,"endorse","I support building public tools.",received(sender,act))
+            if tick==7 and actor=="B":
+                result["behavior"]=1
+                result["goal"]="build public tools"
             if actor=="D":
                 self.assertEqual(groups,[])
                 if tick>1:
@@ -2786,7 +2808,12 @@ class AgentSocietyTest(unittest.TestCase):
                 if tick in (3,5,11,13):
                     terms={"charter":{3:"Unadopted charter.",5:"Build public tools.",
                         11:"Unadopted exclusive purpose.",13:"Maintain shared tools."}[tick],
-                        "activity_rule":"unanimous" if tick==13 else "majority"}
+                        "activity_rule":"unanimous" if tick==13 else "majority",
+                        "norm_reference_record_id":({3:lambda:received("B","norm_alternative"),
+                            5:lambda:received("A","norm_proposal"),11:lambda:received("B","forward"),
+                            13:lambda:None}[tick]())}
+                    if terms["norm_reference_record_id"] is not None:
+                        self.assertIn(terms["norm_reference_record_id"],json.dumps(llm._personal_schema(view)))
                     kind="constitution"
                 else:
                     terms={"activity_type":"tool workshop","capacity":3,
@@ -2813,6 +2840,8 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(options[0]["invited"],["A","B","C"])
                 if actor=="C":
                     result["activity"]=None
+                else:
+                    result["collaborate_with"]=["B" if actor=="A" else "A"]
             elif tick>1:
                 self.assertEqual(options,[])
             return result
@@ -2825,6 +2854,16 @@ class AgentSocietyTest(unittest.TestCase):
             report=observer.refresh(journal)
             frames.append(report["frames"][-1])
             audits.append(audit)
+            journals.append(journal)
+            if tick==2:
+                def wrong_reference(view):
+                    result=policy(view)
+                    result["collective_motion"]["terms"]["norm_reference_record_id"]=next(
+                        m["speech_act_record_id"] for m in frames[1]["speech_acts"] if m["act"]=="statement")
+                    return result
+                with self.assertRaisesRegex(ValueError,"exact earlier received norm proposal"):
+                    society.advance_society(journal,{}, {**policies,"A":wrong_reference},
+                        bodies=bodies,received_at=LATER)
             if tick==5:
                 motion_id=frames[5]["collectives"][0]["motions"][-1]["motion_record_id"]
                 def pledged_constitution(view):
@@ -2873,7 +2912,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual([c["effective_tick"] for c in groups[17]["constitution_history"]],[1,6,14])
         self.assertEqual([len(f["institutional"]) for f in frames],
             [int(i in (1,10)) for i in range(18)])
-        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*18)
+        self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in frames],[0]*10+[1]*8)
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
         self.assertEqual(society.observe_society(journal,8)["collectives"],frames[8]["collectives"])
         corrupted=journal.to_dict()
@@ -2884,7 +2923,62 @@ class AgentSocietyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"governing constitution and approval rule"):
             observation.SocietyObserver().refresh(EventDataset.from_mapping(corrupted))
 
+        def institutional(tick):
+            return frames[tick]["phenomena"]["state"]["norm_institutionalizations"]
+        def institutional_changes(tick):
+            return frames[tick]["phenomena"]["transitions"]["norm_institutionalization_changes"]
+        self.assertEqual(institutional(2),[])
+        self.assertEqual(institutional(3)[0]["status"],"pending")
+        self.assertEqual(institutional(3)[0]["norm"]["root_act"],"norm_alternative")
+        self.assertFalse(institutional(3)[0]["governing"])
+        self.assertEqual(institutional(4)[0]["status"],"rejected")
+        self.assertFalse(institutional(4)[0]["governing"])
+        self.assertEqual(institutional(6)[1]["status"],"adopted")
+        self.assertTrue(institutional(6)[1]["governing"])
+        self.assertEqual(institutional(6)[1]["motion_record_id"],amended)
+        self.assertEqual(set(institutional(6)[1]["votes"]),{"A","B","C"})
+        self.assertTrue(all(v["approve"] for v in institutional(6)[1]["votes"].values()))
+        follow=next(c for c in institutional_changes(7) if c["phase"]=="adoption_next_round")
+        self.assertEqual(follow["after"],institutional(7)[1])
+        self.assertTrue(any(s["actor"]=="B" and s["personal_changes"]["behavior"]["after"]==1
+            for s in follow["member_evolution"]))
+        activity=next(c for c in institutional_changes(10) if c["phase"]=="activity_execution")
+        self.assertEqual(activity["after"]["motion_record_id"],amended)
+        self.assertEqual(activity["activity_feedback"]["execution"]["attended"],["A","B"])
+        self.assertEqual(activity["activity_feedback"]["execution"]["authority_record_id"],
+            groups[10]["motions"][2]["motion_record_id"])
+        self.assertTrue(any(r["layer"]=="cooperation" and r["source"]=="A" and r["target"]=="B"
+            for r in activity["relationship_changes"]))
+        self.assertTrue(any(c["phase"]=="activity_next_round" for c in institutional_changes(11)))
+        self.assertEqual(institutional(12)[2]["norm"]["receipt_path"][-1]["act"],"forward")
+        self.assertEqual(institutional(12)[2]["status"],"rejected")
+        self.assertTrue(institutional(12)[1]["governing"])
+        self.assertFalse(institutional(14)[1]["governing"])
+        self.assertEqual(institutional(14)[1]["current_constitution_record_id"],restored)
+        self.assertEqual(institutional_changes(17),[])
+        candidates=experiments.discover_phenomena(journal)["candidates"]
+        candidate=next(c for c in candidates if c["kind"]=="norm_institutionalization_changes"
+            and c["tick"]==10 and c["observation"]["phase"]=="activity_execution")
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(case["observation"],activity)
+        self.assertEqual(case["before"],frames[0])
+        self.assertEqual(case["intermediate_frames"],frames[1:10])
+        self.assertEqual(case,experiments.select_phenomenon(journals[10],**selection))
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-norm-institutionalization-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[0].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        forged=journal.to_dict()
+        motion=next(r for r in forged["records"] if r["kind"]=="collective.motion.observed"
+            and r["occurred_at"]==5)
+        motion["payload"]["terms"]["norm_reference_record_id"]=next(
+            m["speech_act_record_id"] for m in frames[1]["speech_acts"] if m["act"]=="statement")
+        with self.assertRaisesRegex(ValueError,"exact earlier received norm proposal"):
+            EventDataset.from_mapping(forged)
         html=render_society_html(report)
+        self.assertIn("Norm institutionalization",html)
         self.assertIn("Group / charter / rule",html)
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
             "ticks":[f["tick"] for f in frames],
@@ -3842,7 +3936,8 @@ class AgentSocietyTest(unittest.TestCase):
                         terms={"mandate_record_id":g["delegation_options"]["revoke_mandate_record_id"]}
                     elif tick==29:
                         kind="constitution"
-                        terms={"charter":"Voluntary learning and conservation","activity_rule":"unanimous"}
+                        terms={"charter":"Voluntary learning and conservation","activity_rule":"unanimous",
+                            "norm_reference_record_id":None}
                 if kind:
                     choice["collective_motion"]={"proposal_record_id":gid,"kind":kind,"terms":terms}
                     self.assertIn(kind,json.dumps(llm._personal_schema(view)))

@@ -451,3 +451,20 @@ reweighted ties are taken from the existing relationship transition with
 original evidence; population arrivals/departures remain separate.
 No inference of private allegiance, causal exclusion, norm enforcement,
 compatibility score, or required consensus is introduced.
+
+## S3d.4: Voluntary institutionalization of social norms
+
+A constitution motion has one required nullable norm_reference_record_id.
+A non-null reference must be a prior norm proposal or exact forward
+received by the member who proposes the amendment. Existing unanimous
+authorization, frozen electorate, governing constitution and zero pledge
+rules remain unchanged. Norm support and constitutional approval are
+separate decisions. A rejected amendment has no governing authority.
+
+Observation v33 tracks the exact norm source, motion, votes, status and
+whether its adopted constitution currently governs. The next committed
+round retains member evolution. Actual activity feedback is linked by
+its originating authority motion's constitution record, not by coincident
+timing or a shared topic. Replacement and dissolution end current authority
+without erasing historical adoption. No automatic rule interpretation,
+compliance judgment, new storage, or attributed social effect is added.

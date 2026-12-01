@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v32"
+SCHEMA="sociolab.agent-society-observation.v33"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -892,6 +892,69 @@ def _norm_conduct_feedback(dataset,history,frame):
     return result
 
 
+def _norm_institutionalizations(dataset,frame,previous):
+    """Observe norm-linked constitutional decisions using their existing authority."""
+    if previous is None:
+        return [],[]
+    tick=frame["tick"]
+    transitions=frame["phenomena"]["transitions"]
+    old={r["motion_record_id"]:r for r in previous["phenomena"]["state"]["norm_institutionalizations"]}
+    current=[]
+    changes=[]
+    by_id=None
+
+    def observe(value,prior,phase,activity=None):
+        scope=set(value["members"])|set(value["electorate"])
+        if prior is not None:
+            scope.update(prior["members"])
+        return {"phase":phase,"observed_tick":tick,"norm":value["norm"],
+            "before":prior,"after":value,"activity_feedback":activity,
+            "member_evolution":[s for s in transitions["actor_evolution"] if s["actor"] in scope],
+            "relationship_changes":[r for r in transitions["relationship_changes"]
+                if {r["source"],r["target"]}<=scope],
+            "meaning":"OBSERVED_NORM_PROVENANCE_AND_FORMAL_AUTHORITY_NOT_CAUSAL_EFFECT"}
+
+    motions={m["motion_record_id"]:m for g in frame["collectives"] for m in g["motions"]}
+    for group in frame["collectives"]:
+        for motion in group["motions"]:
+            if motion["kind"]!="constitution":
+                continue
+            reference=motion["terms"]["norm_reference_record_id"]
+            if reference is None:
+                continue
+            key=motion["motion_record_id"]
+            prior=old.get(key)
+            if prior is None:
+                if by_id is None:
+                    by_id={r["record_id"]:r for r in dataset.records}
+                path=_relay_path(by_id,reference)
+                norm={"record_id":path[0]["speech_act_record_id"],"tick":path[0]["tick"],
+                    "sender":path[0]["sender"],"root_act":path[0]["act"],
+                    "received_record_id":reference,"receipt_path":path}
+            else:
+                norm=prior["norm"]
+            value={"organization":group["proposal_record_id"],"motion_record_id":key,
+                "norm":norm,"proposer":motion["proposer"],"electorate":motion["electorate"],
+                "proposed_tick":motion["proposed_tick"],"approved_tick":motion["approved_tick"],
+                "status":motion["status"],"votes":motion["votes"],"terms":motion["terms"],
+                "prior_constitution_record_id":motion["constitution_record_id"],
+                "current_constitution_record_id":group["constitution_record_id"],
+                "organization_status":group["status"],"members":group["members"],
+                "governing":group["status"]=="formed" and group["constitution_record_id"]==key}
+            current.append(value)
+            if prior!=value:
+                changes.append(observe(value,prior,"institutional_state"))
+            if prior is not None and prior["approved_tick"]==tick-1:
+                changes.append(observe(value,prior,"adoption_next_round"))
+            # Match the actual execution authority, not merely the current
+            # constitution or a coincidentally shared topic.
+            for activity in transitions["organization_activity_feedback"]:
+                authority=motions[activity["execution"]["authority_record_id"]]
+                if authority["constitution_record_id"]==key:
+                    changes.append(observe(value,prior,"activity_"+activity["phase"],activity))
+    return current,changes
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -950,6 +1013,10 @@ def _frame(dataset,tick,records,history,replay):
     phenomena["state"]["norm_alternatives"]=alternatives
     if previous is not None:
         phenomena["transitions"]["norm_alternative_changes"]=alternative_changes
+    institutions,institution_changes=_norm_institutionalizations(dataset,frame,previous)
+    phenomena["state"]["norm_institutionalizations"]=institutions
+    if previous is not None:
+        phenomena["transitions"]["norm_institutionalization_changes"]=institution_changes
     structures,structure_changes=_organization_structure(frame,previous)
     phenomena["state"]["organization_structure"]=structures
     if previous is not None:

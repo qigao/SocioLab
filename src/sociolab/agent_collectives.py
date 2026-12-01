@@ -68,8 +68,11 @@ def _motion_terms(motion,members):
         organization_strategy.validate_terms(terms)
         return
     if motion["kind"]=="constitution":
-        if type(terms) is not dict or set(terms)!={"charter","activity_rule"}:
-            raise ValueError("constitution motion requires charter and activity rule")
+        if type(terms) is not dict or set(terms)!={"charter","activity_rule","norm_reference_record_id"}:
+            raise ValueError("constitution motion requires charter, activity rule and explicit norm reference")
+        reference=terms["norm_reference_record_id"]
+        if reference is not None and (type(reference) is not str or not reference or reference.strip()!=reference):
+            raise ValueError("constitution norm reference must be a received speech act ID or null")
         charter=terms["charter"]
         if (type(charter) is not str or not charter or charter.strip()!=charter or
                 len(charter.encode("utf-8"))>1024 or terms["activity_rule"] not in ACTIVITY_RULES):
