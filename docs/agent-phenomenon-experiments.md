@@ -1208,3 +1208,59 @@ Preserve CI #247's historical artifacts. This is observed seeded
 simulation, not actual LLM inference or empirical causal evidence.
 No new production policy, storage, dependency, evaluation model or
 CI workflow.
+
+## S3f.17: Open longitudinal continuations without scheduled interventions
+
+Source: [CI #249](https://github.com/qigao/SocioLab/actions/runs/46644012231)
+at HEAD `7265936ac827f260caf3665d49c87def311c67da`,
+[artifact 15486378711](https://github.com/qigao/SocioLab/actions/runs/46644012231/artifacts/15486378711).
+Historical v23 comparison hash:
+`sha256:83c6d1cc1784336360238004d2b4ffd94f3bf6279cad93eff421e8ddfb438a85`.
+At T54–T56 in the actual forward branch A and C retain the alternative
+norm receipt, A has no active affiliation, C remains in C-F, and E
+has a new affiliation. A-E and E-F cooperate; C has no positive
+cooperation edge. Both prior C-E and A-C organizations are dissolved.
+The selected history is a starting condition, not a required future.
+
+Select the existing T54–T56 norm sequence of the retained journal
+`sha256:553d0ad3c022c9cf57feaa64ca62b1df38e54164447c4fa040105cb7de9ab673`.
+Both continuations fork the exact T54 prefix
+`sha256:3e47cac687bd43f294162fcc5db55d72c706c57d031199ad9130f8a468939b2b`.
+They run sixteen rounds through T70 with independent seeds 27 and
+71, the same local decision rules and earlier fixed external resource
+ceilings. The existing scenario constructor accepts a seed, preserving
+the exact previous seed string for historical fixture runs. No choice
+is assigned to a named actor, organization, norm or target tick.
+The earlier researcher-selected interventions are not used in either
+new continuation.
+
+The local seeded study policy reuses ordinary voluntary participation,
+behavior, proposals, membership decisions, messages and votes. It
+uses prior declared trust and cooperation neighbors as probabilities
+for choosing eligible collaborators. Actual cooperation still requires
+mutual choices and realized participation. A local agent can randomly
+choose an exact previously received norm to relay to an eligible
+peer, without repeating the same earlier forwarding reference/target.
+A member may independently propose a constitution based on a received
+norm when eligible and without a competing chosen motion. It retains
+the existing activity rule and independent ballots, with zero pledges
+for non-activity votes. These are explicit bounded simulation choices,
+not learned preferences, general language interpretation or claims
+about actual LLM behavior. No output trajectory, minimum emergence,
+norm adoption, cooperation or organization count is an acceptance
+condition. The two seeds are independent fictional continuations,
+not an intervention-effect estimate or policy ranking.
+
+Retain actual personal trajectories, incident network edges,
+organization identities/memberships, carried receipt evolution,
+norm authority, and anchored formation/relay/institutional transition
+references. Use the existing comparison and replay HTML for complete
+observation and historical case selection; the compact study summary
+does not create a second state owner. Verify exact prefix and parent
+isolation, committed round count and independent replay. Retain
+autonomous-case, -study, -comparison (JSON/HTML), -manifest and
+branch journals. Replay parent: workspace-post-dissolution-norm-forward.json.
+No new production engine, observer schema, storage, evaluation model,
+dependency or CI workflow. The external ceilings and fixed roster remain
+study constraints; adaptive environment and population are not exercised
+in these continuations. Actual LLM runs are a separate research condition.
