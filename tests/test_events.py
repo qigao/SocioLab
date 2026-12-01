@@ -111,8 +111,36 @@ def _expressed_pair_trajectories(frames,root):
         result.append({"actors":list(pair),"steps":trajectory})
     # The same expressions may span disconnected components, and an
     # actual organization need not share either a position or a graph edge.
+    def boundary_context(observation,scope,source,target):
+        state=observation["phenomena"]["state"]
+        positions={} if scope is None else {actor:position for position,actors in scope["groups"].items()
+            for actor in actors}
+        components=state["components"]
+        left=next((members for members in components if source in members),None)
+        right=next((members for members in components if target in members),None)
+        source_orgs=sorted(m["organization"] for m in observation["organization_network"]["memberships"]
+            if m["person"]==source)
+        target_orgs=sorted(m["organization"] for m in observation["organization_network"]["memberships"]
+            if m["person"]==target)
+        a,b=positions.get(source),positions.get(target)
+        comparison=("outside_population" if left is None or right is None else
+            "root_not_observed" if scope is None else
+            "same_definite_expression" if a==b and a in ("endorse","disagree") else
+            "opposed_definite_expressions" if {a,b}=={"endorse","disagree"} else "not_both_definite")
+        return {"tick":observation["tick"],"anchor":observation["journal_hash"],
+            "source_position":a,"target_position":b,"position_comparison":comparison,
+            "source_component":left,"target_component":right,
+            "same_component":None if left is None or right is None else left==right,
+            "source_affiliations":source_orgs,"target_affiliations":target_orgs,
+            "shared_organizations":sorted(set(source_orgs).intersection(target_orgs)),
+            "cross_organization_assignments":[[a,b] for a in source_orgs for b in target_orgs if a!=b],
+            "cooperation_edges":[e for e in observation["graphs"]["relation"]["edges"]
+                if {e["source"],e["target"]}=={source,target}],
+            "trust_edges":[e for e in observation["graphs"]["trust"]["edges"]
+                if {e["source"],e["target"]}=={source,target}]}
+
     group_steps=[]
-    for frame,scope,profile in zip(frames,scopes,profiles):
+    for offset,(frame,scope,profile) in enumerate(zip(frames,scopes,profiles)):
         state=frame["phenomena"]["state"]
         changes=frame["phenomena"]["transitions"] if group_steps else None
         components=state["components"]
@@ -142,7 +170,32 @@ def _expressed_pair_trajectories(frames,root):
             "organization_membership_changes":list(range(len(changes["organization_membership_changes"]))),
             "organization_status_changes":[i for i,row in enumerate(changes["organization_changes"])
                 if row["kind"]=="organization_status"]}
+        # Actual delivered acts are not inferred from matching positions,
+        # and repeated expressions are still communication events.
+        deliveries=[]
+        if changes is not None:
+            evidence={root}
+            evidence.update(row["path"][-1]["speech_act_record_id"]
+                for row in changes["information_relays"] if row["root_speech_act_record_id"]==root)
+            evidence.update(expression["speech_act_record_id"]
+                for row in state["expressed_information_stances"]
+                if row["information_record_id"]==root and row["tick"]==frame["tick"]
+                for expression in row["expressions"])
+            for message in frame["speech_acts"]:
+                if message["speech_act_record_id"] not in evidence:
+                    continue
+                source,target=message["sender"],message["target"]
+                deliveries.append({"speech_act_record_id":message["speech_act_record_id"],
+                    "act":message["act"],"source":source,"target":target,
+                    "reference_record_id":message["reference_record_id"],
+                    "prior_context":boundary_context(frames[offset-1],scopes[offset-1],source,target),
+                    "committed_context":boundary_context(frame,scope,source,target)})
+        boundary_edges=[{"layer":layer,"edge":edge,
+            "context":boundary_context(frame,scope,edge["source"],edge["target"])}
+            for layer,graph in (("cooperation","relation"),("trust","trust"))
+            for edge in frame["graphs"][graph]["edges"]]
         group_steps.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+            "delivered_interactions":deliveries,"personal_boundary_edges":boundary_edges,
             "society_positions":None if scope is None else scope["groups"],
             "cooperation_components":[{"members":members,"positions":partition(members)}
                 for members in components],
@@ -1956,6 +2009,17 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertTrue(group_steps[4]["transition_indices"]["component_merges"])
         self.assertTrue(group_steps[5]["transition_indices"]["component_splits"])
         self.assertEqual(group_steps[5]["organizations"],[])
+        delivery=next(r for r in group_steps[4]["delivered_interactions"]
+            if r["source"]=="D" and r["target"]=="C" and r["act"]=="disagree")
+        self.assertFalse(delivery["prior_context"]["same_component"])
+        self.assertTrue(delivery["committed_context"]["same_component"])
+        self.assertEqual(delivery["committed_context"]["position_comparison"],"opposed_definite_expressions")
+        bd=[r for r in group_steps[4]["personal_boundary_edges"]
+            if {r["edge"]["source"],r["edge"]["target"]}=={"B","D"}]
+        self.assertEqual({row["layer"] for row in bd},{"cooperation","trust"})
+        self.assertTrue(all(row["context"]["position_comparison"]=="opposed_definite_expressions" for row in bd))
+        self.assertFalse(any({row["edge"]["source"],row["edge"]["target"]}=={"B","D"}
+            for row in group_steps[5]["personal_boundary_edges"]))
         study={"actual_model_inference":False,"journal_hash":journal.content_hash,
             "original":original_study,"alternative":alternative_study,"selected_case_hash":case["case_hash"]}
         print("AGENT_NORM_EXPRESSION_RELATIONSHIP_JSON="+json.dumps(study,sort_keys=True),flush=True)
@@ -2233,6 +2297,24 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(group_steps[9]["organizations"],[])
         self.assertEqual(group_steps[9]["society_positions"]["disagree"],["C"])
         self.assertTrue(group_steps[9]["transition_indices"]["organization_status_changes"])
+        self.assertEqual(group_steps[0]["delivered_interactions"],[])
+        forwarded=next(r for r in group_steps[2]["delivered_interactions"]
+            if r["speech_act_record_id"]==relay["speech_act_record_id"])
+        self.assertFalse(forwarded["prior_context"]["same_component"])
+        self.assertFalse(forwarded["committed_context"]["same_component"])
+        self.assertFalse(any(r["target"]=="D" and r["act"]=="disagree"
+            for r in group_steps[2]["delivered_interactions"]))
+        admitted=next(r for r in group_steps[3]["delivered_interactions"]
+            if r["source"]=="C" and r["target"]=="B" and r["act"]=="disagree")
+        self.assertEqual(admitted["prior_context"]["shared_organizations"],[])
+        self.assertEqual(admitted["committed_context"]["shared_organizations"],[group])
+        self.assertFalse(admitted["committed_context"]["same_component"])
+        repeated=next(r for r in group_steps[5]["delivered_interactions"]
+            if r["source"]=="C" and r["target"]=="B" and r["act"]=="disagree")
+        self.assertEqual(repeated["prior_context"]["source_position"],"disagree")
+        self.assertEqual(repeated["committed_context"]["source_position"],"disagree")
+        self.assertFalse(any(r["actor"]=="C" for r in changed(5)))
+        self.assertEqual(group_steps[6]["delivered_interactions"],[])
         study={"actual_model_inference":False,"journal_hash":journal.content_hash,
             "original":pair_study,"restated":_expressed_pair_trajectories(frames,restated["speech_act_record_id"]),
             "group_case_hash":group_case["case_hash"],"stance_case_hash":case["case_hash"]}
