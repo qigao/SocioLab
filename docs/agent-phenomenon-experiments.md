@@ -959,3 +959,60 @@ natural language; a ratified charter is not proof of compliance or
 causal effect. This is not actual LLM inference or empirical evidence.
 No production engine, observer schema, storage, model evaluation,
 dependency or CI workflow changes.
+
+## S3f.12: Current charter as a voluntary decision context
+
+Source: [CI #239](https://github.com/qigao/SocioLab/actions/runs/46632758084)
+at HEAD `794c754272fd3d6a5e3d7f74e7a05a33b535fe52`,
+[artifact 15478414482](https://github.com/qigao/SocioLab/actions/runs/46632758084/artifacts/15478414482).
+The historical comparison hash is
+`sha256:fffc3605acf9e26150a86eb249b615a91d22203b20560ebb8dbf41684ce8ea3a`.
+E's approval results in adoption of agent:33:25 at T34; rejection
+retains the founding charter. Both C/E behavior and incident
+cooperation trajectories match through T41. Both propose a member
+activity at T40 (by C) and approve it at T41; the actual execution
+is outside the observed interval. The approving branch's activity
+motion references the adopted constitution; the rejecting branch's
+references the founding one. Neither has a new observed norm
+expression or executed activity under the selected constitution
+by T41. These are observations, not a finding that institutions
+are ineffective. The earlier policy does not interpret charter text.
+
+The existing personal_collectives perception already exposes the
+current committed charter, constitution record, motion history,
+strategy and actual opportunities to members. The local LLM prompt
+now explicitly distinguishes current commitments from pending and
+historical information and asks agents to consider them in autonomous
+decisions. It does not compel adherence, attendance or cooperation.
+No new perception contract or production decision mechanism is needed.
+
+Select the T33–T35 norm interval of the actual approval journal
+`sha256:39cc83d4c7cd03b41783c32de039bda5d3b242a4316938ebf28f1cf35c5b91fc`.
+Both follow-ups fork the exact T33 prefix
+`sha256:164be49b896aa63d9804ed3b2607371f0aebd0f277ec5940b149bc9c1ca6b9e0`.
+Change only E's T34 vote, with the same explicit charter-sensitive
+local policy for C and E in both branches. When the current charter
+expressly calls for discussion of resources, independently selected
+activity motions in that group use a resource-sharing discussion
+purpose instead of generic member work. Capacity, resources and
+votes are unchanged by this rule. If an actual invited discussion
+is offered, the local policy focuses on it but can still decline.
+No activity or cooperation is created by a charter alone. This
+narrow study interpretation is not a general natural-language
+interpreter. All other decisions reuse the earlier local policies,
+matched seeds and fixed external ceilings.
+
+Execute through T43, including the previously observed T40/T41
+proposal and approval window and later actual execution if it
+occurs. The study retains the exact prior committed charter seen
+by each member, decisions, actual motion/authority and attendance
+evidence, member behavior and relations, and governing intervals.
+Check perceived charter against the prior journal frame and
+decision against the existing round audit. Verify exact fork,
+independent vote, replay and parent isolation; no required
+adoption, activity attendance or social trajectory. Retain
+charter-feedback case, study, comparison JSON/HTML, manifest and
+branch journals. Replay parent: workspace-norm-authorization-approve.json.
+No new storage, state owner, observer schema, model evaluation,
+dependencies or CI workflow. Actual LLM inference and browser
+execution remain distinct from the seeded validation.

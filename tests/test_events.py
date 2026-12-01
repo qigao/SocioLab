@@ -5915,7 +5915,130 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"E approves or rejects its pending constitution; other votes and later decisions remain reactive",
             "branches":authorization_branches}
         print("AGENT_WORKSPACE_NORM_AUTHORIZATION_STUDY_JSON="+json.dumps(authorization_study,sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case]
+        # S3f.12: CI #239 observes actual adoption versus rejection, but
+        # the earlier local policy ignores charter language. Reuse the
+        # same committed perceptions with an explicit study-only preference.
+        feedback_source=authorization_artifacts[0]["journal"]
+        feedback_source_hash=feedback_source.content_hash
+        feedback_frames={f["tick"]:f for f in authorization_comparison["scenarios"][0]["frames"]}
+        approved=next(g for g in feedback_frames[34]["collectives"] if g["proposal_record_id"]==ce_id)
+        self.assertEqual(approved["constitution_record_id"],motion_id)
+        feedback_roots=sorted(p["information_record_id"] for p in feedback_frames[35]["phenomena"]["state"]["information_profiles"]
+            if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+        feedback_case=experiments.select_phenomenon(feedback_source,tick=35,kind="norm_sequence",
+            index=feedback_roots.index(transfer_root),anchor=feedback_frames[35]["journal_hash"],start_tick=33)
+        self.assertEqual(feedback_case["before"],feedback_frames[33])
+        discussion="resource-sharing discussion"
+        feedback_traces={}
+        def feedback_scenario(approve):
+            spec=authorization_scenario(approve)
+            spec["run_id"]="workspace-charter-feedback-"+("approve" if approve else "reject")
+            spec["description"]="E "+("approves" if approve else "rejects")+"; both runs consider current charter in local activity choices"
+            trace=[]
+            feedback_traces[spec["run_id"]]=trace
+            for actor in ("C","E"):
+                original=spec["personal_policies"][actor]
+                def personal(view,original=original):
+                    actor,tick=view["actor"],view["tick"]
+                    group=next((g for g in view["collectives"] if g["proposal_record_id"]==ce_id
+                        and g["status"]=="formed" and actor in g["members"]),None)
+                    charter=None if group is None else group["charter"]
+                    # An explicit, narrow interpretation for this seeded
+                    # experiment, not a production natural-language parser.
+                    prefers_discussion=charter is not None and "discuss" in charter.lower() and "resources" in charter.lower()
+                    preferred=[o for o in view["opportunities"] if prefers_discussion
+                        and o["organizer"]==society.collectives.ORGANIZER_PREFIX+ce_id
+                        and o["activity_type"]==discussion]
+                    # Focus the local policy on the relevant actual invitation
+                    # if present. Its ordinary decision can still decline.
+                    scoped={**view,"opportunities":preferred} if preferred else view
+                    value=original(scoped)
+                    motion=value["collective_motion"]
+                    if (prefers_discussion and motion is not None
+                            and motion["proposal_record_id"]==ce_id and motion["kind"]=="activity"):
+                        # Preserve independently chosen proposal, capacity
+                        # and budget; only the purpose reflects the charter.
+                        motion["terms"]["activity_type"]=discussion
+                    trace.append({"actor":actor,"tick":tick,
+                        "constitution_record_id":None if group is None else group["constitution_record_id"],
+                        "charter":charter,"prefers_discussion":prefers_discussion,
+                        "focused_opportunities":[o["activity"] for o in preferred],
+                        "selected_activity":value["activity"],"chosen_motion":value["collective_motion"]})
+                    return value
+                spec["personal_policies"][actor]=personal
+            return spec
+        feedback_rounds=10
+        feedback_artifacts,feedback_comparison=experiments.run_phenomenon_scenarios(
+            feedback_source,feedback_case,bodies=authorization_artifacts[0]["bodies"],
+            scenarios=[feedback_scenario(True),feedback_scenario(False)],rounds=feedback_rounds,received_at=LATER)
+        feedback_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in feedback_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(feedback_source,feedback_case,
+            scenarios=feedback_saved,rounds=feedback_rounds),feedback_comparison)
+        self.assertEqual(feedback_source.content_hash,feedback_source_hash)
+        feedback_branches=[]
+        for approve,artifact,branch in zip((True,False),feedback_artifacts,feedback_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],feedback_frames[33]["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:feedback_frames[33]["receipt_cutoff"]],
+                feedback_source.records[:feedback_frames[33]["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            frames={f["tick"]:f for f in branch["frames"]}
+            self.assertEqual(sorted(frames),list(range(33,44)))
+            trace=feedback_traces[artifact["run_id"]]
+            self.assertEqual(len(trace),2*feedback_rounds)
+            audits={a["tick"]:a for a in artifact["audits"]}
+            ballot=next(e for e in frames[34]["events"] if e["kind"]=="collective.vote.observed"
+                and e["payload"]["motion_record_id"]==motion_id and e["payload"]["actor"]=="E")
+            self.assertEqual((ballot["payload"]["approve"],ballot["payload"]["resource_units"]),(approve,0))
+            for item in trace:
+                actor,tick=item["actor"],item["tick"]
+                group=next(g for g in frames[tick-1]["collectives"] if g["proposal_record_id"]==ce_id)
+                member=group["status"]=="formed" and actor in group["members"]
+                self.assertEqual(item["constitution_record_id"],group["constitution_record_id"] if member else None)
+                self.assertEqual(item["charter"],group["charter"] if member else None)
+                actual=audits[tick]["decisions"][actor]
+                self.assertEqual(item["selected_activity"],actual["activity"])
+                self.assertEqual(item["chosen_motion"],actual["collective_motion"])
+                if item["focused_opportunities"]:
+                    self.assertIn(actual["activity"],[None,*item["focused_opportunities"]])
+                motion=actual["collective_motion"]
+                if (item["prefers_discussion"] and motion is not None
+                        and motion["proposal_record_id"]==ce_id and motion["kind"]=="activity"):
+                    self.assertEqual(motion["terms"]["activity_type"],discussion)
+            root_ids=sorted(p["information_record_id"] for p in frames[43]["phenomena"]["state"]["information_profiles"]
+                if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+            interval=experiments.select_phenomenon(artifact["journal"],tick=43,kind="norm_sequence",
+                index=root_ids.index(transfer_root),anchor=frames[43]["journal_hash"],start_tick=33)
+            rows=[]
+            for step in interval["observation"]["steps"]:
+                frame=frames[step["tick"]]
+                group=next(g for g in frame["collectives"] if g["proposal_record_id"]==ce_id)
+                transitions=frame["phenomena"]["transitions"] if frame["tick"]>33 else None
+                activities=[] if transitions is None else [a for a in transitions["organization_activity_feedback"]
+                    if ce_id in a["execution"]["organizations"]]
+                motions={m["motion_record_id"]:m for g in frame["collectives"] for m in g["motions"]}
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "status":group["status"],"members":group["members"],"charter":group["charter"],
+                    "constitution_record_id":group["constitution_record_id"],"treasury":group["treasury"],
+                    "motions":group["motions"],
+                    "activity_feedback":[{"constitution_record_id":motions[a["execution"]["authority_record_id"]]["constitution_record_id"],
+                        "observation":a} for a in activities],
+                    "expressions":step["expressions"],"governing_motion_record_ids":step["governing_motion_record_ids"],
+                    "personal":[p for p in frame["personal"] if p["actor"] in ("C","E")],
+                    "cooperation":[e for e in frame["graphs"]["relation"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))],
+                    "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))]})
+            feedback_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                "authority_intervals":interval["observation"]["authority_intervals"],"decision_context":trace,"steps":rows})
+        feedback_study={"actual_model_inference":False,"source_journal_hash":feedback_source_hash,
+            "source_prefix_hash":feedback_frames[33]["journal_hash"],"source_adoption_anchor":feedback_frames[34]["journal_hash"],
+            "case_hash":feedback_case["case_hash"],"comparison_hash":feedback_comparison["comparison_hash"],
+            "organization":ce_id,"root":transfer_root,"motion_record_id":motion_id,
+            "fixed_external_ceilings":ceilings,"intervention_tick":34,
+            "intervention":"E approves or rejects; both runs use the same current-charter-sensitive activity preference",
+            "branches":feedback_branches}
+        print("AGENT_WORKSPACE_CHARTER_FEEDBACK_STUDY_JSON="+json.dumps(feedback_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -6036,6 +6159,25 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"norm-authorization-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":authorization_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("charter-feedback-case.json",feedback_case),
+                    ("charter-feedback-study.json",feedback_study),
+                    ("charter-feedback-comparison.json",feedback_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"charter-feedback-comparison.html").write_text(
+                render_society_html(feedback_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in feedback_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"charter-feedback-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":feedback_rounds,
                 "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
