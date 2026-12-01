@@ -3456,9 +3456,22 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertTrue(all(not f["graphs"]["relation"]["edges"] for f in frames))
         self.assertTrue(all(not f["organization_network"]["edges"] for f in frames))
         catalog=experiments.discover_phenomena(journal)
-        admitted=next(p for p in catalog["candidates"] if p["kind"]=="organization_changes"
-            and p["tick"]==11 and p["observation"]["kind"]=="membership_request")
+        # Two independent admissions change in this round: Studio approves
+        # C's application, while Library publishes an invitation to C.
+        # Select the exact observed request, not the first sorted transition.
+        request=requests(11,"studio","C")[0]
+        changes=[p for p in catalog["candidates"] if p["kind"]=="organization_changes"
+            and p["tick"]==11 and p["observation"]["kind"]=="membership_request"]
+        self.assertEqual(len(changes),2)
+        admitted=next(p for p in changes if p["observation"]["identity"]==request["record_id"])
+        self.assertEqual(admitted["observation"]["before"]["status"],"pending")
         self.assertEqual(admitted["observation"]["after"]["status"],"admitted")
+        self.assertEqual(admitted["observation"]["after"]["candidate"],"C")
+        self.assertEqual(admitted["observation"]["after"]["organization"],group(11,"studio")["proposal_record_id"])
+        self.assertEqual(admitted["observation"]["after"]["decision_record_id"],request["decision_record_id"])
+        invitation=next(p for p in changes if p["observation"]["identity"]==requests(11,"library","C")[0]["record_id"])
+        self.assertIsNone(invitation["observation"]["before"])
+        self.assertEqual(invitation["observation"]["after"]["status"],"pending")
         case=experiments.select_phenomenon(journal,**{k:admitted[k] for k in ("tick","kind","index","anchor")})
         self.assertEqual(case["after"],frames[11])
         self.assertEqual(observation.SocietyObserver().refresh(journal),report)
