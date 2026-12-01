@@ -22,6 +22,7 @@ from . import agent_joint_activities as joint_activities
 from . import agent_organization_strategy as organization_strategy
 from . import agent_organization_delegation as organization_delegation
 from . import agent_organization_negotiation as organization_negotiation
+from . import agent_environment as environment
 from .annotation_schema import (
     ANNOTATION_FIELDS, CONTENT_FIELDS,
     validate_annotation_payload, validate_content_payload,
@@ -49,6 +50,7 @@ _PAYLOAD_FIELDS = {
     "activity.observed": {"activity", "status", "activity_type"},
     "institution.decision.observed": {"organizer", "action", "activity"},
     "society.context.observed": {"description"},
+    environment.KIND: environment.FIELDS,
     "activity.opportunity.observed": {"activity", "organizer", "invited", "capacity",
         "resource_budget", "resource_per_attendee"},
     "participation.observed": {"actor", "activity", "role", "status"},
@@ -172,6 +174,8 @@ def _validate_payload(kind: str, payload: object) -> None:
             _choice(payload["status"], {"scheduled", "held", "cancelled"}, "activity status")
         case "society.context.observed":
             _text(payload["description"], "public society context")
+        case "society.environment.observed":
+            environment.validate_limits(payload["institution_limits"])
         case "institution.decision.observed":
             _text(payload["organizer"], "organizer ID")
             _choice(payload["action"], {"offer", "decline"}, "institutional action")
@@ -354,7 +358,7 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
         if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed",
-                "institution.decision.observed", "society.context.observed", "speech_act.observed", "collective.proposal.observed",
+                "institution.decision.observed", "society.context.observed", environment.KIND, "speech_act.observed", "collective.proposal.observed",
                 "collective.response.observed", "collective.motion.observed", "collective.vote.observed",
                 "collective.motion.executed", organization_strategy.ADVICE, blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")

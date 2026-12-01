@@ -1,7 +1,7 @@
 {
-  "schema": "sociolab.agent-llm-society.v14",
+  "schema": "sociolab.agent-llm-society.v15",
   "run_id": "community-workshop-constitution",
-  "rounds": 4,
+  "rounds": 24,
   "personal_agents": {
     "A": {
       "behavior": 1,
@@ -38,10 +38,8 @@
   },
   "memory_ticks": 3,
   "organization_advisor": true,
-  "public_agenda": [
-    "The fictional community now has an open public workshop space. Learning, discussion and independent projects are possible; no activities or relationships are preassigned.",
-    "The shared space remains available. Institutions have their declared resources and may offer activities or decline.",
-    "A community open day is approaching. Residents may be interested in learning, making things or informal discussion.",
-    "The open day has arrived. Participation in any activity remains voluntary."
-  ]
+  "environment": {
+    "mode": "adaptive",
+    "charter": "Maintain a fictional shared learning space with changing external institutional opportunities. Respond to observed attendance and resource use; vary resource and capacity limits within their configured ceilings. Do not prescribe relationships, goals or social outcomes."
+  }
 }

@@ -279,6 +279,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_serve = society_actions.add_parser("serve", help="observe an atomically published journal on loopback")
     society_serve.add_argument("dataset", help="current private fictional society journal JSON")
     society_serve.add_argument("--port", type=int, default=8765)
+    society_discover = society_actions.add_parser("discover", help="enumerate unranked observed phenomenon selectors")
+    society_discover.add_argument("dataset")
     society_case = society_actions.add_parser("case", help="select an anchored observed phenomenon and adjacent evidence")
     society_case.add_argument("dataset")
     society_case.add_argument("--tick", type=int, required=True)
@@ -559,6 +561,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .agent_experiments import select_phenomenon
                 report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
                     index=args.index,anchor=args.anchor)
+            elif args.action == "discover":
+                from .agent_experiments import discover_phenomena
+                report=discover_phenomena(dataset)
             elif args.action == "compare":
                 from .agent_experiments import compare_phenomenon_scenarios
                 def read_json(path):

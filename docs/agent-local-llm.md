@@ -719,3 +719,23 @@ implied personal ties. Joint activity approval requires all current relation
 parties and uses the original atomic reservation and attendance settlement.
 New journal v16, LLM v14, observer v15 and scenario/live v8 replace earlier
 contracts; old scalar counterparty grants are not accepted.
+
+
+### S2b.6a — open-ended environment-driven observation
+
+The run configuration uses environment={mode: "adaptive", charter: "..."}
+or environment={mode: "scheduled", agenda: [...]}. Scheduled mode is an
+explicit controlled experiment input, not a fallback from inference.
+Adaptive mode requests a separate environment decision each round from
+the same provider, based only on prior committed aggregate behavior,
+organizational relations, institutional activity outcomes and previous
+environment. It can vary each external institution's resource and seat
+ceilings within configured maxima (zero seats means no offer), and
+supply a public context or null. It cannot assign personal actions,
+organizational decisions or treasury resources. The single society
+resolver enforces and journals these effective limits; observation
+revalidates each external offer against the committed limits. Static
+operator ceilings and provider decision traces remain in private run
+evidence. The initial configuration and a finite execution horizon
+do not prescribe the resulting social trajectory. No forecast,
+ranking, real-world causal claim or mandatory model evaluation.

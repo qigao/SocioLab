@@ -235,3 +235,16 @@ delegated departures retain the grant and decision record IDs. Existing
 alliance incidence, directed stance, actual resource and individual network
 layers remain independent. Active relations survive expiry of the mandate
 that formed them; pending authorizations do not.
+
+
+### Open-ended society discovery (S2b.6a)
+
+The observer now records the effective external institution limits for each
+round and enumerates changes in organization status, strategy, agreements,
+stances, alliances, joint activities, affiliations and environment limits.
+Simultaneous affiliation and behavior changes are separately reported as
+co-occurrences, not causal effects. Use `python -m sociolab society discover
+society.json` to obtain an unranked catalog of exact tick/kind/index/anchor
+selectors. Each selector resolves through the existing `society case`
+command and retains adjacent evidence frames. The HTML timeline exposes
+the same new case types. Discovery does not call a model or run a policy.

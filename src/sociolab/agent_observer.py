@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v15"
+SCHEMA="sociolab.agent-society-observation.v16"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -28,7 +28,48 @@ def _graph(snapshot,actors):
         "coverage_complete":snapshot.coverage_complete,"status":"OBSERVED"}
 
 
-def _phenomena(graph,personal,previous):
+def _organization_transitions(current,previous,personal,behavior_changes):
+    before=previous["organization_network"]
+    after=current["organization_network"]
+    changes=[]
+    # Compare public committed states rather than infer ties from a
+    # proposed action, textual similarity, or model output.
+    def diff(kind,old,new):
+        for key in sorted(set(old)|set(new)):
+            if old.get(key)!=new.get(key):
+                changes.append({"kind":kind,"identity":key,
+                    "before":old.get(key),"after":new.get(key)})
+    diff("organization_status",{n["id"]:n["status"] for n in before["nodes"]},
+        {n["id"]:n["status"] for n in after["nodes"]})
+    diff("organization_strategy",{n["id"]:n["strategy"] for n in before["nodes"] if n["strategy"] is not None},
+        {n["id"]:n["strategy"] for n in after["nodes"] if n["strategy"] is not None})
+    for kind,key,id_field,fields in (
+        ("agreement","agreements","offer_record_id",("status","source","target","resource_transferred")),
+        ("stance","stances","declaration_record_id",("status","source","target","relation")),
+        ("alliance","alliances","offer_record_id",("status","members")),
+        ("joint_activity","joint_activities","offer_record_id",("status","attended","resource_used"))):
+        diff(kind,{a[id_field]:{k:a[k] for k in fields} for a in before[key]},
+            {a[id_field]:{k:a[k] for k in fields} for a in after[key]})
+    memberships=lambda n:{(v["person"],v["organization"]) for v in n["memberships"]}
+    old_members,new_members=memberships(before),memberships(after)
+    member_changes=[{"person":p,"organization":g,"change":"joined"} for p,g in sorted(new_members-old_members)]
+    member_changes.extend({"person":p,"organization":g,"change":"left"} for p,g in sorted(old_members-new_members))
+    # Co-occurrence of behavior changes and actual affiliation changes is
+    # a research candidate, not an attributed effect.
+    by_person={p["actor"]:p for p in behavior_changes}
+    joint=[{"actor":m["person"],"organization":m["organization"],"membership_change":m["change"],
+        "behavior":by_person[m["person"]]} for m in member_changes if m["person"] in by_person]
+    old_limits=previous["environment"]
+    new_limits=current["environment"]
+    a=old_limits["institution_limits"] if old_limits is not None else {}
+    b=new_limits["institution_limits"] if new_limits is not None else {}
+    environment_changes=[{"organizer":key,"before":a.get(key),"after":b.get(key)}
+        for key in sorted(set(a)|set(b)) if a.get(key)!=b.get(key)]
+    return {"organization_changes":changes,"organization_membership_changes":member_changes,
+        "simultaneous_membership_behavior_changes":joint,"environment_changes":environment_changes}
+
+
+def _phenomena(graph,personal,previous,observed):
     """Describe observable changes; no ranking, causal attribution or forecast."""
     components=sorted(sorted(group) for group in nx.connected_components(graph))
     bridges=sorted(sorted(edge) for edge in nx.bridges(graph))
@@ -70,6 +111,7 @@ def _phenomena(graph,personal,previous):
             "behavior_changes":behavior_changes,"simultaneous_behavior_degree_changes":joint,
             "behavior_dispersion_direction":"DECREASED" if distance<old_distance else
                 "INCREASED" if distance>old_distance else "UNCHANGED"}
+        transitions.update(_organization_transitions(observed,previous,personal,behavior_changes))
     return {"state":state,"transitions":transitions,
         "component_meaning":"CONNECTED_COMPONENT_NOT_INFERRED_SOCIAL_COMMUNITY",
         "joint_change_meaning":"SAME_TICK_COOCCURRENCE_NOT_CAUSAL_ATTRIBUTION"}
@@ -112,8 +154,9 @@ def _frame(dataset,tick,records,previous):
         "graphs":graphs,"relation_changes":changes,"trust_changes":trust_changes,"personal":personal,
         "speech_acts":observed["speech_acts"],"collectives":observed["collectives"],
         "organization_network":observed["organization_network"],
-        "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous),
+        "phenomena":_phenomena(observed["relation"].to_graph(),personal,previous,observed),
         "institutional":offers,"institution_decisions":decisions,"public_context":observed["public_context"],
+        "environment":observed["environment"],
         "events":[{"record_id":r["record_id"],"kind":r["kind"],"receipt":r["ingest_seq"],
             "evidence_ref":r["source"]["evidence_ref"],"payload":r["payload"]}
             for r in records]}
