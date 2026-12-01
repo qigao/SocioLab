@@ -820,3 +820,47 @@ HTML, manifest and branch journals in the existing artifact directory.
 The parent for replay is workspace-negotiation-offer.json. This is one
 seeded simulated experiment, not actual LLM inference or a causal finding.
 No production engine, persistence, observer schema or CI workflow changes.
+
+## S3f.9: Observed reconstruction and norm exposure through membership
+
+Source: [CI #233](https://github.com/qigao/SocioLab/actions/runs/46627341560)
+at HEAD `3375572f356f13e48c352397c1a3c5f2555285b4`,
+[artifact 15476370371](https://github.com/qigao/SocioLab/actions/runs/46627341560/artifacts/15476370371).
+Historical comparison hash:
+`sha256:27185fb14b3333b3a1e1c5d254a2a735e2010468629e4bdcd5afba2cff2e1353`.
+Both seeded branches reproduce the dissolution at T22. D's directed trust
+toward C is 2 versus 0 at T23, but both have strength 1 from T24 through
+T29. The incident cooperation edges of the A/C/D cohort match throughout:
+A-C and C-E at T22, only C-E at T23–T28, none at T29. Their declared
+behavior levels match; A and D decline to zero, C remains at four.
+The reactive provider uses current neighbors and contacts for choices;
+it does not use the numeric trust level to choose cooperation or group
+proposals. This experiment therefore does not establish that trust has
+no social effect, nor demonstrate empirical or LLM behavior.
+
+E's earlier proposal agent:21:27 forms a B-E group at T22 in both runs
+while A-D dissolves. Later C proposes agent:28:21 at T28 and E accepts
+at T29 (agent:29:22 in each run). C-E membership forms while its personal
+cooperation edge is withdrawn. The new organization is a distinct
+branch-local identity, not a successor of A-D or C-D. At formation C
+carries observed receipts for A's norm root agent:10:23 (T10) and D's
+root agent:18:22 (T18), from their prior affiliations. The canonical
+norm diffusion transitions identify membership exposure; no observed
+constitutional authority establishes either norm as the new group's
+rule. The two branches share the listed observations but have distinct
+journals and anchors; equal generated IDs after a fork do not establish
+shared identity. Retain the source artifact unchanged.
+
+Extend the existing organization_sequence selection (case v21) with
+other_member_affiliations, other_member_membership_changes,
+other_member_formation_refs and other_member_norm_exposures. Track only
+the historical cohort accumulated through the selected original pair;
+do not absorb every new co-member, infer succession or attribute
+authority from a previous receipt. Include actual other memberships
+even if present before the selected pair dissolves; retain canonical
+formation/diffusion transition indices and prior receipt evidence.
+Baseline has no new transition evidence. Migrate the existing HTML
+organization timeline. Validate against the actual T15–T29 interval
+of both reconstruction journals, including the observed C-E formation
+and both carried receipts. No new observation state, execution policy,
+storage, model evaluation, dependency or CI workflow.
