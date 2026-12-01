@@ -2792,6 +2792,11 @@ class AgentSocietyTest(unittest.TestCase):
             if tick==3 and actor in "BC":
                 sender,act=("A","norm_proposal") if actor=="B" else ("B","forward")
                 message(sender,"endorse","I support building public tools.",received(sender,act))
+            if tick==8 and actor=="B":
+                message("A","endorse","I still support building public tools.",received("A","norm_proposal"))
+            if tick==9 and actor in "BC":
+                sender,act=("A","norm_proposal") if actor=="B" else ("B","forward")
+                message(sender,"disagree","I no longer support that norm.",received(sender,act))
             if tick==7 and actor=="B":
                 result["behavior"]=1
                 result["goal"]="build public tools"
@@ -2980,6 +2985,56 @@ class AgentSocietyTest(unittest.TestCase):
         html=render_society_html(report)
         self.assertIn("Norm institutionalization",html)
         self.assertIn("Group / charter / rule",html)
+        self.assertIn("Norm persistence and institutional evolution",html)
+        self.assertIn("--kind norm_sequence",html)
+        root=next(m["speech_act_record_id"] for m in frames[1]["speech_acts"] if m["act"]=="norm_proposal")
+        def norm_index(tick):
+            roots=sorted(p["information_record_id"] for p in frames[tick]["phenomena"]["state"]["information_profiles"]
+                if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+            return roots.index(root)
+        selector={"tick":17,"kind":"norm_sequence","index":norm_index(17),
+            "anchor":frames[17]["journal_hash"],"start_tick":0}
+        interval=experiments.select_phenomenon(journal,**selector)
+        observed=interval["observation"]
+        steps={s["tick"]:s for s in observed["steps"]}
+        self.assertEqual(observed["norm"]["record_id"],root)
+        self.assertEqual(list(steps),list(range(18)))
+        self.assertIsNone(steps[0]["profile"])
+        self.assertIsNone(steps[0]["communication_quiet"])
+        self.assertEqual(steps[1]["delivered_norm_record_ids"],[root])
+        self.assertTrue(steps[4]["communication_quiet"])
+        self.assertFalse(steps[8]["communication_quiet"])
+        self.assertEqual([r["actor"] for r in steps[8]["expressions"]],["B"])
+        self.assertEqual(steps[8]["group_changes"],[])
+        self.assertEqual(steps[9]["profile"]["scopes"][0]["groups"]["endorse"],[])
+        self.assertEqual(steps[9]["profile"]["scopes"][0]["groups"]["disagree"],["B","C"])
+        self.assertTrue(steps[10]["communication_quiet"])
+        self.assertEqual(steps[10]["governing_motion_record_ids"],[amended])
+        self.assertTrue(any(r["phase"]=="activity_execution" for r in steps[10]["institutional_changes"]))
+        self.assertEqual(steps[14]["governing_motion_record_ids"],[])
+        self.assertIsNotNone(steps[17]["profile"])
+        self.assertTrue(steps[17]["communication_quiet"])
+        span,=observed["authority_intervals"]
+        self.assertEqual((span["motion_record_id"],span["start_tick"],span["end_tick_exclusive"]),
+            (amended,6,14))
+        self.assertEqual(span["end_reason"],"constitution_replaced")
+        self.assertEqual(span["replacement_constitution_record_id"],restored)
+        self.assertEqual(span["end_anchor"],frames[14]["journal_hash"])
+        clipped_selector={**selector,"tick":13,"index":norm_index(13),
+            "anchor":frames[13]["journal_hash"],"start_tick":7}
+        clipped=experiments.select_phenomenon(journal,**clipped_selector)
+        self.assertEqual(clipped,experiments.select_phenomenon(journals[13],**clipped_selector))
+        span,=clipped["observation"]["authority_intervals"]
+        self.assertTrue(span["already_governing_at_baseline"])
+        self.assertEqual((span["adopted_tick"],span["start_tick"],span["end_tick_exclusive"]),(6,7,None))
+        self.assertEqual(clipped["observation"]["steps"][0]["expressions"],[])
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,interval,
+            run_id="fictional-norm-persistence-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[0].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        with self.assertRaisesRegex(ValueError,"observed end-frame norm"):
+            experiments.select_phenomenon(journal,**{**selector,"index":9999})
         summary={"decision_source":"DETERMINISTIC_FICTIONAL_POLICY_FIXTURE","actual_model_inference":False,
             "ticks":[f["tick"] for f in frames],
             "activity_rules":[g["activity_rule"] if g else None for g in groups],

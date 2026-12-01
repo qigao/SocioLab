@@ -287,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_case.add_argument("--kind", required=True)
     society_case.add_argument("--index", type=int, default=0)
     society_case.add_argument("--anchor", required=True)
-    society_case.add_argument("--start-tick", type=int, help="explicit baseline for actor_sequence or organization_sequence; index identifies a baseline participant or sorted formed pair")
+    society_case.add_argument("--start-tick", type=int, help="explicit sequence baseline; index identifies a baseline actor, sorted formed pair, or sorted end-frame norm root")
     society_compare = society_actions.add_parser("compare", help="replay aligned observations from retained fictional scenario journals")
     society_compare.add_argument("dataset", help="original parent journal")
     society_compare.add_argument("case", help="selected phenomenon JSON")

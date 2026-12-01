@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v13"
+CASE="sociolab.society-phenomenon-case.v14"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -112,20 +112,104 @@ def _organization_sequence(frames,start,tick,index):
         "meaning":"OBSERVED_ORGANIZATION_AND_MEMBER_TRAJECTORY_NOT_CAUSAL_EFFECT"}
 
 
+def _norm_sequence(frames,start,tick,index):
+    """Observe communication, expressed positions and authority independently."""
+    def profiles(frame):
+        return {p["information_record_id"]:p for p in frame["phenomena"]["state"]["information_profiles"]
+            if p["root_act"] in society.NORM_PROPOSAL_ACTS}
+    end_profiles=profiles(frames[tick])
+    keys=sorted(end_profiles)
+    if index>=len(keys):
+        raise ValueError("norm sequence index must identify an observed end-frame norm")
+    key=keys[index]
+    root=end_profiles[key]
+    steps=[]
+    authority_intervals=[]
+    active={}
+    for frame in frames[start:tick+1]:
+        at=frame["tick"]
+        state=frame["phenomena"]["state"]
+        observed_profiles=profiles(frame)
+        profile=observed_profiles.get(key)
+        change=frame["phenomena"]["transitions"] if at>start else None
+        institutions={r["motion_record_id"]:r for r in state["norm_institutionalizations"]
+            if r["norm"]["record_id"]==key}
+        governing={k:r for k,r in institutions.items() if r["governing"]}
+        for motion in sorted(active.keys()-governing.keys()):
+            ended=institutions[motion]
+            active.pop(motion).update(end_tick_exclusive=at,end_anchor=frame["journal_hash"],
+                end_reason="organization_dissolved" if ended["organization_status"]=="dissolved"
+                    else "constitution_replaced",
+                replacement_constitution_record_id=ended["current_constitution_record_id"])
+        for motion in sorted(governing.keys()-active.keys()):
+            row={"organization":governing[motion]["organization"],"motion_record_id":motion,
+                "adopted_tick":governing[motion]["approved_tick"],"start_tick":at,
+                "start_anchor":frame["journal_hash"],"already_governing_at_baseline":at==start,
+                "end_tick_exclusive":None,"end_anchor":None,"end_reason":None,
+                "replacement_constitution_record_id":None}
+            active[motion]=row
+            authority_intervals.append(row)
+        delivered=[]
+        expressions=[]
+        reformulations=[]
+        alternatives=[]
+        conduct=[]
+        institutional_changes=[]
+        group_changes=[]
+        diffusion_changes=[]
+        if change is not None:
+            delivered=[m["speech_act_record_id"] for m in frame["speech_acts"]
+                if m["speech_act_record_id"]==key]
+            delivered.extend(r["path"][-1]["speech_act_record_id"] for r in change["information_relays"]
+                if r["root_speech_act_record_id"]==key)
+            # Current-tick expressions include repeated endorsement or
+            # disagreement even if the latest stance bucket is unchanged.
+            expressions=[r for r in state["expressed_information_stances"]
+                if r["information_record_id"]==key and r["tick"]==at]
+            reformulations=[r for r in change["information_restatements"]
+                if r["source_information_record_id"]==key]
+            alternatives=[p["information_record_id"] for p in observed_profiles.values()
+                if p["alternative_to"]==key and p["root_tick"]==at]
+            conduct=[r for r in change["norm_conduct_feedback"] if r["report"]["norm"]["record_id"]==key]
+            institutional_changes=[r for r in change["norm_institutionalization_changes"]
+                if r["norm"]["record_id"]==key]
+            group_changes=[r for r in change["information_group_changes"] if r["information_record_id"]==key]
+            diffusion_changes=[r for r in change["norm_organization_diffusion_changes"]
+                if r["norm"]["record_id"]==key]
+        communication_quiet=None if change is None or profile is None else not (
+            delivered or expressions or reformulations or alternatives or
+            any(r["phase"] in ("report","feedback") for r in conduct))
+        steps.append({"tick":at,"anchor":frame["journal_hash"],"profile":profile,
+            "delivered_norm_record_ids":delivered,"expressions":expressions,
+            "restatements":reformulations,"alternative_record_ids":alternatives,
+            "conduct_feedback":conduct,"group_changes":group_changes,
+            "diffusion_changes":diffusion_changes,"institutional_changes":institutional_changes,
+            "governing_motion_record_ids":sorted(governing),
+            "communication_quiet":communication_quiet})
+    return {"norm":{"record_id":key,"tick":root["root_tick"],"sender":root["root_sender"],
+            "act":root["root_act"],"alternative_to":root["alternative_to"]},
+        "start_tick":start,"end_tick":tick,"steps":steps,"authority_intervals":authority_intervals,
+        "meaning":"OBSERVED_NORM_COMMUNICATION_EXPRESSIONS_AND_AUTHORITY_NOT_EXPIRATION_OR_CAUSAL_EFFECT"}
+
+
+SEQUENCES={"actor_sequence":_sequence,"organization_sequence":_organization_sequence,
+    "norm_sequence":_norm_sequence}
+
+
 def _case(report,tick,kind,index,anchor,*,start_tick=None):
     frames=report["frames"]
     if type(tick) is not int or not 1<=tick<len(frames):
         raise ValueError("phenomenon case requires an observed noninitial tick")
-    if kind not in (*KINDS,"actor_sequence","organization_sequence") or type(index) is not int or index<0:
+    if kind not in (*KINDS,*SEQUENCES) or type(index) is not int or index<0:
         raise ValueError("unknown phenomenon selection")
     after=frames[tick]
     if anchor!=after["journal_hash"]:
         raise ValueError("phenomenon anchor does not identify its committed tick")
-    if kind in ("actor_sequence","organization_sequence"):
+    if kind in SEQUENCES:
         if type(start_tick) is not int or not 0<=start_tick<tick-1:
             raise ValueError("sequence requires an explicit earlier baseline and at least two rounds")
         start=start_tick
-        observation=(_sequence if kind=="actor_sequence" else _organization_sequence)(frames,start,tick,index)
+        observation=SEQUENCES[kind](frames,start,tick,index)
     else:
         if start_tick is not None:
             raise ValueError("single-tick case does not accept a sequence baseline")
@@ -170,7 +254,7 @@ def select_phenomenon(dataset,*,tick,kind,index,anchor,start_tick=None):
 
 def _case_prefix(dataset,case):
     report=SocietyObserver().refresh(dataset)
-    start=case["before"]["tick"] if case["kind"] in ("actor_sequence","organization_sequence") else None
+    start=case["before"]["tick"] if case["kind"] in SEQUENCES else None
     if case!=_case(report,case["tick"],case["kind"],case["index"],case["anchor"],start_tick=start):
         raise ValueError("phenomenon case does not replay exactly")
     cutoff=case["before"]["receipt_cutoff"]
