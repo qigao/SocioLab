@@ -4135,7 +4135,10 @@ class AgentSocietyTest(unittest.TestCase):
                 patch.object(agent_state,"_snapshot_prefix",wraps=agent_state._snapshot_prefix) as prefix_build,
                 patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as receipt_admission,
                 patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as full_admission):
-            expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
+            from unittest.mock import PropertyMock
+            with patch.object(EventDataset,"records",new_callable=PropertyMock,
+                    side_effect=AssertionError("live execution materialized full receipt history")):
+                expected,expected_evidence=llm.run_local_society(config,uninterrupted,received_at=LATER)
             self.assertEqual(receipt_admission.call_count,len(expected.records))
             self.assertEqual(full_admission.call_count,1)
             self.assertEqual(full_admission.call_args.args[0]["records"],[])
@@ -4303,7 +4306,9 @@ class AgentSocietyTest(unittest.TestCase):
         with (patch.object(society.collectives,"_apply_round",wraps=society.collectives._apply_round) as rebuild,
                 patch.object(events,"_accept_receipt",wraps=events._accept_receipt) as replay_receipts,
                 patch.object(events,"_validate_dataset",wraps=events._validate_dataset) as replay_full):
-            report=SocietyObserver().refresh(expected)
+            with patch.object(EventDataset,"records",new_callable=PropertyMock,
+                    side_effect=AssertionError("observer materialized full receipt history")):
+                report=SocietyObserver().refresh(expected)
             self.assertEqual([call.args[1] for call in rebuild.call_args_list],list(range(37)))
             self.assertEqual(replay_full.call_count,1)
             self.assertEqual(replay_receipts.call_count,report["frames"][35]["receipt_cutoff"])
@@ -4380,6 +4385,17 @@ class AgentSocietyTest(unittest.TestCase):
             (r["kind"]=="interaction.observed" and "A" in (r["payload"]["actor"],r["payload"]["target"]))])
         self.assertEqual(own_attributes,[r for r in head35.records if r["kind"]=="actor.attribute.observed"
             and r["payload"]["actor"]=="A"])
+        # Exact on-demand history is cutoff-scoped and returns detached rows.
+        with patch.object(EventDataset,"records",new_callable=PropertyMock,
+                side_effect=AssertionError("history query materialized full journal")):
+            recent_history,recent_attributes=owner.actor_history("A",32)
+            recent=owner.recent(34)
+        self.assertEqual(recent_history,[r for r in own_history if r["occurred_at"]>=32])
+        self.assertEqual(recent_attributes,[r for r in own_attributes if r["occurred_at"]>=32])
+        self.assertEqual(recent,[r for r in head35.records if r["occurred_at"]>=34])
+        recent_attributes[0]["payload"]["value"]="modified caller result"
+        self.assertEqual(owner.actor_history("A",32)[1],
+            [r for r in own_attributes if r["occurred_at"]>=32])
         original=owner.message_memory(evidence35["bodies"],["A","C","E"])
         self.assertEqual(len(original["A"]),1)
         bad=dict(evidence35["bodies"])
@@ -4404,6 +4420,8 @@ class AgentSocietyTest(unittest.TestCase):
             "observer_prefix_receipt_admissions":replay_receipts.call_count,
             "canonical_sha256_all_frames_match":True,
             "indexed_snapshot_provenance_matches_generic_materializer":True,
+            "live_and_observer_no_full_receipt_materialization":True,
+            "on_demand_actor_and_tick_history":True,
             "observer_organization_round_resolutions":rebuild.call_count,
             "incremental_organization_state_matches_full_replay":True,
             "journal_hash":expected.content_hash,"observer_report_hash":report["report_hash"]},

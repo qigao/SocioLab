@@ -1061,3 +1061,26 @@ exports and independent external input validation still materialize complete
 history. Society and collective replay still retain historical state and
 some paths still request complete receipt lists. The change does not prove
 a hard memory bound for the entire process or remove the 255-round horizon.
+
+
+### S2b.6d.3d.4 — receipt-suffix replay and on-demand personal history
+
+SocietyState and CollectiveReplay retain admitted Journal cutoffs rather
+than duplicate full receipt tuples. Both consume bounded receipt ranges
+and apply only new closed tick batches. Historical reconstruction follows
+the same resolvers. The disk receipt index also records tick, kind and
+endpoint/attribute actor fields, supporting exact cutoff-scoped personal
+and recent history queries. Agent execution requests only the configured
+recent personal event/attribute window; the canonical resolver retains
+the full message eligibility needed for existing reply/contact semantics.
+Direct personal-policy callers can still request their entire own history.
+
+The live observer consumes receipt suffixes without materializing full
+records. Society snapshots stream canonical prefix hashes and retain
+the exact existing compact provenance list; generic external snapshot
+materialization is unchanged. The durable store schema, public journal,
+evidence, snapshot and report schemas and hashes stay unchanged.
+Historical provenance, organization state, message eligibility and full
+explicit evidence/report exports still have history-dependent costs.
+The 255-round horizon is unchanged; no hard whole-process memory bound
+or measured runtime improvement is claimed.

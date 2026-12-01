@@ -601,27 +601,29 @@ class CollectiveReplay:
     observation. State snapshots never expose the carried mutable groups.
     """
     def __init__(self):
-        self._records=()
+        self._journal=None
+        self._cutoff=0
         self._groups={}
         self._tick=-1
 
     def fork(self):
         other=CollectiveReplay()
-        other._records=self._records
+        other._journal=self._journal
+        other._cutoff=self._cutoff
         # refresh uses copy-on-write; no resolver mutates this retained state.
         other._groups=self._groups
         other._tick=self._tick
         return other
 
-    def refresh(self,records,tick):
-        records=tuple(records)
-        if records[:len(self._records)]!=self._records or tick<self._tick:
+    def refresh(self,dataset,tick,cutoff):
+        if (self._journal is not None and not dataset._extends(self._journal) or
+                cutoff<self._cutoff or tick<self._tick):
             raise ValueError("collective replay requires the exact append-only receipt prefix")
-        if not records or records[-1]["occurred_at"]!=tick:
+        if not cutoff or dataset._receipt_at(cutoff)["occurred_at"]!=tick:
             raise ValueError("collective replay requires a closed current tick")
-        tail=records[len(self._records):]
-        if not tail:
+        if cutoff==self._cutoff:
             return _materialize(self._groups)
+        tail=dataset._iter_receipt_range(self._cutoff,cutoff)
         groups=deepcopy(self._groups)
         expected=self._tick+1
         for at,batch in groupby(tail,key=lambda r:r["occurred_at"]):
@@ -633,7 +635,8 @@ class CollectiveReplay:
         if expected!=tick+1:
             raise ValueError("collective replay tick does not match its event suffix")
         self._groups=groups
-        self._records=(*self._records,*deepcopy(tail))
+        self._journal=dataset
+        self._cutoff=cutoff
         self._tick=tick
         return _materialize(groups)
 

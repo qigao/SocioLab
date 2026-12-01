@@ -92,14 +92,12 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
     if (not isinstance(dataset,EventDataset) or dataset.origin!="simulation_export" or
             dataset.source_revision!=REVISION or dataset.clock["kind"]!="ticks"):
         raise ValueError("observation requires the current fictional society journal")
-    if type(tick) is not int or not 0<=tick<=max(r["occurred_at"] for r in dataset.records):
+    if (type(tick) is not int or not dataset._receipt_count or
+            not 0<=tick<=dataset._receipt_at(dataset._receipt_count)["occurred_at"]):
         raise ValueError("observation tick must belong to the committed journal")
-    # Historical point queries must not see person declarations received
-    # in future ticks, which would otherwise create unknown membership.
-    all_records=dataset.records
-    cutoff=sum(r["occurred_at"]<=tick for r in all_records)
-    records=all_records[:cutoff]
-    state=(SocietyState() if _state_replay is None else _state_replay).refresh(records,tick,LAYERS)
+    # Historical queries use an exact admitted cutoff, not future actors.
+    cutoff=dataset._cutoff_at_tick(tick)
+    state=(SocietyState() if _state_replay is None else _state_replay).refresh(dataset,tick,LAYERS,cutoff)
     transition=state.transition
     active=state.active
     views=[_state_view(tick,"cooperation",False),_state_view(tick,"trust",True)]
@@ -110,7 +108,7 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
             {**common,"layer":"cooperation_actions","mode":"events","directed":True,"actions":["cooperation"]},
             {**common,"layer":"communication","mode":"events","directed":True,"actions":["utterance","reply"]},
             {**common,"layer":"conflict","mode":"events","directed":True,"actions":["conflict"]}))
-    relation,trust,*windows=state.snapshots(dataset,views,cutoff,all_records)
+    relation,trust,*windows=state.snapshots(dataset,views,cutoff)
     levels={actor:state.behavior[actor] for actor in state.behavior if actor in active}
     goals={actor:state.goals[actor] for actor in state.goals if actor in active}
     participation=interactions=communication=conflict=None
@@ -158,8 +156,8 @@ def observe_society(dataset,tick,*,_collective_replay=None,_state_replay=None):
                 if offer["organizer"] not in limits:
                     raise ValueError("external offer lacks committed environmental limits")
                 environment.validate_offer(offer,limits[offer["organizer"]])
-    groups=(collectives.collective_state(records,tick) if _collective_replay is None
-        else _collective_replay.refresh(records,tick))
+    groups=(collectives.CollectiveReplay() if _collective_replay is None
+        else _collective_replay).refresh(dataset,tick,cutoff)
     return {"tick":tick,"relation":relation,"behavior":levels,"goals":goals,
         "participation":participation,"interactions":interactions,"communication":communication,
         "trust":trust,"conflict":conflict,"speech_acts":speech_acts,
@@ -201,7 +199,7 @@ class SocietyReplay:
         if not dataset._receipt_count or dataset._receipt_at(dataset._receipt_count)["occurred_at"]!=tick:
             raise ValueError("society replay requires a closed current journal head")
         staged=self._collectives.fork()
-        state=self._state.refresh(dataset.records,tick,LAYERS)
+        state=self._state.refresh(dataset,tick,LAYERS,dataset._receipt_count)
         observed=observe_society(dataset,tick,_collective_replay=staged,_state_replay=state)
         self._dataset=dataset
         self._observed=observed
@@ -212,11 +210,11 @@ class SocietyReplay:
     def roster(self):
         return set(self._state.known),set(self._state.active)
 
-    def actor_history(self,actor):
-        return self._state.actor_history(actor)
+    def actor_history(self,actor,start=0):
+        return self._state.actor_history(actor,start)
 
     def recent(self,start):
-        return deepcopy(self._state.recent(start))
+        return self._state.recent(start)
 
     def message_memory(self,bodies,actors):
         return self._state.message_memory(bodies,actors)
@@ -341,8 +339,8 @@ def _speech_entries(records):
 
 def _message_memory(dataset,bodies,actors):
     """Historical reconstruction uses the same indexed message binding."""
-    records=dataset.records
-    state=SocietyState().refresh(records,records[-1]["occurred_at"],LAYERS)
+    cutoff=dataset._receipt_count
+    state=SocietyState().refresh(dataset,dataset._receipt_at(cutoff)["occurred_at"],LAYERS,cutoff)
     return state.message_memory(bodies,actors)
 
 
@@ -397,7 +395,7 @@ def advance_population(dataset,*,arrivals,departures,bodies,received_at=None,_re
     return updated,audit,dict(bodies)
 
 
-def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None,_replay=None):
+def advance_society(dataset,social_policies,personal_policies,*,bodies,public_context=None,received_at=None,organization_policy=None,institution_limits=None,_replay=None,_history_start=0):
     """Run one synchronous decision/resolution round and return its journal and audit.
 
     Named social policies receive (journal, tick, public_context) and
@@ -471,7 +469,7 @@ def advance_society(dataset,social_policies,personal_policies,*,bodies,public_co
     decisions={}
     groups_by_id={g["proposal_record_id"]:g for g in before["collectives"]}
     for actor in actors:
-        history,attributes=replay.actor_history(actor)
+        history,attributes=replay.actor_history(actor,_history_start)
         neighbors=sorted(graph.neighbors(actor))
         visible={key:p for key,p in opportunities.items() if actor in p["invited"]}
         perception={"tick":tick,"actor":actor,"behavior":before["behavior"][actor],
