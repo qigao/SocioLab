@@ -1081,7 +1081,7 @@ def _cross_layer_evolution(frame):
             if row["layer"]=="member_cooperation" and edge["layer"]=="cooperation"
             and any(edge in p["relationship_changes"] for p in row["pair_changes"])]
         activities=[i for i,row in enumerate(transitions["organization_activity_feedback"])
-            if row["execution"]["status"]=="executed" and any(
+            if row["execution"]["status"]=="held" and any(
                 all(r[k]==edge[k] for k in ("layer","source","target","before","after","evidence_record_ids"))
                 for r in row["relationship_changes"])]
         if not (membership or pairs or structures or activities):
