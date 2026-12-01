@@ -81,7 +81,7 @@ def _expressed_pair_trajectories(frames,root):
             expressions={r["actor"]:r for r in state["expressed_information_stances"]
                 if r["information_record_id"]==root}
             left,right=(positions.get(actor) for actor in pair)
-            comparison=("outside_population" if not set(pair)<=people.keys() else
+            comparison=("outside_population" if not set(pair)<=people else
                 "root_not_observed" if scope is None else
                 "same_definite_expression" if left==right and left in ("endorse","disagree") else
                 "opposed_definite_expressions" if {left,right}=={"endorse","disagree"} else
