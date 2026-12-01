@@ -1697,3 +1697,14 @@ schema, state owner, dependency, storage, or CI workflow. No particular
 divergence is an acceptance condition. New exact-head native CI must
 verify the retained observations; the source evidence above is from
 CI #268, not a new S3f.25 execution.
+
+
+## S3f.26: Former members, continuing personal relations and later organization formation
+
+The successful [native CI #268](https://github.com/qigao/SocioLab/actions/runs/46680189542) provides the source observation, not a new S3f.26 execution. In seed 27, the inherited C/F organization closes at T62 and a distinct A/C organization forms at T69. In seed 71, C/F closes at T58 and two distinct B/C organizations form at T66; E/F closes at T63 and a D/F organization forms at T68. These observations motivate examining the continuing personal network and subsequent memberships rather than inferring organizational succession from overlapping members.
+
+Retain the canonical formation case when a newly formed organization includes at least one member from the final observed formed roster of a previously dissolved organization. Use only closures observed within the aligned continuation and strictly earlier than formation. Retain the formation case only when its complete preproposal baseline lies within the same observed interval. A proposal need not postdate the earlier dissolution; the actual proposal and formation ticks remain separate.
+
+For each overlapping prior organization, retain its distinct identity, final formed roster, closure tick and anchors, the overlapping founders, and the observed former cohort's personal states, actual affiliations and incident cooperation/trust edges from the last formed observation through the new formation. These are bounded observations of actual memberships and ties, not inherited authority, legal succession, an inferred cause, or a forecast. The same formation may overlap multiple dissolved organizations; retain one canonical formation case and its separate prior-organization contexts.
+
+Append the compact references and trajectories to the existing autonomous-study.json artifact and retain the canonical cases in autonomous-observed-cases.json. Reuse the existing seeded histories, no new simulation, decision policy, case schema, storage, model evaluation, dependency or CI workflow. No particular closure, overlap or later formation is an acceptance condition. Native CI must validate the new exact HEAD.
