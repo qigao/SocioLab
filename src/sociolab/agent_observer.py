@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v26"
+SCHEMA="sociolab.agent-society-observation.v27"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -609,6 +609,82 @@ def _activity_feedback(previous,frame):
     return result
 
 
+def _organization_pair_context(frame):
+    """Project committed layers without creating formal or personal ties."""
+    network=frame["organization_network"]
+    affiliations={}
+    for row in network["memberships"]:
+        affiliations.setdefault(row["person"],set()).add(row["organization"])
+    pairs={}
+
+    def context(a,b):
+        key=tuple(sorted((a,b)))
+        return pairs.setdefault(key,{"shared_members":[],"agreements":[],
+            "stances":[],"alliances":[],"resource_flows":[],"personal_connections":[]})
+
+    for person,groups in sorted(affiliations.items()):
+        for a,b in combinations(sorted(groups),2):
+            context(a,b)["shared_members"].append(person)
+    for agreement in network["edges"]:
+        context(agreement["source"],agreement["target"])["agreements"].append(agreement)
+    for stance in network["stance_edges"]:
+        context(stance["source"],stance["target"])["stances"].append({
+            k:stance[k] for k in ("source","target","relation","declaration_record_id")})
+    for alliance in network["alliances"]:
+        if alliance["status"]=="active":
+            for a,b in combinations(sorted(alliance["members"]),2):
+                context(a,b)["alliances"].append(alliance["offer_record_id"])
+    # Realized cumulative transfers are not current commitments.
+    for flow in network["resource_flows"]:
+        context(flow["source"],flow["target"])["resource_flows"].append(flow)
+    for layer,graph in (("cooperation","relation"),("trust","trust")):
+        for edge in frame["graphs"][graph]["edges"]:
+            source,target=edge["source"],edge["target"]
+            if layer=="cooperation":
+                source,target=sorted((source,target))
+            left,right=affiliations.get(source,set()),affiliations.get(target,set())
+            # Retain eligible assignments, but only one edge per pair.
+            keys={tuple(sorted((a,b))) for a in left for b in right if a!=b}
+            for a,b in sorted(keys):
+                context(a,b)["personal_connections"].append({
+                    "layer":layer,"source":source,"target":target,"strength":edge["strength"],
+                    "source_organizations":sorted(left&{a,b}),
+                    "target_organizations":sorted(right&{a,b})})
+    for value in pairs.values():
+        value["personal_connections"].sort(key=lambda e:(e["layer"],e["source"],e["target"]))
+    return pairs
+
+
+def _organization_pair_changes(previous,frame):
+    """Separate changing pair context from actual individual relationships."""
+    before=_organization_pair_context(previous)
+    after=_organization_pair_context(frame)
+    transitions=frame["phenomena"]["transitions"]
+    empty={"shared_members":[],"agreements":[],"stances":[],"alliances":[],
+        "resource_flows":[],"personal_connections":[]}
+    old_people={p["actor"] for p in previous["personal"]}
+    new_people={p["actor"] for p in frame["personal"]}
+    result=[]
+    for pair in sorted(set(before)|set(after)):
+        old,new=before.get(pair,empty),after.get(pair,empty)
+        if old==new:
+            continue
+        connections=old["personal_connections"]+new["personal_connections"]
+        edge_keys={(e["layer"],e["source"],e["target"]) for e in connections}
+        people=set(old["shared_members"])|set(new["shared_members"])
+        people.update(a for e in connections for a in (e["source"],e["target"]))
+        result.append({"organizations":list(pair),"before":old,"after":new,
+            "changed_layers":[key for key in empty if old[key]!=new[key]],
+            "relationship_changes":[e for e in transitions["relationship_changes"]
+                if (e["layer"],e["source"],e["target"]) in edge_keys],
+            "membership_changes":[m for m in transitions["organization_membership_changes"]
+                if m["person"] in people and m["organization"] in pair],
+            "population_arrivals":sorted(people&(new_people-old_people)),
+            "population_departures":sorted(people&(old_people-new_people)),
+            "meaning":"OBSERVED_MULTILAYER_CONNECTION_NOT_INFERRED_ORGANIZATION_RELATION_OR_CAUSAL_EFFECT"})
+    return result
+
+
 def _frame(dataset,tick,records,history,replay):
     previous=history[-1] if history else None
     observed=replay.observe(dataset,tick)
@@ -660,6 +736,7 @@ def _frame(dataset,tick,records,history,replay):
     if previous is not None:
         phenomena["transitions"]["organization_formations"]=_formation_contexts(history,frame)
         phenomena["transitions"]["organization_activity_feedback"]=_activity_feedback(previous,frame)
+        phenomena["transitions"]["organization_pair_changes"]=_organization_pair_changes(previous,frame)
     return frame
 
 

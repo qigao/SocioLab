@@ -338,3 +338,14 @@ exercise resource-denied attendance, partial and empty participation,
 internal and cross-organization cooperation, repeated delegated execution,
 next-round declared behavior changes, exact replay and anchored experiment
 selection. The association is temporal, not an identified causal effect.
+
+## S3c.4: Organization pair evolution cases
+
+The organization_pair_changes selector reuses the adjacent-frame case
+and fork contract. The bilateral agreement, alliance, joint activity
+and open membership fixtures cover agreement activation/termination with
+persistent resource flow, coexistence of alliance and conflict, realized
+cross-organization cooperation and unchanged personal trust whose
+cross-organization context changes with affiliation. Replay and the
+workbench use the same transition. No new storage, model or CI workflow;
+these are fictional temporal observations, not causal estimates.

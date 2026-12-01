@@ -319,3 +319,24 @@ cohort, retaining the actual before/after organization rosters and
 population departures separately. Cross-organization ties do not become
 internal ties merely because a joint activity took place. No new cohesion
 score, causal estimate, authorization or behavioral rule is introduced.
+
+## S3c.4: Multilayer connections between organizations
+
+An organization pair is identified by original formation records, not
+names or inferred identities. Observation v27 compares adjacent committed
+contexts: shared actual members, active bilateral agreements, directed
+active stances, common active alliances, cumulative realized resource
+transfers, and observed cooperation and directed trust whose endpoints
+can be assigned to distinct organizations. A multiply affiliated actor
+may belong to both parties. The same personal edge appears at most once
+per pair, with actual endpoint affiliations. A shared alliance is not a
+new bilateral agreement. Historical transfers survive termination; they
+are not active commitments.
+
+Only changed contexts become observations. Unapproved offers and quiet
+rounds create no connection. Before/after personal projections remain
+distinct from actual committed relationship changes, relevant affiliation
+changes and population boundaries. Membership can alter cross-organization
+context without altering a personal tie; dissolution can remove the
+projection while the relationship survives. No aggregate score, inferred
+formal relation or cause is assigned. The original resolver is unchanged.
