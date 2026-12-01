@@ -131,7 +131,8 @@ function drawTrajectory(frame){
 const caseKinds=["component_splits","component_merges","articulation_gained","articulation_lost",
  "isolated_gained","isolated_lost","behavior_changes","simultaneous_behavior_degree_changes","behavior_dispersion_direction",
  "organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes",
- "goal_changes","relationship_changes","actor_coevolution","information_relays"];
+ "goal_changes","relationship_changes","actor_coevolution","information_relays",
+ "information_restatements","information_stance_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -171,6 +172,10 @@ function showPhenomena(frame){
  tableRow(body,["Declared behavior distribution",state.behavior_distribution.map(b=>b.level+": "+b.count).join(" · ")]);
  const d=state.behavior_pairwise_absolute_distance;
  tableRow(body,["Mean absolute pairwise behavior difference",d.pair_count?(d.sum/d.pair_count).toFixed(3):"Not comparable"]);
+ for(const row of state.expressed_information_stances){
+  tableRow(body,["Latest delivered stance: "+row.actor+" · "+row.information_record_id,
+   row.stances.join(" + ")+" · T"+row.tick+" · "+row.expressions.map(e=>e.speech_act_record_id).join(", ")]);
+ }
  if(change){
   for(const row of change.component_splits)tableRow(body,["Component split",groups([row.before])+" → "+groups(row.after)]);
   for(const row of change.component_merges)tableRow(body,["Component merge",groups(row.before)+" → "+groups([row.after])]);
@@ -186,10 +191,14 @@ function showPhenomena(frame){
    (r.before===null?"No positive tie":r.before)+" → "+(r.after===null?"No positive tie":r.after)]);
   for(const p of change.actor_evolution.filter(s=>s.dimensions.length>=2)){
    tableRow(body,["Coupled evolution: "+p.actor+" · "+p.dimensions.join(" + "),
-    JSON.stringify({personal:p.personal_changes,relationships:p.relationship_changes,membership:p.membership_changes,degree:p.cooperation_degree})]);
+    JSON.stringify({personal:p.personal_changes,stances:p.stance_changes,relationships:p.relationship_changes,membership:p.membership_changes,degree:p.cooperation_degree})]);
   }
   for(const relay of change.information_relays)tableRow(body,["Delivered information relay",
    relay.path.map(p=>"T"+p.tick+" "+p.sender+" → "+p.target+" ("+p.act+")").join(" · ")+" · "+relay.root_speech_act_record_id]);
+  for(const item of change.information_restatements)tableRow(body,["Information restatement",
+   item.actor+" → "+item.target+" · "+item.reference_record_id+" → "+item.speech_act_record_id+" · new wording"]);
+  for(const item of change.information_stance_changes)tableRow(body,["Expressed stance change: "+item.actor,
+   (item.before?item.before.stances.join(" + "):"Not previously expressed")+" → "+item.after.stances.join(" + ")+" · "+item.information_record_id]);
   for(const kind of ["organization_changes","organization_membership_changes","simultaneous_membership_behavior_changes","environment_changes","population_changes"])
    for(const item of change[kind])tableRow(body,[kind.replaceAll("_"," "),JSON.stringify(item)]);
  }
@@ -207,7 +216,7 @@ function showSequence(frame){
  for(const item of interval.slice(1)){
   for(const s of item.phenomena.transitions.actor_evolution.filter(p=>p.actor===focus)){
    steps++;s.dimensions.forEach(d=>dimensions.add(d));
-   tableRow(body,["T"+item.tick,s.dimensions.join(" + "),JSON.stringify({personal:s.personal_changes,
+   tableRow(body,["T"+item.tick,s.dimensions.join(" + "),JSON.stringify({personal:s.personal_changes,stances:s.stance_changes,
     relationships:s.relationship_changes,membership:s.membership_changes,degree:s.cooperation_degree})]);
   }
  }

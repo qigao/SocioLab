@@ -1424,6 +1424,187 @@ class AgentSocietyTest(unittest.TestCase):
             sort_keys=True),flush=True)
 
 
+    def test_expressed_information_stances_restatement_and_revision(self):
+        from sociolab import agent_llm as llm,agent_society as society,agent_experiments as experiments
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+        from sociolab.snapshots import content_hash
+
+        actors="ABCD"
+        text="Consider a shared reading session."
+        new_text="A shorter session might suit more people."
+        def message(target,words,act,reference=None):
+            return {"target":target,"text":words,"language":"en","topic":"reading",
+                "act":act,"reference_record_id":reference}
+        def idle(view):
+            return {"activity":None,"behavior":view["behavior"],"goal":view["goal"],
+                "collaborate_with":[],"withdraw_from":[],"messages":[],"trust_updates":{},
+                "collective_proposal":None,"collective_responses":{},"collective_motion":None,"collective_votes":{}}
+
+        def personal(view,schema):
+            actor,tick=view["actor"],view["tick"]
+            value=idle(view)
+            if view["opportunities"]:
+                value["activity"]=view["opportunities"][0]["activity"]
+            if tick==1 and actor=="A":
+                value["messages"]=[message("B",text,"statement")]
+            elif actor=="B" and tick in (2,4,5):
+                original=next(m for m in view["messages"] if m["target"]=="B" and m["sender"]=="A")
+                key=original["speech_act_record_id"]
+                self.assertIn(key,json.dumps(schema))
+                if tick==2:
+                    value["messages"]=[message("A","I support this idea.","endorse",key),
+                        message("C",original["text"],"forward",key),
+                        message("D","I disagree.","disagree",key)]
+                elif tick==4:
+                    value["messages"]=[message("A","I disagree now.","disagree",key)]
+                else:
+                    value["messages"]=[message("A","I support part of this.","endorse",key),
+                        message("A","I am not sure.","uncertain",key),
+                        message("A","I dispute the other part.","disagree",key)]
+            elif actor=="C" and tick in (3,5):
+                original=next(m for m in view["messages"] if m["target"]=="C" and m["act"]=="forward")
+                key=original["speech_act_record_id"]
+                self.assertIn(key,json.dumps(schema))
+                value["messages"]=[message("B","I prefer a different plan.","disagree",key)]
+                if tick==3:
+                    value["messages"].append(message("D",new_text,"restate",key))
+                    value["trust_updates"]={"B":1}
+            elif actor=="D" and tick in (4,5):
+                original=next(m for m in view["messages"] if m["target"]=="D" and m["act"]=="restate")
+                key=original["speech_act_record_id"]
+                self.assertIn(key,json.dumps(schema))
+                if tick==4:
+                    value["messages"]=[message("C","I support this shorter plan.","endorse",key)]
+                    value["behavior"]=1
+                else:
+                    value["messages"]=[message("A",original["text"],"forward",key)]
+            return value
+
+        class Provider:
+            identity={"scope":"DETERMINISTIC_EXPRESSED_STANCE_FIXTURE_NOT_MODEL_INFERENCE"}
+
+            def decide(self,role,subject,tick,context,schema):
+                if role=="social":
+                    invited={1:"AB",2:"BCD",3:"CD",4:"",5:"AD",6:""}[tick]
+                    value={"opportunity":None if not invited else {"activity_type":"reading",
+                        "invitation":{"first":invited[0],"additional":{a:a in invited[1:]
+                            for a in actors if a!=invited[0]}},
+                        "capacity":2,"resource_budget":2,"resource_per_attendee":1}}
+                elif role=="personal":
+                    value=personal(context["perception"],schema)
+                else:
+                    raise AssertionError(role)
+                return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
+
+        config={"schema":llm.CONFIG,"run_id":"fictional-information-stances","rounds":6,
+            "memory_ticks":6,"memory_recall":{"max_items":0,"max_bytes":0},
+            "organization_advisor":False,"environment":{"mode":"scheduled","agenda":[None]*6},
+            "population":{"mode":"scheduled","schedule":{}},
+            "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"} for a in actors},
+            "social_agents":{"reading":{"charter":"voluntary contact","resource_limit":2,"capacity_limit":2}}}
+        prefixes=[]
+        journal,evidence=llm.run_local_society(config,Provider(),received_at=LATER,
+            publish=lambda j,d:prefixes.append(j))
+        report=SocietyObserver().refresh(journal)
+        frames=report["frames"]
+        root=frames[1]["speech_acts"][0]["speech_act_record_id"]
+        relay=next(m for m in frames[2]["speech_acts"] if m["act"]=="forward")
+        restated=next(m for m in frames[3]["speech_acts"] if m["act"]=="restate")
+        changed=lambda tick:frames[tick]["phenomena"]["transitions"]["information_stance_changes"]
+        state=lambda tick:frames[tick]["phenomena"]["state"]["expressed_information_stances"]
+        self.assertEqual(state(1),[])
+        self.assertEqual(len(changed(2)),1)
+        self.assertIsNone(changed(2)[0]["before"])
+        self.assertEqual(changed(2)[0]["after"]["stances"],["endorse"])
+        self.assertEqual(changed(2)[0]["information_record_id"],root)
+        self.assertEqual([p["behavior"] for p in frames[2]["personal"]],[0,0,0,0])
+        blocked=evidence["rounds"][1]["decision_audit"]["blocked_messages"]
+        self.assertEqual([(m["target"],m["act"]) for m in blocked],[("D","disagree")])
+        self.assertEqual([(r["actor"],r["stances"]) for r in state(2)],[("B",["endorse"])])
+        c=changed(3)[0]
+        self.assertEqual(c["actor"],"C")
+        self.assertEqual(c["information_record_id"],root)
+        self.assertEqual(c["after"]["stances"],["disagree"])
+        self.assertEqual(c["after"]["expressions"][0]["reference_record_id"],relay["speech_act_record_id"])
+        reformulations=frames[3]["phenomena"]["transitions"]["information_restatements"]
+        self.assertEqual(len(reformulations),1)
+        self.assertEqual(reformulations[0]["source_information_record_id"],root)
+        self.assertEqual(reformulations[0]["speech_act_record_id"],restated["speech_act_record_id"])
+        self.assertNotEqual(reformulations[0]["content_hash"],reformulations[0]["source_content_hash"])
+        step=next(s for s in frames[3]["phenomena"]["transitions"]["actor_evolution"] if s["actor"]=="C")
+        self.assertEqual(step["dimensions"],["behavior","relationships"])
+        self.assertEqual(step["personal_changes"],{})
+        self.assertEqual(step["stance_changes"],[c])
+        self.assertEqual([(r["source"],r["target"],r["after"]) for r in step["relationship_changes"]],
+            [("C","B",1)])
+        self.assertEqual([(r["actor"],r["after"]["stances"]) for r in changed(4)],
+            [("B",["disagree"]),("D",["endorse"])])
+        self.assertEqual(changed(4)[0]["before"]["stances"],["endorse"])
+        self.assertEqual(changed(4)[1]["information_record_id"],restated["speech_act_record_id"])
+        self.assertEqual(len(changed(5)),1)
+        self.assertEqual(changed(5)[0]["actor"],"B")
+        self.assertEqual(changed(5)[0]["after"]["stances"],["disagree","endorse","uncertain"])
+        self.assertEqual(len(changed(5)[0]["after"]["expressions"]),3)
+        self.assertEqual(next(r for r in state(5) if r["actor"]=="C")["tick"],5)
+        self.assertEqual(changed(6),[])
+        self.assertEqual(state(6),state(5))
+        self.assertFalse(any(r["actor"]=="A" for r in state(6)))
+        self.assertEqual(frames[5]["phenomena"]["transitions"]["information_relays"][0]["root_speech_act_record_id"],
+            restated["speech_act_record_id"])
+        self.assertTrue(all(not f["graphs"]["relation"]["edges"] and not f["graphs"]["conflict"]["edges"] for f in frames))
+        self.assertEqual([p["behavior"] for p in frames[-1]["personal"]],[0,0,0,1])
+        self.assertNotIn(text,json.dumps(report))
+        self.assertNotIn(new_text,json.dumps(report))
+        self.assertEqual(SocietyObserver().refresh(EventDataset.from_mapping(journal.to_dict())),report)
+
+        candidate=next(p for p in experiments.discover_phenomena(journal)["candidates"]
+            if p["kind"]=="information_stance_changes" and p["tick"]==4 and p["observation"]["actor"]=="B")
+        selector={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selector)
+        self.assertEqual(case["observation"],changed(4)[0])
+        self.assertEqual(case,experiments.select_phenomenon(prefixes[4],**selector))
+        html=render_society_html(report)
+        self.assertIn("Expressed stance change:",html)
+        self.assertIn("Information restatement",html)
+        self.assertIn("Latest delivered stance:",html)
+
+        # Same content or topic is not sufficient to claim reception.
+        forged=journal.to_dict()
+        row=next(r for r in forged["records"] if r["kind"]=="speech_act.observed" and r["payload"]["act"]=="restate")
+        row["payload"]["reference_record_id"]=root
+        with self.assertRaisesRegex(ValueError,"exact received message"):
+            EventDataset.from_mapping(forged)
+        prior_bodies={r["payload"]["content_hash"]:evidence["bodies"][r["payload"]["content_hash"]]
+            for r in prefixes[1].records if r["kind"]=="content.observed"}
+        def institution(dataset,tick,context):
+            return {"activity_type":"reading","invited":["B","C"],"capacity":2,
+                "resource_budget":2,"resource_per_attendee":1}
+        def invalid_restate(view):
+            value=idle(view)
+            value["activity"]=view["opportunities"][0]["activity"]
+            value["messages"]=[message("C",text,"restate",root)]
+            return value
+        with self.assertRaisesRegex(ValueError,"newly expressed content"):
+            society.advance_society(prefixes[1],{"reading":institution},
+                {a:invalid_restate if a=="B" else idle for a in actors},
+                bodies=prior_bodies,received_at=LATER)
+        def unauthorized(view):
+            value=idle(view)
+            value["activity"]=view["opportunities"][0]["activity"]
+            value["messages"]=[message("B","I endorse this.","endorse",root)]
+            return value
+        with self.assertRaisesRegex(ValueError,"received prior message"):
+            society.advance_society(prefixes[1],{"reading":institution},
+                {a:unauthorized if a=="C" else idle for a in actors},
+                bodies=prior_bodies,received_at=LATER)
+        print("AGENT_INFORMATION_STANCE_JSON="+json.dumps({"actual_model_inference":False,
+            "original_information":root,"restated_information":restated["speech_act_record_id"],
+            "stance_changes":[{"tick":tick,"changes":changed(tick)} for tick in range(1,7)],
+            "final_stances":state(6),"final_behavior":[p["behavior"] for p in frames[-1]["personal"]],
+            "journal_hash":journal.content_hash},sort_keys=True),flush=True)
+
+
     def test_dialogue_trust_and_conflict_are_independent_observations(self):
         from sociolab import agent_society as society, agent_observer as observation
         from sociolab.agent_observer_html import render_society_html

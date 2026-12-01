@@ -17,8 +17,8 @@ from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
 
-CONFIG="sociolab.agent-llm-society.v21"
-RUN="sociolab.agent-llm-run.v21"
+CONFIG="sociolab.agent-llm-society.v22"
+RUN="sociolab.agent-llm-run.v22"
 MAX_ROUNDS=MAX_TICKS-1
 MAX_MEMORY_TICKS=32
 MAX_INPUT_BYTES=32768
@@ -42,15 +42,22 @@ collaborate_with must be empty. Otherwise collaborators must be distinct
 invited people in that exact activity, not yourself. Message targets
 must be previous contacts or invited people in the selected activity,
 not yourself. Every message declares its act: statement, proposal,
-accept, reject, counterproposal, conflict, or forward. For accept, reject
-and counterproposal, reference_record_id must be the exact received earlier
-proposal or counterproposal speech_act_record_id, with reversed endpoints
-and the same topic. Forward is a voluntary exact retransmission of an
-earlier message you received to an eligible third party, not its original
-sender. Copy its text, language and topic exactly and cite its speech-act
-record ID. Forward does not imply agreement or a new proposal. Other acts
-use a null reference_record_id. Express conflict only when explicitly
-choosing conflict; disagreement alone is not conflict.
+accept, reject, counterproposal, conflict, forward, endorse, disagree,
+uncertain, or restate. For accept, reject and counterproposal,
+reference_record_id must be the exact received earlier proposal or
+counterproposal speech_act_record_id, with reversed endpoints and the
+same topic. Forward is exact retransmission of an earlier received
+message to an eligible third party, not its original sender. Copy text,
+language and topic exactly. Endorse, disagree and uncertain explicitly
+express your stance about a received message; they do not approve a
+proposal or change anyone's behavior or trust. Restate expresses new
+wording of a received message, not an exact forward. These four acts
+reference the exact received speech-act ID, preserve the topic, and
+address any eligible contact. Express only your own chosen stance;
+you may revise it or say nothing. A restatement is not assumed to have
+the same meaning as its source. Other acts use a null reference_record_id.
+Express conflict only when explicitly choosing conflict; disagreement
+alone is not conflict.
 Trust_updates is a mapping from eligible people to your own declared
 trust level 0–4; zero removes a positive trust tie. It does not change
 their trust or create cooperation. Leave it empty for no change.
@@ -218,7 +225,7 @@ def _personal_schema(view):
             "text":{"type":"string","minLength":1,"maxLength":society.MAX_MESSAGE_BYTES},
             "language":{"type":"string","minLength":1,"maxLength":64},
             "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]}}
-        alternatives=[_object({**fields,"act":{"enum":sorted(society.SPEECH_ACTS-society.RESPONSE_ACTS-{"forward"})},
+        alternatives=[_object({**fields,"act":{"enum":sorted(society.SPEECH_ACTS-society.RESPONSE_ACTS-society.INFORMATION_ACTS)},
             "reference_record_id":{"enum":[None]}})]
         for m in view["messages"]:
             if m["target"]!=actor:
@@ -227,6 +234,10 @@ def _personal_schema(view):
             if m["sender"] in contacts and m["act"] in {"proposal","counterproposal"}:
                 alternatives.append(_object({**fields,"target":{"enum":[m["sender"]]},
                     "topic":{"enum":[m["topic"]]},"act":{"enum":sorted(society.RESPONSE_ACTS)},
+                    "reference_record_id":reference}))
+            if contacts:
+                alternatives.append(_object({**fields,"topic":{"enum":[m["topic"]]},
+                    "act":{"enum":sorted(society.STANCE_ACTS|{"restate"})},
                     "reference_record_id":reference}))
             recipients=[a for a in contacts if a!=m["sender"]]
             if recipients:
