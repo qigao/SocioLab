@@ -8,7 +8,7 @@ from copy import deepcopy
 from hashlib import sha256
 from itertools import combinations
 
-from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS, INFORMATION_ACTS, STANCE_ACTS, NORM_CONDUCT_ACTS
+from .events import EventDataset, ingest_records, SPEECH_ACTS, RESPONSE_ACTS, INFORMATION_ACTS, STANCE_ACTS, NORM_CONDUCT_ACTS, NORM_PROPOSAL_ACTS, NORM_REFERENCE_ACTS
 from .snapshots import content_hash
 from .agent_state import SocietyState
 from . import agent_collectives as collectives
@@ -293,7 +293,7 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
             if (proposal["act"] not in {"proposal","counterproposal"} or
                     proposal["sender"]!=target or proposal["topic"]!=message["topic"]):
                 raise ValueError("response must address its exact received proposal and topic")
-        elif act in INFORMATION_ACTS | NORM_CONDUCT_ACTS:
+        elif act in INFORMATION_ACTS | NORM_REFERENCE_ACTS:
             if type(reply) is not str or reply not in received:
                 raise ValueError(f"{act} requires a received prior message")
             original=received[reply]
@@ -304,8 +304,11 @@ def _decision(value,actor,opportunities,neighbors,contacts,trust,memory,groups):
                 raise ValueError("information expression requires an exact received message and its topic")
             elif act=="restate" and message["text"]==original["text"]:
                 raise ValueError("restatement requires newly expressed content")
-            elif act in NORM_CONDUCT_ACTS and original["root_act"]!="norm_proposal":
-                raise ValueError("norm conduct report requires an exact received norm proposal")
+            elif act in NORM_REFERENCE_ACTS:
+                if original["root_act"] not in NORM_PROPOSAL_ACTS:
+                    raise ValueError("norm reference requires an exact received norm proposal")
+                if act=="norm_alternative" and message["text"]==original["text"]:
+                    raise ValueError("norm alternative requires newly expressed content")
         elif reply is not None:
             raise ValueError("unreferenced speech act cannot bind a prior message")
     updates=value["trust_updates"]

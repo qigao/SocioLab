@@ -1672,6 +1672,153 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("Norm conduct",render_society_html(report))
 
 
+    def test_explicit_norm_alternatives_support_and_relationship_evolution(self):
+        from sociolab import agent_society as society,agent_experiments as experiments,agent_llm as llm
+        from sociolab.agent_observer import SocietyObserver
+        from sociolab.agent_observer_html import render_society_html
+
+        actors="ABCDE"
+        original="Share all tools during collective work."
+        alternative="Let people reserve their own tools."
+        journal=society.initialize_society("fictional-norm-alternatives",
+            {a:{"behavior":0,"goal":"choose independently"} for a in actors},received_at=RECEIPT)
+        observer=SocietyObserver()
+        report=observer.refresh(journal)
+        journals=[journal]
+        bodies={}
+
+        def institution(dataset,tick,context):
+            return {"activity_type":"workshop","invited":list(actors),
+                "capacity":5,"resource_budget":5,"resource_per_attendee":1}
+
+        def personal(view):
+            actor,tick=view["actor"],view["tick"]
+            decision={"activity":view["opportunities"][0]["activity"],"behavior":view["behavior"],
+                "goal":view["goal"],"collaborate_with":[],"withdraw_from":[],"messages":[],
+                "trust_updates":{},"collective_proposal":None,"collective_responses":{},
+                "collective_motion":None,"collective_votes":{}}
+            def message(target,act,text,ref=None):
+                decision["messages"].append({"target":target,"act":act,"text":text,"language":"en",
+                    "topic":"workshop","reference_record_id":ref})
+            def received(sender,act,text=None):
+                return next(m["speech_act_record_id"] for m in view["messages"]
+                    if m["target"]==actor and m["sender"]==sender and m["act"]==act
+                    and (text is None or m["text"]==text))
+            if tick==1 and actor=="A":
+                message("B","norm_proposal",original)
+                message("B","statement","The workshop is open.")
+            if tick==1 and actor=="D":
+                message("E","norm_proposal",original)
+            if tick==2 and actor=="B":
+                self.assertIn("norm_alternative",json.dumps(llm._personal_schema(view)))
+                ref=received("A","norm_proposal")
+                message("C","forward",original,ref)
+                message("C","norm_alternative",alternative,ref)
+            if tick==3 and actor=="B":
+                message("A","endorse","I support sharing.",received("A","norm_proposal"))
+                decision["collaborate_with"]=["C"]
+            if tick==3 and actor=="C":
+                parent=received("B","forward",original)
+                other=received("B","norm_alternative")
+                message("D","forward",original,parent)
+                message("D","forward",alternative,other)
+                message("B","endorse","I support sharing.",parent)
+                message("B","disagree","I oppose reservations.",other)
+                decision["collaborate_with"]=["B"]
+            if tick==4 and actor=="C":
+                message("B","endorse","I also support reservations.",received("B","norm_alternative"))
+            if tick==4 and actor=="D":
+                message("C","endorse","I support reservations.",received("C","forward",alternative))
+                message("C","disagree","I oppose unrestricted sharing.",received("C","forward",original))
+                decision["collaborate_with"]=["B"]
+            if tick==4 and actor=="B":
+                decision["collaborate_with"]=["D"]
+                decision["trust_updates"]={"D":3}
+            if tick==5 and actor=="C":
+                message("B","disagree","I no longer support unrestricted sharing.",received("B","forward",original))
+            if tick==5 and actor=="B":
+                decision["withdraw_from"]=["D"]
+                decision["trust_updates"]={"D":0}
+            if tick==5 and actor=="D":
+                message("C","norm_followed","I reserved my tools.",received("C","forward",alternative))
+            return decision
+
+        for tick in range(1,7):
+            journal,audit,bodies=society.advance_society(journal,{"work":institution},
+                {a:personal for a in actors},bodies=bodies,received_at=LATER)
+            journals.append(journal)
+            report=observer.refresh(journal)
+            if tick==1:
+                def invalid(view):
+                    value=personal(view)
+                    statement=next(m for m in view["messages"] if m["act"]=="statement")
+                    value["messages"][-1]["reference_record_id"]=statement["speech_act_record_id"]
+                    return value
+                with self.assertRaisesRegex(ValueError,"exact received norm proposal"):
+                    society.advance_society(journal,{"work":institution},
+                        {a:invalid if a=="B" else personal for a in actors},bodies=bodies,received_at=LATER)
+        journal,audit,bodies=society.advance_population(journal,arrivals={},departures=["D"],
+            bodies=bodies,received_at=LATER)
+        report=observer.refresh(journal)
+        journals.append(journal)
+        frames=report["frames"]
+        def changes(tick):
+            return frames[tick]["phenomena"]["transitions"]["norm_alternative_changes"]
+        def pair(tick):
+            return frames[tick]["phenomena"]["state"]["norm_alternatives"][0]
+        self.assertEqual([len(changes(t)) for t in range(1,8)],[0,1,1,1,1,0,1])
+        root=next(m for m in frames[1]["speech_acts"] if m["act"]=="norm_proposal" and m["sender"]=="A")
+        other=next(m for m in frames[2]["speech_acts"] if m["act"]=="norm_alternative")
+        self.assertEqual(pair(2)["original"]["record_id"],root["speech_act_record_id"])
+        self.assertEqual(pair(2)["alternative"]["record_id"],other["speech_act_record_id"])
+        self.assertEqual(pair(3)["support_groups"]["original_only"],["B","C"])
+        self.assertEqual(pair(4)["support_groups"]["original_only"],["B"])
+        self.assertEqual(pair(4)["support_groups"]["both"],["C"])
+        self.assertEqual(pair(4)["support_groups"]["alternative_only"],["D"])
+        self.assertEqual(pair(4)["support_groups"]["no_definite_endorsement"],["A","E"])
+        self.assertTrue(any(e["layer"]=="cooperation" and e["source"]=="B" and e["target"]=="C"
+            and e["source_group"]=="original_only" and e["target_group"]=="both" for e in pair(4)["connections"]))
+        self.assertTrue(any(e["layer"]=="trust" and e["source"]=="B" and e["target"]=="D"
+            for e in pair(4)["connections"]))
+        self.assertEqual(pair(5)["support_groups"]["alternative_only"],["C","D"])
+        actual=changes(5)[0]["relationship_changes"]
+        self.assertEqual([(r["layer"],r["source"],r["target"],r["after"]) for r in actual],
+            [("cooperation","B","D",None),("trust","B","D",None)])
+        self.assertTrue(all(r["evidence_record_ids"] for r in actual))
+        self.assertEqual(changes(5)[0]["position_changes"][0]["actor"],"C")
+        self.assertEqual(frames[5]["phenomena"]["transitions"]["norm_conduct_feedback"][0]["report"]["norm"]["record_id"],
+            other["speech_act_record_id"])
+        self.assertEqual(pair(5),pair(6))
+        self.assertEqual(changes(7)[0]["population_departures"],["D"])
+        self.assertEqual(changes(7)[0]["relationship_changes"],[])
+        self.assertEqual(pair(7)["support_groups"]["alternative_only"],["C"])
+        self.assertEqual(SocietyObserver().refresh(journal),report)
+        self.assertNotIn(original,json.dumps(report))
+        self.assertNotIn(alternative,json.dumps(report))
+        candidate=next(p for p in experiments.discover_phenomena(journal)["candidates"]
+            if p["kind"]=="norm_alternative_changes" and p["tick"]==5)
+        selection={k:candidate[k] for k in ("tick","kind","index","anchor")}
+        case=experiments.select_phenomenon(journal,**selection)
+        self.assertEqual(case["before"],frames[0])
+        self.assertEqual(case["intermediate_frames"],frames[1:5])
+        self.assertEqual(case,experiments.select_phenomenon(journals[5],**selection))
+        fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
+            run_id="fictional-norm-alternative-fork",bodies=bodies)
+        self.assertEqual(fork.records,journals[0].records)
+        self.assertEqual(inherited,{})
+        self.assertFalse(lineage["future_source_records_inherited"])
+        forged=journal.to_dict()
+        statement=next(m for m in frames[1]["speech_acts"] if m["act"]=="statement")
+        row=next(r for r in forged["records"] if r["kind"]=="speech_act.observed"
+            and r["payload"]["act"]=="norm_alternative")
+        row["payload"]["reference_record_id"]=statement["speech_act_record_id"]
+        with self.assertRaisesRegex(ValueError,"exact received norm proposal"):
+            EventDataset.from_mapping(forged)
+        html=render_society_html(report)
+        self.assertIn("Explicit norm alternatives",html)
+        self.assertIn("Norm alternative evolution",html)
+
+
     def test_expressed_information_stances_restatement_and_revision(self):
         from sociolab import agent_llm as llm,agent_society as society,agent_experiments as experiments
         from sociolab.agent_observer import SocietyObserver

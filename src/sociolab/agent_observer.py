@@ -13,7 +13,7 @@ from .changes import _edge_changes
 from .events import EventDataset
 from .snapshots import content_hash
 
-SCHEMA="sociolab.agent-society-observation.v31"
+SCHEMA="sociolab.agent-society-observation.v32"
 MAX_TICKS=256
 LAYERS=("relation","trust","communication","conflict","interactions","participation")
 
@@ -379,7 +379,7 @@ def _information_observations(dataset,speech,previous,actors,network):
     roots={p["information_record_id"]:{"information_record_id":p["information_record_id"],
         "content_hash":p["content_hash"],"topic":p["topic"],
         "root_act":p["root_act"],"root_tick":p["root_tick"],"root_sender":p["root_sender"],
-        "receptions":[r for r in p["receptions"] if r["actor"] in active]}
+        "alternative_to":p["alternative_to"],"receptions":[r for r in p["receptions"] if r["actor"] in active]}
         for p in prior_profiles}
     relays=[]
     restatements=[]
@@ -395,7 +395,7 @@ def _information_observations(dataset,speech,previous,actors,network):
         root=roots.setdefault(key,{"information_record_id":key,
             "content_hash":content["content_hash"],"topic":interaction["topic"],
             "root_act":path[0]["act"],"root_tick":path[0]["tick"],"root_sender":path[0]["sender"],
-            "receptions":[]})
+            "alternative_to":None,"receptions":[]})
         first={r["actor"]:r for r in root["receptions"]}
         for hop in path:
             actor=hop["target"]
@@ -409,13 +409,17 @@ def _information_observations(dataset,speech,previous,actors,network):
         return key,content
     # A delivered explicit norm proposal is immediately observable, even
     # without a subsequent response. Other roots keep their existing rule.
-    relevant=[m for m in speech if m["act"] in society.INFORMATION_ACTS or m["act"]=="norm_proposal"]
+    relevant=[m for m in speech if m["act"] in society.INFORMATION_ACTS|society.NORM_PROPOSAL_ACTS]
     if relevant:
         by_id={r["record_id"]:r for r in dataset.records}
         for message in relevant:
             act=message["act"]
-            if act=="norm_proposal":
-                received(_relay_path(by_id,message["speech_act_record_id"]))
+            if act in society.NORM_PROPOSAL_ACTS:
+                key,_=received(_relay_path(by_id,message["speech_act_record_id"]))
+                if act=="norm_alternative":
+                    path=_relay_path(by_id,message["reference_record_id"])
+                    parent,_=received(path)
+                    roots[key]["alternative_to"]=parent
                 continue
             if act=="forward":
                 path=_relay_path(by_id,message["speech_act_record_id"])
@@ -754,6 +758,83 @@ def _organization_structure(frame,previous):
     return state,changes
 
 
+def _norm_alternatives(frame,previous):
+    """Compare explicitly linked proposals; never infer semantic incompatibility."""
+    state=frame["phenomena"]["state"]
+    profiles={p["information_record_id"]:p for p in state["information_profiles"]}
+    before={} if previous is None else {p["alternative"]["record_id"]:p
+        for p in previous["phenomena"]["state"]["norm_alternatives"]}
+    transitions=frame["phenomena"]["transitions"]
+    current=[]
+    changes=[]
+
+    def identity(profile):
+        return {"record_id":profile["information_record_id"],"sender":profile["root_sender"],
+            "tick":profile["root_tick"],"content_hash":profile["content_hash"]}
+
+    def positions(profile):
+        scope=next(s for s in profile["scopes"] if s["scope"]=="society")
+        return {actor:bucket for bucket,actors in scope["groups"].items() for actor in actors}
+
+    for key,alternative in sorted(profiles.items()):
+        if alternative["root_act"]!="norm_alternative":
+            continue
+        original=profiles[alternative["alternative_to"]]
+        a,b=positions(original),positions(alternative)
+        groups={k:[] for k in ("original_only","alternative_only","both","no_definite_endorsement")}
+        rows=[]
+        for actor in sorted(a):
+            group=("both" if a[actor]==b[actor]=="endorse" else
+                "original_only" if a[actor]=="endorse" else
+                "alternative_only" if b[actor]=="endorse" else "no_definite_endorsement")
+            groups[group].append(actor)
+            rows.append({"actor":actor,"original":a[actor],"alternative":b[actor],"support_group":group})
+        supporters={r["actor"]:r["support_group"] for r in rows
+            if r["support_group"]!="no_definite_endorsement"}
+        connections=[]
+        for layer,graph in (("cooperation","relation"),("trust","trust")):
+            for edge in frame["graphs"][graph]["edges"]:
+                source,target=edge["source"],edge["target"]
+                if source not in supporters or target not in supporters:
+                    continue
+                if layer=="cooperation":
+                    source,target=sorted((source,target))
+                connections.append({"layer":layer,"source":source,"target":target,
+                    "strength":edge["strength"],"source_group":supporters[source],
+                    "target_group":supporters[target]})
+        connections.sort(key=lambda e:(e["layer"],e["source"],e["target"]))
+        affiliations=[m for m in frame["organization_network"]["memberships"]
+            if m["person"] in supporters]
+        affiliations.sort(key=lambda m:(m["person"],m["organization"]))
+        value={"original":identity(original),"alternative":identity(alternative),
+            "positions":rows,"support_groups":groups,"connections":connections,
+            "supporter_affiliations":affiliations,
+            "meaning":"EXPRESSED_SUPPORT_AND_OBSERVED_RELATIONSHIPS_NOT_NORM_COMPATIBILITY"}
+        current.append(value)
+        prior=before.get(key)
+        if prior==value:
+            continue
+        old={} if prior is None else {r["actor"]:r for r in prior["positions"]}
+        new={r["actor"]:r for r in rows}
+        union=set(supporters)
+        if prior is not None:
+            union.update(r["actor"] for r in prior["positions"]
+                if r["support_group"]!="no_definite_endorsement")
+        changes.append({"original":value["original"],"alternative":value["alternative"],
+            "before":prior,"after":value,
+            "position_changes":[{"actor":actor,"before":old[actor],"after":new[actor]}
+                for actor in sorted(old.keys()&new.keys()) if old[actor]!=new[actor]],
+            "population_arrivals":sorted(new.keys()-old.keys()) if prior is not None else [],
+            "population_departures":sorted(old.keys()-new.keys()),
+            "relationship_changes":[r for r in transitions["relationship_changes"]
+                if {r["source"],r["target"]}<=union],
+            "stance_changes":[r for r in transitions["information_stance_changes"]
+                if r["information_record_id"] in {original["information_record_id"],key}],
+            "actor_evolution":[r for r in transitions["actor_evolution"] if r["actor"] in union],
+            "meaning":"OBSERVED_NORM_SUPPORT_AND_SOCIAL_CHANGE_NOT_ATTRIBUTED_EXCLUSION"})
+    return current,changes
+
+
 def _norm_conduct_feedback(dataset,history,frame):
     """Contextualize self-reported conduct and delivered social feedback.
 
@@ -865,6 +946,10 @@ def _frame(dataset,tick,records,history,replay):
         phenomena["transitions"]["organization_activity_feedback"]=_activity_feedback(previous,frame)
         phenomena["transitions"]["organization_pair_changes"]=_organization_pair_changes(previous,frame)
         phenomena["transitions"]["norm_conduct_feedback"]=_norm_conduct_feedback(dataset,history,frame)
+    alternatives,alternative_changes=_norm_alternatives(frame,previous)
+    phenomena["state"]["norm_alternatives"]=alternatives
+    if previous is not None:
+        phenomena["transitions"]["norm_alternative_changes"]=alternative_changes
     structures,structure_changes=_organization_structure(frame,previous)
     phenomena["state"]["organization_structure"]=structures
     if previous is not None:

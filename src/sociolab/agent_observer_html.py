@@ -136,7 +136,7 @@ const caseKinds=["component_splits","component_merges","articulation_gained","ar
  "goal_changes","relationship_changes","actor_coevolution","information_relays",
  "information_restatements","information_stance_changes","information_group_changes",
     "cooperation_circle_changes","organization_formations","organization_activity_feedback",
- "organization_pair_changes","organization_structure_changes","norm_conduct_feedback"];
+ "organization_pair_changes","organization_structure_changes","norm_conduct_feedback","norm_alternative_changes"];
 function selectCase(){
  const frame=frames[index], choice=$("case-select").value, link=$("case-link");
  if(comparison){link.hidden=true;$("case-command").textContent="Use the selected scenario journal and its anchored observation to study this change.";return}
@@ -181,6 +181,12 @@ function showPhenomena(frame){
    " · Bridges: "+(orgGroups(network.bridge_pairs)||"None")+
    " · Articulation: "+(network.articulation_organizations.map(id=>orgNames.get(id)).join(", ")||"None")]);
  }
+ for(const pair of state.norm_alternatives){
+  const support=Object.entries(pair.support_groups).map(([k,v])=>k.replaceAll("_"," ")+": "+(v.join(", ")||"None")).join(" · ");
+  tableRow(body,["Explicit norm alternatives",pair.original.record_id+" / "+pair.alternative.record_id+
+   " · "+support+" · Actual supporter relations: "+JSON.stringify(pair.connections)+
+   " · Expressed positions, not inferred incompatibility"]);
+ }
  tableRow(body,["Articulation points",state.articulation_points.join(", ")||"None"]);
  tableRow(body,["Bridge ties",groups(state.bridges)||"None"]);
  tableRow(body,["Isolates",state.isolated_actors.join(", ")||"None"]);
@@ -219,11 +225,19 @@ function showPhenomena(frame){
    (item.before?item.before.stances.join(" + "):"Not previously expressed")+" → "+item.after.stances.join(" + ")+" · "+item.information_record_id]);
   for(const item of change.information_group_changes){
    const pairs=rows=>rows.map(p=>p.join(" / ")).join(", ")||"None";
-   tableRow(body,[(item.root_act==="norm_proposal"?"Norm expression change":"Group expression change")+" · "+item.information_record_id+" · "+(item.organization??"Society"),
+   tableRow(body,[(["norm_proposal","norm_alternative"].includes(item.root_act)?"Norm expression change":"Group expression change")+" · "+item.information_record_id+" · "+(item.organization??"Society"),
     "Converged: "+pairs(item.converged_pairs)+" · Diverged: "+pairs(item.diverged_pairs)+
     " · Roster +"+item.members_added.join(", ")+" / −"+item.members_removed.join(", ")+
     " · Unanimous expression: "+(item.before?.unanimous_expressed_stance??"None")+
     " → "+(item.after?.unanimous_expressed_stance??"None")]);
+  }
+  for(const item of change.norm_alternative_changes){
+   tableRow(body,["Norm alternative evolution",item.original.record_id+" / "+item.alternative.record_id+
+    " · Support: "+JSON.stringify(item.after.support_groups)+
+    " · Position changes: "+JSON.stringify(item.position_changes)+
+    " · Actual relationship changes: "+JSON.stringify(item.relationship_changes)+
+    " · Population +"+item.population_arrivals.join(", ")+" / −"+item.population_departures.join(", ")+
+    " · Not evidence of causal exclusion"]);
   }
   for(const item of change.norm_conduct_feedback){
    const report=item.report, action=report.message, conduct=report.conduct;
@@ -288,7 +302,7 @@ function showInformationProfiles(frame){
  for(const p of frame.phenomena.state.information_profiles){
   for(const s of p.scopes){
    const g=s.groups;
-   const root=p.root_act==="norm_proposal"?"Norm proposal by "+p.root_sender+" at T"+p.root_tick+" · ":"";
+   const root=["norm_proposal","norm_alternative"].includes(p.root_act)?(p.root_act==="norm_alternative"?"Norm alternative to "+p.alternative_to+" by ":"Norm proposal by ")+p.root_sender+" at T"+p.root_tick+" · ":"";
    tableRow(body,[root+(p.topic??"Unspecified topic")+" · "+p.information_record_id+" · "+
     (s.scope==="society"?"Society":names.get(s.organization)+" ("+s.organization+")"),
     s.members.join(", "),g.endorse.join(", ")||"—",g.disagree.join(", ")||"—",

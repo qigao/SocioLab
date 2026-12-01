@@ -45,10 +45,15 @@ not yourself. Every message declares its act: statement, proposal,
 accept, reject, counterproposal, conflict, forward, endorse, disagree,
 uncertain, restate, or norm_proposal. A norm_proposal explicitly suggests a
 shared expectation of conduct, not a binding rule, and uses a null
-reference_record_id. Other people may forward, endorse, disagree with,
+reference_record_id. Use norm_alternative to explicitly propose a different
+expectation in response to a received norm proposal or its exact forward.
+Use new wording and preserve the topic and exact received reference.
+An alternative is a distinct norm proposal, not automatic rejection of
+the earlier norm. People may support either, both, or neither.
+Other people may forward, endorse, disagree with,
 express uncertainty about or restate its actual received message. Use norm_followed or norm_violated
 only to report your own conduct in the preceding committed round, referring
-to a norm_proposal actually received directly or by exact forwarding, with
+to a norm_proposal or norm_alternative actually received directly or by exact forwarding, with
 its original topic. These are self-reports, not verified compliance. You may
 endorse, disagree with, or express uncertainty about a received conduct
 report; this is your expressed social feedback, not proof about the conduct. No
@@ -235,7 +240,7 @@ def _personal_schema(view):
             "text":{"type":"string","minLength":1,"maxLength":society.MAX_MESSAGE_BYTES},
             "language":{"type":"string","minLength":1,"maxLength":64},
             "topic":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]}}
-        alternatives=[_object({**fields,"act":{"enum":sorted(society.SPEECH_ACTS-society.RESPONSE_ACTS-society.INFORMATION_ACTS-society.NORM_CONDUCT_ACTS)},
+        alternatives=[_object({**fields,"act":{"enum":sorted(society.SPEECH_ACTS-society.RESPONSE_ACTS-society.INFORMATION_ACTS-society.NORM_REFERENCE_ACTS)},
             "reference_record_id":{"enum":[None]}})]
         for m in view["messages"]:
             if m["target"]!=actor:
@@ -249,9 +254,9 @@ def _personal_schema(view):
                 alternatives.append(_object({**fields,"topic":{"enum":[m["topic"]]},
                     "act":{"enum":sorted(society.STANCE_ACTS|{"restate"})},
                     "reference_record_id":reference}))
-            if contacts and m["root_act"]=="norm_proposal":
+            if contacts and m["root_act"] in society.NORM_PROPOSAL_ACTS:
                 alternatives.append(_object({**fields,"topic":{"enum":[m["topic"]]},
-                    "act":{"enum":sorted(society.NORM_CONDUCT_ACTS)},"reference_record_id":reference}))
+                    "act":{"enum":sorted(society.NORM_REFERENCE_ACTS)},"reference_record_id":reference}))
             recipients=[a for a in contacts if a!=m["sender"]]
             if recipients:
                 alternatives.append(_object({"target":{"enum":recipients},
