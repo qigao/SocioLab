@@ -5612,6 +5612,61 @@ class AgentSocietyTest(unittest.TestCase):
                     "norm_alternative_changes":transitions["norm_alternative_changes"],
                     "norm_institutionalization_changes":transitions["norm_institutionalization_changes"],
                     "norm_organization_diffusion_changes":transitions["norm_organization_diffusion_changes"]})
+            # The existing historical pair case now follows the observed
+            # cohort into other affiliations, with exact prior receipt
+            # evidence. Use T15 when both original groups were formed.
+            pair_ids=sorted(n["id"] for n in before_negotiation["organization_network"]["nodes"]
+                if n["status"]=="formed")
+            reconstruction_interval=experiments.select_phenomenon(artifact["journal"],tick=29,
+                kind="organization_sequence",index=list(combinations(pair_ids,2)).index(tuple(memberships)),
+                anchor=branch["frames"][-1]["journal_hash"],start_tick=15)
+            selected_steps=reconstruction_interval["observation"]["steps"]
+            selected_frames=[reconstruction_interval["before"],*reconstruction_interval["intermediate_frames"],
+                reconstruction_interval["after"]]
+            self.assertEqual([s["tick"] for s in selected_steps],list(range(15,30)))
+            for step,frame in zip(selected_steps,selected_frames):
+                scope=set(step["historical_members"])
+                self.assertEqual(step["other_member_affiliations"],[
+                    m for m in frame["organization_network"]["memberships"]
+                    if m["person"] in scope and m["organization"] not in memberships])
+                if frame["tick"]==15:
+                    self.assertEqual(step["other_member_membership_changes"],[])
+                    self.assertEqual(step["other_member_formation_refs"],[])
+                    self.assertEqual(step["other_member_norm_exposures"],[])
+                    continue
+                transitions=frame["phenomena"]["transitions"]
+                self.assertEqual(step["other_member_membership_changes"],[
+                    m for m in transitions["organization_membership_changes"]
+                    if m["person"] in scope and m["organization"] not in memberships])
+                self.assertEqual([r["transition_index"] for r in step["other_member_formation_refs"]],
+                    [i for i,f in enumerate(transitions["organization_formations"])
+                        if f["organization"] not in memberships and scope.intersection(f["founders"])])
+                for ref in step["other_member_formation_refs"]:
+                    f=transitions["organization_formations"][ref["transition_index"]]
+                    self.assertEqual((ref["organization"],ref["founders"],ref["proposal_record_id"]),
+                        (f["organization"],f["founders"],f["proposal_record_id"]))
+                expected=[{"transition_index":i,"norm_record_id":r["norm"]["record_id"],**e}
+                    for i,r in enumerate(transitions["norm_organization_diffusion_changes"])
+                    for e in r["membership_exposure"]
+                    if e["person"] in scope and e["organization"] not in memberships]
+                self.assertEqual(step["other_member_norm_exposures"],expected)
+            # CI #233's realized CE formation, not a prescribed policy
+            # outcome: C brings earlier receipts from the dissolved groups.
+            final=selected_steps[-1]
+            self.assertEqual(final["historical_members"],["A","C","D"])
+            self.assertEqual(final["former_members"],["A","C","D"])
+            formed=next(r for r in final["other_member_formation_refs"]
+                if r["organization"]=="agent:28:21")
+            self.assertEqual(formed["founders"],["C","E"])
+            self.assertTrue(any(m["person"]=="C" and m["organization"]==formed["organization"]
+                for m in final["other_member_affiliations"]))
+            exposures=[e for e in final["other_member_norm_exposures"]
+                if e["organization"]==formed["organization"]]
+            self.assertEqual([(e["person"],e["norm_record_id"],e["receipt"]["tick"]) for e in exposures],
+                [("C","agent:10:23",10),("C","agent:18:22",18)])
+            self.assertEqual(final["member_relationships"]["cooperation"],[])
+            html=render_society_html(SocietyObserver().refresh(artifact["journal"]))
+            self.assertIn("Other affiliations and prior norm receipts",html)
             reconstruction_branches.append({"run_id":artifact["run_id"],
                 "journal_hash":artifact["journal"].content_hash,"steps":rows})
         reconstruction_study={"actual_model_inference":False,

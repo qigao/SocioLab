@@ -11,7 +11,7 @@ from .agent_observer import MAX_TICKS,SocietyObserver
 from .events import EventDataset
 from .snapshots import content_hash
 
-CASE="sociolab.society-phenomenon-case.v20"
+CASE="sociolab.society-phenomenon-case.v21"
 FORK="sociolab.society-experiment-fork.v11"
 KINDS=("component_splits","component_merges","articulation_gained",
     "articulation_lost","isolated_gained","isolated_lost","behavior_changes",
@@ -114,6 +114,27 @@ def _organization_sequence(frames,start,tick,index):
         member_relationships={layer:[r for r in frame["graphs"][graph]["edges"]
             if scope.intersection((r["source"],r["target"]))]
             for layer,graph in (("cooperation","relation"),("trust","trust"))}
+        # Follow actual affiliations of the observed cohort beyond the
+        # selected pair. Do not enlarge it with every new co-member, and
+        # do not infer an organizational successor from a shared person.
+        other_affiliations=[m for m in network["memberships"]
+            if m["person"] in scope and m["organization"] not in pair]
+        other_membership_changes=[] if change is None else [
+            m for m in change["organization_membership_changes"]
+            if m["person"] in scope and m["organization"] not in pair]
+        other_formation_refs=[] if change is None else [
+            {"transition_index":i,"organization":f["organization"],"founders":f["founders"],
+                "proposal_record_id":f["proposal_record_id"]}
+            for i,f in enumerate(change["organization_formations"])
+            if f["organization"] not in pair and scope.intersection(f["founders"])]
+        # The canonical diffusion transition records a prior receipt
+        # carried into an actual membership. It is not evidence that the
+        # new group received, endorsed or authorized that norm.
+        other_norm_exposures=[] if change is None else [
+            {"transition_index":i,"norm_record_id":row["norm"]["record_id"],**exposure}
+            for i,row in enumerate(change["norm_organization_diffusion_changes"])
+            for exposure in row["membership_exposure"]
+            if exposure["person"] in scope and exposure["organization"] not in pair]
         governance=[]
         if change is not None:
             prior={g["proposal_record_id"]:g for g in frames[frame["tick"]-1]["collectives"]}
@@ -152,6 +173,10 @@ def _organization_sequence(frames,start,tick,index):
             "historical_members":sorted(scope),"former_members":sorted((scope-members)&people),
             "personal":[p for p in frame["personal"] if p["actor"] in scope],
             "member_relationships":member_relationships,
+            "other_member_affiliations":other_affiliations,
+            "other_member_membership_changes":other_membership_changes,
+            "other_member_formation_refs":other_formation_refs,
+            "other_member_norm_exposures":other_norm_exposures,
             "pair_change":None if change is None else next((row for row in change["organization_pair_changes"]
                 if row["organizations"]==pair),None),
             "member_evolution":[] if change is None else [s for s in change["actor_evolution"]
