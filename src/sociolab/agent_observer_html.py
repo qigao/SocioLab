@@ -411,7 +411,7 @@ function showOrganizationSequence(frame){
  }
  const pair=pairs[select.selectedIndex], key=JSON.stringify(pair), match=row=>JSON.stringify(row.organizations)===key;
  const historicalMembers=new Set(),partyMembers=new Map(pair.map(id=>[id,new Set()]));
- let previousAgreements=new Map(),previousFormal=new Map();
+ let previousAgreements=new Map(),previousFormal=new Map(),previousConnectivity=new Map();
  for(const f of interval){
   const active=new Set(f.personal.map(p=>p.actor));
   const groups=pair.map(id=>{
@@ -527,13 +527,23 @@ function showOrganizationSequence(frame){
    if(change&&JSON.stringify(old)!==JSON.stringify(row))formalChanges.push({kind,identity,before:old??null,after:row});
   }
   previousFormal=currentFormal;
-  const structure=Object.fromEntries(Object.entries(f.phenomena.state.organization_structure).map(([layer,s])=>
-   [layer,{components:s.components.filter(r=>r.members.some(id=>pair.includes(id))),
-    isolated_organizations:s.isolated_organizations.filter(id=>pair.includes(id))}]));
+  const structure=Object.fromEntries(Object.entries(f.phenomena.state.organization_structure).map(([layer,s])=>{
+   const components=s.components.filter(r=>r.members.some(id=>pair.includes(id)));
+   const connectivity=groups.some(g=>g.status!=="formed")?"inactive":
+    components.some(r=>r.ties.some(t=>JSON.stringify(t)===key))?"direct":
+    components.some(r=>pair.every(id=>r.members.includes(id)))?"indirect":"disconnected";
+   const previous=previousConnectivity.get(layer);
+   previousConnectivity.set(layer,connectivity);
+   const indices=(change?.organization_structure_changes??[]).flatMap((r,i)=>
+    r.layer===layer&&[...r.before,...r.after].some(c=>c.members.some(id=>pair.includes(id)))?[i]:[]);
+   return [layer,{components,isolated_organizations:s.isolated_organizations.filter(id=>pair.includes(id)),
+    connectivity,connectivity_change:!change||previous===connectivity?null:{before:previous,after:connectivity},
+    structure_transition_indices:indices}];
+  }));
   const formalContext="Stances: "+JSON.stringify(formal.stances)+" · Alliances: "+JSON.stringify(formal.alliances)+
    " · Joint authorizations, reservations and actual charges: "+JSON.stringify(formal.joint_activities)+
    " · Cumulative settled transfers: "+JSON.stringify(formal.resource_flows)+
-   " · Observed changes: "+JSON.stringify(formalChanges)+" · Independent network projections: "+JSON.stringify(structure);
+   " · Observed changes: "+JSON.stringify(formalChanges)+" · Independent network projections (direct, indirect, disconnected, inactive): "+JSON.stringify(structure);
   const shared=groups[0].members.filter(a=>groups[1].members.includes(a));
   const leftOnly=groups[0].members.filter(a=>!groups[1].members.includes(a));
   const rightOnly=groups[1].members.filter(a=>!groups[0].members.includes(a));
