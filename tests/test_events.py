@@ -1037,7 +1037,7 @@ class AgentSocietyTest(unittest.TestCase):
                         "--port",str(server.server_port),"--model",alias,"--model-file",str(model)]),0)
                 summary=json.loads(output.getvalue())
                 journal=load_event_dataset(destination/"society.json")
-                private=json.loads((destination/"private-run.json").read_text(encoding="utf-8"))
+                private=json.loads((destination/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
                 self.assertEqual(summary["completed_rounds"],3)
                 self.assertEqual(summary["journal_hash"],journal.content_hash)
                 self.assertEqual(private["journal_hash"],journal.content_hash)
@@ -1109,7 +1109,7 @@ class AgentSocietyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"exceeded declared institutional limits"):
                     llm.run_local_society_directory(configuration,provider,rejected)
                 retained=load_event_dataset(rejected/"society.json")
-                retained_evidence=json.loads((rejected/"private-run.json").read_text(encoding="utf-8"))
+                retained_evidence=json.loads((rejected/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),1)
                 self.assertEqual(len(retained_evidence["rounds"]),1)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
@@ -1119,7 +1119,7 @@ class AgentSocietyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"invalid personal collaborate_with decision"):
                     llm.run_local_society_directory(configuration,provider,rejected)
                 retained=load_event_dataset(rejected/"society.json")
-                retained_evidence=json.loads((rejected/"private-run.json").read_text(encoding="utf-8"))
+                retained_evidence=json.loads((rejected/"checkpoint.json").read_text(encoding="utf-8"))["evidence"]
                 self.assertEqual(max(r["occurred_at"] for r in retained.records),2)
                 self.assertEqual(len(retained_evidence["rounds"]),2)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)

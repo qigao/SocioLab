@@ -298,6 +298,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_run.add_argument("--port", type=int, required=True)
     society_run.add_argument("--model", required=True, help="local server model alias")
     society_run.add_argument("--model-file", required=True, help="absolute operator-declared GGUF path")
+    society_run.add_argument("--steps", type=int, help="pause after this many committed rounds")
+    society_resume = society_actions.add_parser("resume", help="continue a verified private society checkpoint")
+    society_resume.add_argument("output_directory")
+    society_resume.add_argument("--port", type=int, required=True)
+    society_resume.add_argument("--model", required=True)
+    society_resume.add_argument("--model-file", required=True)
+    society_resume.add_argument("--steps", type=int, help="pause after this many further committed rounds")
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -548,12 +555,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 from .agent_observer_live import serve_society
                 serve_society(args.dataset,port=args.port)
                 return 0
-            if args.action == "run":
+            if args.action in {"run","resume"}:
                 from .agent_llm import LocalSocietyChat,run_local_society_directory
-                with Path(args.configuration).open(encoding="utf-8") as stream:
-                    configuration=json.load(stream,object_pairs_hook=unique_object)
+                configuration=None
+                if args.action=="run":
+                    with Path(args.configuration).open(encoding="utf-8") as stream:
+                        configuration=json.load(stream,object_pairs_hook=unique_object)
                 report=run_local_society_directory(configuration,
-                    LocalSocietyChat(args.port,args.model,args.model_file),args.output_directory)
+                    LocalSocietyChat(args.port,args.model,args.model_file),args.output_directory,
+                    steps=args.steps,resume=args.action=="resume")
                 print(json.dumps(report,ensure_ascii=False,sort_keys=True))
                 return 0
             dataset = load_event_dataset(args.dataset)
