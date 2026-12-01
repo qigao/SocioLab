@@ -1264,3 +1264,68 @@ No new production engine, observer schema, storage, evaluation model,
 dependency or CI workflow. The external ceilings and fixed roster remain
 study constraints; adaptive environment and population are not exercised
 in these continuations. Actual LLM runs are a separate research condition.
+
+## S3f.18: Researcher selection from open longitudinal observations
+
+Source: [CI #251](https://github.com/qigao/SocioLab/actions/runs/46647504043)
+at HEAD `430b07f1c82f0cb79aa0026b08bd631ee471ad16`,
+[artifact 15488837164](https://github.com/qigao/SocioLab/actions/runs/46647504043/artifacts/15488837164).
+Historical comparison hash:
+`sha256:5631e8dbe02f84354a4061466a660ddd40f3455e4450a2924594f11f08cf58be`.
+Both runs start with A-E and E-F cooperation and two formed organizations.
+The following observations come from the actual committed T54–T70
+trajectories, not scheduled interventions or expected outcomes.
+
+Seed 27 (journal
+`sha256:4484dbc5c4b698c675cbc1cc4cd77292d84e513bcea11a71b5e35be630de50b4`):
+C forwards the carried alternative agent:43:34 to F at T60
+(agent:60:24); A forwards its earlier receipt to B at T64
+(agent:64:21). The latter chain is E→C→A→B, with the original
+and intermediate records retained. C-F dissolves at T62; the new A-E
+organization forms at T59 and dissolves at T64. E-F independently
+adopts a different norm (agent:24:15) at T66 through motion agent:65:25,
+then dissolves at T68. A-C cooperation returns at T66, and a distinct
+A-C organization agent:68:21 forms at T69. At T70 there are five
+cooperation edges, D-E and A-C organizations, 75 norm roots and four
+observed recipients of the carried alternative. No authority for that
+alternative has been established in this interval.
+
+Seed 71 (journal
+`sha256:1fb7fc0ae7e8b65b214932f3a181b35268a10815d5986fbf7200cf97fdabbcca`):
+C-F's linked alternative proposal agent:57:28 is cancelled on
+membership loss at T58. A-E forms at T58, adopts a different norm
+(agent:48:35, motion agent:65:35) at T66 even as A-E cooperation
+disappears, and dissolves at T68. The carried alternative's subsequent
+motion agent:67:32 is cancelled on that dissolution. At T66 two
+distinct organizations agent:65:32 and agent:65:33 form with the
+same B/C roster; one dissolves at T68, while the other remains.
+Their identical membership is not evidence of identical institutional
+identity or an automatic merger. A-E cooperation returns at T69
+after organizational dissolution. D-F forms at T68 and adopts norm
+agent:61:19 at T70. At T70 there are three cooperation edges,
+B-C and D-F organizations, 74 norm roots and two observed recipients
+of the carried alternative.
+
+The two histories are independent seeded simulations. Counts describe
+observations, not scores, and neither seed is a superior policy.
+The decisions remain based on narrow fixture preferences, not actual
+LLM inference or empirical causal evidence.
+
+Use existing case selection after execution to retain observed
+multi-hop carried-norm relays, distinct same-roster organization
+pairs with later asymmetric survival, and actual norm authority
+intervals where they occur. Do not require any of these to emerge.
+The existing autonomous-observed-cases.json artifact groups the
+ordinary case objects by their actual source run; each has the
+exact frame anchor and source dataset identity. A case may contain
+earlier inherited context. No new discovery API, observer schema,
+state owner or evaluation model.
+
+Enable existing anchored case and interval CLI commands in the
+offline scenario comparison workbench. They refer to the currently
+selected Detail scenario journal (replace the example path with
+the matching manifest entry), not the parent journal. Keep live
+links disabled for comparison, and do not present the shared
+baseline as a new post-fork transition. Pair choices show exact
+organization IDs as well as names. No new storage, dependency,
+decision policy or CI workflow.
