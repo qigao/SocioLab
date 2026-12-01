@@ -4069,6 +4069,15 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(pair_steps[32]["formal_cooperation"]["joint_activities"],joint(32))
         self.assertEqual(pair_steps[32]["formal_cooperation"]["resource_flows"],[])
         self.assertEqual(pair_steps[32]["member_relationships"]["cooperation"],frames[32]["graphs"]["relation"]["edges"])
+        self.assertEqual(pair_steps[13]["pair_connection_changes"],[])
+        connection,=pair_steps[14]["pair_connection_changes"]
+        self.assertEqual((connection["layer"],connection["source"],connection["target"]),("cooperation","A","C"))
+        self.assertIsNone(connection["before_edge"])
+        self.assertIsNone(connection["before_context"])
+        self.assertEqual(connection["after_edge"],frames[14]["graphs"]["relation"]["edges"][0])
+        self.assertEqual(connection["relationship_change"],next(r for r in
+            frames[14]["phenomena"]["transitions"]["relationship_changes"]
+            if (r["layer"],r["source"],r["target"])==("cooperation","A","C")))
         fork,inherited,lineage=experiments.fork_phenomenon_experiment(journal,case,
             run_id="fictional-joint-activity-feedback-fork",bodies=bodies)
         self.assertEqual(fork.records,journal.records[:frames[13]["receipt_cutoff"]])
@@ -7623,6 +7632,23 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(steps[10]["member_evolution"],[])
         self.assertEqual(steps[12]["pair_context"],joined["after"])
         self.assertEqual(steps[12]["pair_change"],joined)
+        self.assertEqual(steps[10]["pair_connection_changes"],[])
+        self.assertEqual(steps[14]["pair_connection_changes"],[])
+        def actual_trust(tick):
+            return next(e for e in frames[tick]["graphs"]["trust"]["edges"]
+                if (e["source"],e["target"])==("A","C"))
+        for tick in (12,13,21):
+            row,=steps[tick]["pair_connection_changes"]
+            self.assertEqual((row["layer"],row["source"],row["target"]),("trust","A","C"))
+            self.assertEqual(row["before_edge"],actual_trust(tick-1))
+            self.assertEqual(row["after_edge"],actual_trust(tick))
+            self.assertEqual(row["before_edge"]["strength"],row["after_edge"]["strength"])
+            self.assertIsNone(row["relationship_change"])
+            self.assertTrue(row["membership_changes"])
+        self.assertIsNone(steps[12]["pair_connection_changes"][0]["before_context"])
+        self.assertEqual(steps[12]["pair_connection_changes"][0]["after_context"],trust)
+        self.assertEqual(steps[13]["pair_connection_changes"][0]["before_context"],trust)
+        self.assertIsNone(steps[21]["pair_connection_changes"][0]["after_context"])
         self.assertTrue(any(s["actor"]=="C" and s["personal_changes"]["behavior"]["after"]==2
             for s in steps[12]["member_evolution"]))
         self.assertIsNone(steps[14]["pair_change"])
@@ -7654,6 +7680,7 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertIn("Organization pair evolution",html)
         self.assertIn("Organization pair evolution sequence",html)
         self.assertIn("Former members of this organization",html)
+        self.assertIn("Personal ties and changing organization context",html)
         self.assertIn("--kind organization_sequence",html)
         summary={"actual_model_inference":False,"ticks":[f["tick"] for f in frames],
             "studio_members":[group(t,"studio")["members"] for t in range(1,23)],
