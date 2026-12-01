@@ -5522,7 +5522,108 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"D initiates an offer or abstains; independent votes and local response policies",
             "branches":negotiation_branches}
         print("AGENT_WORKSPACE_NEGOTIATION_STUDY_JSON="+json.dumps(negotiation_study,sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case]
+        # S3f.8: the realized offer branch loses CD at T21 and AD at T22.
+        # Select that last dissolution; independently reexecute T22 with
+        # the same policies, then vary only D's existing trust toward C.
+        reconstruction_source=negotiation_artifacts[0]["journal"]
+        reconstruction_source_hash=reconstruction_source.content_hash
+        historical_frames=negotiation_comparison["scenarios"][0]["frames"]
+        at21,at22=historical_frames[-2:]
+        self.assertEqual((at21["tick"],at22["tick"]),(21,22))
+        selected=next(i for i,row in enumerate(at22["phenomena"]["transitions"]["organization_changes"])
+            if row["kind"]=="organization_status" and row["identity"]==group_id
+            and row["before"]=="formed" and row["after"]=="dissolved")
+        reconstruction_case=experiments.select_phenomenon(reconstruction_source,tick=22,
+            kind="organization_changes",index=selected,anchor=at22["journal_hash"])
+        self.assertEqual(reconstruction_case["before"],at21)
+        cohort={"A","C","D"}
+        original_ids={g["proposal_record_id"] for g in at22["collectives"]}
+        def reconstruction_scenario(withdraw):
+            spec=negotiation_scenario(True)
+            spec["run_id"]="workspace-reconstruction-"+("withdraw" if withdraw else "retain")
+            spec["description"]=("D withdraws existing directed trust toward C" if withdraw else
+                "D makes no update to existing directed trust toward C") + " at T23 after dissolution"
+            original=spec["personal_policies"]["D"]
+            def personal(view):
+                value=original(view)
+                if view["tick"]==23:
+                    self.assertEqual(view["trust"]["C"],2)
+                    value["trust_updates"].pop("C",None)
+                    if withdraw:
+                        value["trust_updates"]["C"]=0
+                return value
+            spec["personal_policies"]["D"]=personal
+            return spec
+        reconstruction_rounds=8
+        reconstruction_artifacts,reconstruction_comparison=experiments.run_phenomenon_scenarios(
+            reconstruction_source,reconstruction_case,bodies=negotiation_artifacts[0]["bodies"],
+            scenarios=[reconstruction_scenario(False),reconstruction_scenario(True)],
+            rounds=reconstruction_rounds,received_at=LATER)
+        reconstruction_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")}
+            for a in reconstruction_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(reconstruction_source,reconstruction_case,
+            scenarios=reconstruction_saved,rounds=reconstruction_rounds),reconstruction_comparison)
+        self.assertEqual(reconstruction_source.content_hash,reconstruction_source_hash)
+        reconstruction_branches=[]
+        for withdraw,artifact,branch in zip((False,True),reconstruction_artifacts,
+                reconstruction_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],at21["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:at21["receipt_cutoff"]],
+                reconstruction_source.records[:at21["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            self.assertEqual([frame["tick"] for frame in branch["frames"]],list(range(21,30)))
+            # The common reexecuted round must reproduce the observed
+            # structural starting point; it is not inherited future data.
+            replay22=branch["frames"][1]
+            def old_groups(frame):
+                return {g["proposal_record_id"]:(g["status"],g["members"],g["treasury"])
+                    for g in frame["collectives"] if g["proposal_record_id"] in memberships}
+            self.assertEqual(old_groups(replay22),old_groups(at22))
+            self.assertTrue(all(status=="dissolved" for status,_,_ in old_groups(replay22).values()))
+            for layer in ("relation","trust"):
+                def edge_values(frame):
+                    return [(e["source"],e["target"],e["strength"])
+                        for e in frame["graphs"][layer]["edges"]]
+                self.assertEqual(edge_values(replay22),edge_values(at22))
+            at23=branch["frames"][2]
+            dc=[e["strength"] for e in at23["graphs"]["trust"]["edges"]
+                if e["source"]=="D" and e["target"]=="C"]
+            self.assertEqual(dc,[] if withdraw else [2])
+            rows=[]
+            for frame in branch["frames"][1:]:
+                transitions=frame["phenomena"]["transitions"]
+                # Observe actual social state, not a reconstructed successor
+                # identity or a required recovery of the original groups.
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "personal":[p for p in frame["personal"] if p["actor"] in cohort],
+                    "cooperation":[e for e in frame["graphs"]["relation"]["edges"]
+                        if {e["source"],e["target"]}&cohort],
+                    "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
+                        if {e["source"],e["target"]}&cohort],
+                    "former_organizations":[g for g in frame["collectives"]
+                        if g["proposal_record_id"] in memberships],
+                    "new_organizations":[g for g in frame["collectives"]
+                        if g["proposal_record_id"] not in original_ids],
+                    "organization_changes":transitions["organization_changes"],
+                    "membership_changes":transitions["organization_membership_changes"],
+                    "organization_formations":transitions["organization_formations"],
+                    "norm_group_changes":transitions["information_group_changes"],
+                    "norm_stance_changes":transitions["information_stance_changes"],
+                    "norm_alternative_changes":transitions["norm_alternative_changes"],
+                    "norm_institutionalization_changes":transitions["norm_institutionalization_changes"],
+                    "norm_organization_diffusion_changes":transitions["norm_organization_diffusion_changes"]})
+            reconstruction_branches.append({"run_id":artifact["run_id"],
+                "journal_hash":artifact["journal"].content_hash,"steps":rows})
+        reconstruction_study={"actual_model_inference":False,
+            "source_journal_hash":reconstruction_source_hash,
+            "source_prefix_hash":at21["journal_hash"],"source_dissolution_anchor":at22["journal_hash"],
+            "case_hash":reconstruction_case["case_hash"],"comparison_hash":reconstruction_comparison["comparison_hash"],
+            "former_members":sorted(cohort),"former_organizations":memberships,
+            "fixed_external_ceilings":ceilings,"intervention_tick":23,
+            "intervention":"D retains or withdraws its existing trust toward C; no imposed cooperation, membership or norm",
+            "branches":reconstruction_branches}
+        print("AGENT_WORKSPACE_RECONSTRUCTION_STUDY_JSON="+json.dumps(reconstruction_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -5587,6 +5688,25 @@ class AgentSocietyTest(unittest.TestCase):
             (root/"negotiation-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":7,"scenarios":manifest},
                 sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("reconstruction-case.json",reconstruction_case),
+                    ("reconstruction-study.json",reconstruction_study),
+                    ("reconstruction-comparison.json",reconstruction_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"reconstruction-comparison.html").write_text(
+                render_society_html(reconstruction_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in reconstruction_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"reconstruction-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":reconstruction_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
     def test_shared_prefix_divergence_preserves_branch_local_identities(self):

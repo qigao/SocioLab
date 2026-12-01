@@ -780,3 +780,43 @@ new change events. The same workbench displays these records. Validate
 against the realized negotiation and existing bilateral acceptance,
 termination, unfunded, rejection and membership-cancellation fixture.
 No new state owner, persistence, model evaluation or resource mechanism.
+
+## S3f.8: Social reconstruction after organizational dissolution
+
+Source: [CI #231](https://github.com/qigao/SocioLab/actions/runs/46624887637)
+at HEAD `2a84d82829b8c1fd2c7346dce22b825cc3b57ccb`. The actual offer
+branch journal ends at T22 with hash
+`sha256:a3eae80292d292833d0ce41c3d7bc04fd6c9346b0455f3d4707cffcf3b69ecbf`.
+At T21 C-D is dissolved, the agreement has terminated, and A-D is still
+formed; D cooperates with F. At T22 A-D has dissolved, both treasuries
+are frozen, and D has no cooperation edges. Directed trust D to C remains
+at strength 2 (evidence agent:15:30), and C to D remains at strength 2
+(evidence agent:17:31).
+
+Select the actual T22 organization_status transition through the existing
+organization_changes case. Both independent continuations start at the
+exact T21 prefix
+`sha256:96b3c403006db93bdf858ce1cb4b15368fd3ee3cae87944ce8dae02944851e94`.
+They reexecute T22 with the same negotiation/reactive policies rather than
+inheriting the parent's future records. Check the realized starting
+organization, treasury and personal relation/trust state against the
+source. At T23 only D's existing declared trust toward C is varied:
+retain it by making no update, or withdraw it with strength zero.
+The existing trust contract permits updating one's previously declared
+trust without a new shared activity. All subsequent behavior, cooperation,
+membership, organizational proposals and norm expressions are reactive,
+with the earlier fixed external ceilings and matched per-role, subject
+and tick seeds. Both branches execute eight rounds through T29.
+
+Retain incident personal relations for the historical A/C/D cohort, old
+organizations and newly proposed organizations with their own IDs,
+actual formation and membership transitions, and observed information
+and norm changes with exact frame anchors. Do not infer an organizational
+successor from roster overlap, count new organizations as recovery of
+dissolved ones, prescribe a reconstructed network, or evaluate policies.
+The existing comparison, CLI, replay and HTML remain the primary
+observation contracts. Keep the reconstruction case, study, comparison,
+HTML, manifest and branch journals in the existing artifact directory.
+The parent for replay is workspace-negotiation-offer.json. This is one
+seeded simulated experiment, not actual LLM inference or a causal finding.
+No production engine, persistence, observer schema or CI workflow changes.
