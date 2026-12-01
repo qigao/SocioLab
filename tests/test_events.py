@@ -6236,7 +6236,162 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"E expresses an alternative to the earlier norm or remains silent; C may independently propose a revision",
             "branches":revision_branches}
         print("AGENT_WORKSPACE_CONDUCT_REVISION_STUDY_JSON="+json.dumps(revision_study,sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case,revision_case]
+        # S3f.15: CI #245 observes the alternative norm after C-E
+        # dissolution, in C's other affiliations, but not received by A.
+        # Select C's actual T49 expression change and replay that round.
+        diffusion_source=revision_artifacts[0]["journal"]
+        diffusion_source_hash=diffusion_source.content_hash
+        diffusion_frames={f["tick"]:f for f in revision_comparison["scenarios"][0]["frames"]}
+        carried_root=revision_branches[0]["alternative_record_id"]
+        destination_id="agent:40:29"
+        source_profile=next(p for p in diffusion_frames[49]["phenomena"]["state"]["information_profiles"]
+            if p["information_record_id"]==carried_root)
+        source_scope=next(s for s in source_profile["scopes"] if s["organization"]==destination_id)
+        self.assertEqual(source_scope["members"],["A","C"])
+        self.assertIn("C",source_scope["groups"]["uncertain"])
+        self.assertIn("A",source_scope["groups"]["no_observed_receipt"])
+        stance_index=next(i for i,r in enumerate(diffusion_frames[49]["phenomena"]["transitions"]["information_stance_changes"])
+            if r["actor"]=="C" and r["information_record_id"]==carried_root)
+        diffusion_case=experiments.select_phenomenon(diffusion_source,tick=49,
+            kind="information_stance_changes",index=stance_index,anchor=diffusion_frames[49]["journal_hash"])
+        self.assertEqual(diffusion_case["before"],diffusion_frames[48])
+        def diffusion_scenario(forward):
+            spec=revision_scenario(True)
+            spec["run_id"]="workspace-post-dissolution-norm-"+("forward" if forward else "silent")
+            spec["description"]="C forwards the carried alternative to A at T50" if forward else "C sends no message at T50"
+            original_c=spec["personal_policies"]["C"]
+            original_a=spec["personal_policies"]["A"]
+            def personal_c(view):
+                value=original_c(view)
+                if view["tick"]==50:
+                    self.assertIn("A",view["contacts"])
+                    self.assertTrue(any(g["proposal_record_id"]==destination_id and g["status"]=="formed"
+                        for g in view["collectives"]))
+                    self.assertFalse(any(g["proposal_record_id"]==ce_id for g in view["collectives"]))
+                    receipt=next(m for m in view["messages"] if m["target"]=="C"
+                        and m["speech_act_record_id"]==carried_root)
+                    value["messages"]=[{"target":"A","act":"forward","text":receipt["text"],
+                        "language":receipt["language"],"topic":receipt["topic"],
+                        "reference_record_id":carried_root}] if forward else []
+                return value
+            def personal_a(view):
+                value=original_a(view)
+                if view["tick"]>50:
+                    receipt=next((m for m in view["messages"] if m["target"]=="A"
+                        and m["sender"]=="C" and m["act"]=="forward"
+                        and m["reference_record_id"]==carried_root),None)
+                    group=next((g for g in view["collectives"] if g["proposal_record_id"]==destination_id
+                        and g["can_propose_motion"]),None)
+                    # The receiving organization must authorize its own
+                    # proposal. Keep its current activity approval rule.
+                    if (receipt is not None and group is not None
+                            and value["collective_motion"] is None
+                            and not any(m["kind"]=="constitution"
+                                and m["terms"]["norm_reference_record_id"]==receipt["speech_act_record_id"]
+                                for m in group["motions"])):
+                        value["collective_motion"]={"proposal_record_id":destination_id,"kind":"constitution",
+                            "terms":{"charter":receipt["text"],"activity_rule":group["activity_rule"],
+                                "norm_reference_record_id":receipt["speech_act_record_id"]}}
+                return value
+            spec["personal_policies"]["C"]=personal_c
+            spec["personal_policies"]["A"]=personal_a
+            return spec
+        diffusion_rounds=8
+        diffusion_artifacts,diffusion_comparison=experiments.run_phenomenon_scenarios(
+            diffusion_source,diffusion_case,bodies=revision_artifacts[0]["bodies"],
+            scenarios=[diffusion_scenario(True),diffusion_scenario(False)],rounds=diffusion_rounds,received_at=LATER)
+        diffusion_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in diffusion_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(diffusion_source,diffusion_case,
+            scenarios=diffusion_saved,rounds=diffusion_rounds),diffusion_comparison)
+        self.assertEqual(diffusion_source.content_hash,diffusion_source_hash)
+        diffusion_branches=[]
+        for forward,artifact,branch in zip((True,False),diffusion_artifacts,diffusion_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],diffusion_frames[48]["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:diffusion_frames[48]["receipt_cutoff"]],
+                diffusion_source.records[:diffusion_frames[48]["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            frames={f["tick"]:f for f in branch["frames"]}
+            self.assertEqual(sorted(frames),list(range(48,57)))
+            replay49=next(p for p in frames[49]["phenomena"]["state"]["information_profiles"]
+                if p["information_record_id"]==carried_root)
+            self.assertEqual(replay49["receptions"],source_profile["receptions"])
+            self.assertEqual(next(s for s in replay49["scopes"] if s["organization"]==destination_id),source_scope)
+            delivered=[m for m in frames[50]["speech_acts"] if m["sender"]=="C" and m["target"]=="A"
+                and m["act"]=="forward" and m["reference_record_id"]==carried_root]
+            self.assertEqual(len(delivered),int(forward))
+            receipt_id=delivered[0]["speech_act_record_id"] if forward else None
+            if forward:
+                relay=next(r for r in frames[50]["phenomena"]["transitions"]["information_relays"]
+                    if r["path"][-1]["speech_act_record_id"]==receipt_id)
+                self.assertEqual(relay["root_speech_act_record_id"],carried_root)
+                self.assertEqual([r["speech_act_record_id"] for r in relay["path"]],[carried_root,receipt_id])
+            end_roots=sorted(p["information_record_id"] for p in frames[56]["phenomena"]["state"]["information_profiles"]
+                if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+            interval=experiments.select_phenomenon(artifact["journal"],tick=56,kind="norm_sequence",
+                index=end_roots.index(carried_root),anchor=frames[56]["journal_hash"],start_tick=48)
+            rows=[]
+            for step in interval["observation"]["steps"]:
+                frame=frames[step["tick"]]
+                state=frame["phenomena"]["state"]
+                groups={g["proposal_record_id"]:g for g in frame["collectives"]}
+                old,destination=groups[ce_id],groups[destination_id]
+                self.assertEqual(old["status"],"dissolved")
+                institutions=[r for r in state["norm_institutionalizations"]
+                    if r["norm"]["record_id"]==carried_root]
+                self.assertTrue(all(not r["governing"] for r in institutions if r["organization"]==ce_id))
+                for record in institutions:
+                    if record["organization"]!=destination_id:
+                        continue
+                    self.assertIsNotNone(receipt_id)
+                    self.assertEqual(record["proposer"],"A")
+                    self.assertEqual(record["norm"]["received_record_id"],receipt_id)
+                    self.assertTrue(all(v["resource_units"]==0 for v in record["votes"].values()))
+                    if record["approved_tick"] is not None:
+                        self.assertEqual(set(record["votes"]),set(record["electorate"]))
+                        self.assertTrue(all(v["approve"] for v in record["votes"].values()))
+                    self.assertEqual(record["governing"],destination["status"]=="formed"
+                        and destination["constitution_record_id"]==record["motion_record_id"])
+                profile=step["profile"]
+                if frame["tick"]==50:
+                    self.assertEqual("A" in {r["actor"] for r in profile["receptions"]},forward)
+                transitions=frame["phenomena"]["transitions"] if frame["tick"]>48 else None
+                rows.append({"tick":frame["tick"],"anchor":frame["journal_hash"],
+                    "receipts":profile["receptions"],"scopes":profile["scopes"],
+                    "delivered_norm_record_ids":step["delivered_norm_record_ids"],"expressions":step["expressions"],
+                    "diffusion_changes":step["diffusion_changes"],"institutional_changes":step["institutional_changes"],
+                    "linked_norm_pairs":step["linked_norm_pairs"],"institutions":institutions,
+                    "destination":{"status":destination["status"],"members":destination["members"],
+                        "constitution_record_id":destination["constitution_record_id"],"motions":destination["motions"]},
+                    "affiliations":[m for m in frame["organization_network"]["memberships"] if m["person"] in ("A","C","E")],
+                    "personal":[p for p in frame["personal"] if p["actor"] in ("A","C","E")],
+                    "cooperation":[e for e in frame["graphs"]["relation"]["edges"]
+                        if {"A","C","E"}.intersection((e["source"],e["target"]))],
+                    "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
+                        if {"A","C","E"}.intersection((e["source"],e["target"]))],
+                    "activity_feedback":[] if transitions is None else [r for r in transitions["organization_activity_feedback"]
+                        if destination_id in r["execution"]["organizations"]]})
+            diffusion_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                "forwarded_record_id":receipt_id,"authority_intervals":interval["observation"]["authority_intervals"],
+                "steps":rows})
+        diffusion_study={"actual_model_inference":False,"source_journal_hash":diffusion_source_hash,
+            "source_prefix_hash":diffusion_frames[48]["journal_hash"],"source_stance_anchor":diffusion_frames[49]["journal_hash"],
+            "case_hash":diffusion_case["case_hash"],"comparison_hash":diffusion_comparison["comparison_hash"],
+            "dissolved_organization":ce_id,"destination":destination_id,"root":carried_root,
+            "intervention_tick":50,"fixed_external_ceilings":ceilings,
+            "intervention":"C forwards the exact carried alternative to A or sends no message; A may independently propose a revision",
+            "branches":diffusion_branches}
+        # Keep detailed evidence in the artifact. The CI log gives only
+        # a compact actual trajectory, avoiding repeated full snapshots.
+        print("AGENT_WORKSPACE_POST_DISSOLUTION_NORM_JSON="+json.dumps({
+            **{k:v for k,v in diffusion_study.items() if k!="branches"},
+            "branches":[{"run_id":b["run_id"],"journal_hash":b["journal_hash"],
+                "forwarded_record_id":b["forwarded_record_id"],"authority_intervals":b["authority_intervals"],
+                "steps":[{"tick":s["tick"],"anchor":s["anchor"],"receipts":s["receipts"],
+                    "expressions":s["expressions"],"destination":s["destination"],"affiliations":s["affiliations"],
+                    "personal":s["personal"],"cooperation":s["cooperation"],
+                    "activities":[{"phase":r["phase"],"execution":r["execution"]} for r in s["activity_feedback"]]}
+                    for s in b["steps"]]} for b in diffusion_branches]},sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case,revision_case,diffusion_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -6395,6 +6550,25 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"conduct-revision-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":revision_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("post-dissolution-norm-case.json",diffusion_case),
+                    ("post-dissolution-norm-study.json",diffusion_study),
+                    ("post-dissolution-norm-comparison.json",diffusion_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"post-dissolution-norm-comparison.html").write_text(
+                render_society_html(diffusion_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in diffusion_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"post-dissolution-norm-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":diffusion_rounds,
                 "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
