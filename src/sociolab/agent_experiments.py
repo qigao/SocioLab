@@ -995,16 +995,17 @@ def run_phenomenon_scenarios(dataset,case,*,bodies,scenarios,rounds,received_at=
         run_id=scenario["run_id"]
         journal,lineage=_fork_prefix(prior,case,run_id)
         inherited=_inherited_bodies(prior,lineage,bodies)
-        observer=SocietyObserver()
-        observer.refresh(journal)
-        replay=observer._replay.fork()
+        # No intermediate observation is published by this offline API.
+        # The decision resolver advances its own replay; materialize the
+        # complete read-only report once after the final committed round.
+        replay=society.SocietyReplay()
         audits=[]
         for _ in range(rounds):
             journal,audit,inherited=society.advance_society(journal,scenario["social_policies"],
                 scenario["personal_policies"],bodies=inherited,received_at=received_at,
                 organization_policy=scenario["organization_policy"],_replay=replay)
-            report=observer.refresh(journal)
             audits.append(audit)
+        report=SocietyObserver().refresh(journal)
         observed.append(_scenario_observation(scenario["description"],lineage,report,rounds))
         artifacts.append({"run_id":run_id,"description":scenario["description"],
             "journal":journal,"bodies":inherited,"lineage":lineage,"audits":audits})
