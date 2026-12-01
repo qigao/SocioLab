@@ -893,3 +893,42 @@ heads do not reconstruct frames. The private evidence columns and message
 body table are never selected by that read path. Long-term memory selection,
 more efficient in-memory replay and horizons beyond 255 rounds are separate
 work. Journal and evidence formats are unchanged; the database schema is v1.
+
+
+### S2b.6d.2b — scoped long-term experience recall
+
+LLM configuration/run v20 requires memory_recall with max_items (0–12)
+and max_bytes (0–8192 UTF-8 serialized item bytes); both zero explicitly
+disable archival retrieval for a controlled experiment. memory_ticks
+remains the short-term window. The example enables 6 items / 4096 bytes.
+No previous config adapter is retained.
+
+A derived RecallIndex consumes each committed receipt suffix once and
+is reconstructed deterministically on resume. It indexes own attribute
+changes (not repeated unchanged state), attendance outcomes with exact
+activity context, actual interactions, own trust declarations and
+cooperation changes, own collective proposals/responses/votes, and exact
+sent/received messages. Organization recall includes its recorded proposals,
+membership responses, motions, strategy recommendations and executed
+activity outcomes, not members' private language or goals. External
+institution recall includes its own offer/decline and aggregate attendance
+outcomes. Recorded proposals/advice/votes are labeled as their original
+event types, not inferred successful actions. No other person's memory
+is retrieved and no summary is invented. Only records strictly older than
+the recent window are eligible. Match exact current related identities and
+Unicode lexical terms from the current goal/charter/context and visible
+opportunities (including Han bigrams). Rank matching records by identity
+and lexical overlap, then newest receipt; skip oversized items intact.
+No semantic embedding or model scoring is performed. Context limits
+remain fail-fast, and archival retrieval never broadens action eligibility.
+
+Each personal, departure, social and organization call receives its
+scoped long_term_memory with candidate/selection counts, budget and
+source record IDs. Private inference traces retain the retrieval policy,
+query hash, exact selected IDs and archive hash. The personal JSON schema
+can reference a retrieved older received proposal only if the existing
+contact constraints permit it; the canonical resolver still validates
+the original message and action. Population and environment admission
+roles continue to see aggregate observations, never private memory.
+The existing journal and SQLite store remain authoritative, with no
+separate persistent memory database or inference-backed summary.

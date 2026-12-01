@@ -1014,7 +1014,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.send_header("Content-Length",str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-        configuration={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"llm-fictional-fixture","rounds":3,
+        configuration={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"population":{"mode":"scheduled","schedule":{}},"run_id":"llm-fictional-fixture","rounds":3,
             "organization_advisor":True,"memory_ticks":1,"environment":{"mode":"scheduled","agenda":["A shared room is available.",None,"The room is available again."]},
             "personal_agents":{"A":{"behavior":0,"goal":"find cooperation","persona":"A-private-persona"},
                 "B":{"behavior":0,"goal":"B-private-goal","persona":"B-private-persona"}},
@@ -2349,7 +2349,7 @@ class AgentSocietyTest(unittest.TestCase):
                 return value,{"role":role,"subject":subject,"tick":tick,
                     "decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-organizational-strategy",
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-organizational-strategy",
             "rounds":23,"organization_advisor":True,"memory_ticks":3,"environment":{"mode":"scheduled","agenda":[None]*23},
             "personal_agents":{a:{"behavior":0,"goal":"choose independently","persona":"fictional participant"}
                 for a in actors},
@@ -2559,7 +2559,7 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-organizational-delegation","rounds":31,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-organizational-delegation","rounds":31,
             "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*31},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
@@ -2784,7 +2784,7 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-delegated-bilateral-cooperation","rounds":22,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-delegated-bilateral-cooperation","rounds":22,
             "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*22},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
@@ -3030,7 +3030,7 @@ class AgentSocietyTest(unittest.TestCase):
                     raise AssertionError(role)
                 return value,{"role":role,"subject":subject,"tick":tick,"decision_hash":content_hash(value)}
 
-        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-multilateral-organization-negotiation","rounds":22,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"population":{"mode":"scheduled","schedule":{}},"run_id":"fictional-multilateral-organization-negotiation","rounds":22,
             "organization_advisor":True,"memory_ticks":2,"environment":{"mode":"scheduled","agenda":[None]*22},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
                 for a in actors},"social_agents":{"discussion":{"charter":"founding discussion",
@@ -3212,7 +3212,7 @@ class AgentSocietyTest(unittest.TestCase):
                 if {"personal_agents","persona","member_goals","messages","future_agenda"}&set(view):
                     raise AssertionError("environment saw private or future agent inputs")
 
-        config={"schema":llm.CONFIG,"population":{"mode":"scheduled","schedule":{}},"run_id":"reactive-environment-discovery","rounds":6,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"population":{"mode":"scheduled","schedule":{}},"run_id":"reactive-environment-discovery","rounds":6,
             "organization_advisor":True,"memory_ticks":2,
             "environment":{"mode":"adaptive","charter":"Open shared space when prior attendance permits"},
             "personal_agents":{a:{"behavior":0,"goal":"choose voluntarily","persona":"fictional participant"}
@@ -3631,7 +3631,7 @@ class AgentSocietyTest(unittest.TestCase):
                 value["collective_votes"]={ids[0]:{"approve":True,"resource_units":2 if tick==4 else 0}}
             return value
 
-        config={"schema":llm.CONFIG,"run_id":"fictional-dynamic-population","rounds":18,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"run_id":"fictional-dynamic-population","rounds":18,
             "organization_advisor":True,"memory_ticks":16,
             "environment":{"mode":"scheduled","agenda":[None]*18},
             "population":{"mode":"scheduled","schedule":{"10":{"arrivals":{"E":{"behavior":3,"goal":"new participant",
@@ -3840,7 +3840,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertNotIn("B",view["contacts"])
             return value
 
-        config={"schema":llm.CONFIG,"run_id":"reactive-autonomous-population","rounds":12,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"run_id":"reactive-autonomous-population","rounds":12,
             "organization_advisor":True,"memory_ticks":12,
             "environment":{"mode":"scheduled","agenda":[None]*12},
             "population":{"mode":"adaptive","charter":"Consider entry after observed organization formation",
@@ -4014,7 +4014,7 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(view["messages"],[])
             return value
 
-        config={"schema":llm.CONFIG,"run_id":"fictional-resumable-society","rounds":36,
+        config={"schema":llm.CONFIG,"memory_recall":{"max_items":0,"max_bytes":0},"run_id":"fictional-resumable-society","rounds":36,
             "organization_advisor":True,"memory_ticks":8,
             "environment":{"mode":"scheduled","agenda":[None]*36},
             "population":{"mode":"scheduled","schedule":{"35":{

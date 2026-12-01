@@ -180,7 +180,7 @@ class RecallIndex:
                 selected.append(item)
         value={"policy":POLICY,"older_than_tick":start,"candidate_count":len(candidates),
             "selected_count":len(selected),"omitted_count":len(candidates)-len(selected),
-            "item_bytes":_size(selected),"budget":dict(budget),"items":deepcopy(selected)}
+            "item_bytes":_size(selected) if selected else 0,"budget":dict(budget),"items":deepcopy(selected)}
         trace={"policy":POLICY,"older_than_tick":start,"query_hash":content_hash({
             "terms":sorted(terms),"related":sorted(peers)}),
             "record_ids":[r for item in selected for r in item["record_ids"]],
