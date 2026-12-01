@@ -6038,7 +6038,144 @@ class AgentSocietyTest(unittest.TestCase):
             "intervention":"E approves or rejects; both runs use the same current-charter-sensitive activity preference",
             "branches":feedback_branches}
         print("AGENT_WORKSPACE_CHARTER_FEEDBACK_STUDY_JSON="+json.dumps(feedback_study,sort_keys=True),flush=True)
-        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case]
+        # S3f.13 follows CI #241's realized joint attendance without
+        # cooperation. A new expressed alternative is a local research
+        # intervention, not a change to the committed constitution.
+        revision_source=feedback_artifacts[0]["journal"]
+        revision_source_hash=revision_source.content_hash
+        revision_frames={f["tick"]:f for f in feedback_comparison["scenarios"][0]["frames"]}
+        execution_index=next(i for i,r in enumerate(revision_frames[42]["phenomena"]["transitions"]["organization_activity_feedback"])
+            if r["phase"]=="execution" and ce_id in r["execution"]["organizations"])
+        revision_case=experiments.select_phenomenon(revision_source,tick=42,
+            kind="organization_activity_feedback",index=execution_index,anchor=revision_frames[42]["journal_hash"])
+        self.assertEqual(revision_case["before"],revision_frames[41])
+        observed_execution=revision_case["observation"]["execution"]
+        self.assertEqual(observed_execution["attended"],["C","E"])
+        self.assertEqual(observed_execution["cooperation_actions"],[])
+        alternative_text="Members may choose independent resource work and meet only when useful."
+        def revision_scenario(express):
+            spec=feedback_scenario(True)
+            spec["run_id"]="workspace-conduct-revision-"+("alternative" if express else "silent")
+            spec["description"]="E expresses an alternative after joint attendance" if express else "E remains silent after joint attendance"
+            original_e=spec["personal_policies"]["E"]
+            original_c=spec["personal_policies"]["C"]
+            def personal_e(view):
+                value=original_e(view)
+                if view["tick"]==43:
+                    group=next(g for g in view["collectives"] if g["proposal_record_id"]==ce_id)
+                    self.assertEqual(group["constitution_record_id"],motion_id)
+                    self.assertTrue(any(m["motion_record_id"]==observed_execution["authority_record_id"]
+                        and m["status"]=="executed" for m in group["motions"]))
+                    self.assertNotIn("C",view["neighbors"])
+                    self.assertIn("C",view["contacts"])
+                    receipt=next(m for m in view["messages"] if m["target"]=="E"
+                        and m["sender"]=="C" and m["act"]=="forward"
+                        and m["reference_record_id"]==transfer_root)
+                    value["messages"]=[{"target":"C","act":"norm_alternative",
+                        "text":alternative_text,"language":receipt["language"],"topic":receipt["topic"],
+                        "reference_record_id":receipt["speech_act_record_id"]}] if express else []
+                return value
+            def personal_c(view):
+                value=original_c(view)
+                if view["tick"]>43:
+                    receipt=next((m for m in view["messages"] if m["target"]=="C"
+                        and m["sender"]=="E" and m["act"]=="norm_alternative"
+                        and m["text"]==alternative_text),None)
+                    group=next((g for g in view["collectives"] if g["proposal_record_id"]==ce_id
+                        and g["can_propose_motion"]),None)
+                    # Independent proposal only if the local policy has
+                    # no competing motion. Votes remain independently sampled.
+                    if (receipt is not None and group is not None
+                            and value["collective_motion"] is None
+                            and not any(m["kind"]=="constitution"
+                                and m["terms"]["norm_reference_record_id"]==receipt["speech_act_record_id"]
+                                for m in group["motions"])):
+                        value["collective_motion"]={"proposal_record_id":ce_id,"kind":"constitution",
+                            "terms":{"charter":alternative_text,"activity_rule":"unanimous",
+                                "norm_reference_record_id":receipt["speech_act_record_id"]}}
+                return value
+            spec["personal_policies"]["E"]=personal_e
+            spec["personal_policies"]["C"]=personal_c
+            return spec
+        revision_rounds=8
+        revision_artifacts,revision_comparison=experiments.run_phenomenon_scenarios(
+            revision_source,revision_case,bodies=feedback_artifacts[0]["bodies"],
+            scenarios=[revision_scenario(True),revision_scenario(False)],
+            rounds=revision_rounds,received_at=LATER)
+        revision_saved=[{k:a[k] for k in ("run_id","description","journal","lineage")} for a in revision_artifacts]
+        self.assertEqual(experiments.compare_phenomenon_scenarios(revision_source,revision_case,
+            scenarios=revision_saved,rounds=revision_rounds),revision_comparison)
+        self.assertEqual(revision_source.content_hash,revision_source_hash)
+        revision_branches=[]
+        for express,artifact,branch in zip((True,False),revision_artifacts,revision_comparison["scenarios"]):
+            self.assertEqual(artifact["lineage"]["source_prefix_hash"],revision_frames[41]["journal_hash"])
+            self.assertEqual(artifact["journal"].records[:revision_frames[41]["receipt_cutoff"]],
+                revision_source.records[:revision_frames[41]["receipt_cutoff"]])
+            self.assertFalse(artifact["lineage"]["future_source_records_inherited"])
+            frames={f["tick"]:f for f in branch["frames"]}
+            self.assertEqual(sorted(frames),list(range(41,50)))
+            execution=next(r["execution"] for r in frames[42]["phenomena"]["transitions"]["organization_activity_feedback"]
+                if r["phase"]=="execution" and ce_id in r["execution"]["organizations"])
+            for key in ("authority_record_id","activity_type","attended","resource_used","cooperation_actions"):
+                self.assertEqual(execution[key],observed_execution[key])
+            alternatives=[m for m in frames[43]["speech_acts"] if m["sender"]=="E"
+                and m["target"]=="C" and m["act"]=="norm_alternative"]
+            self.assertEqual(len(alternatives),int(express))
+            alternative_id=alternatives[0]["speech_act_record_id"] if alternatives else None
+            if express:
+                # The forward is in the inherited journal, outside this
+                # aligned interval; the new profile links the original root.
+                profile=next(p for p in frames[43]["phenomena"]["state"]["information_profiles"]
+                    if p["information_record_id"]==alternative_id)
+                self.assertEqual(profile["alternative_to"],transfer_root)
+                self.assertIn("C",{r["actor"] for r in profile["receptions"]})
+            roots=sorted(p["information_record_id"] for p in frames[49]["phenomena"]["state"]["information_profiles"]
+                if p["root_act"] in society.NORM_PROPOSAL_ACTS)
+            original_interval=experiments.select_phenomenon(artifact["journal"],tick=49,kind="norm_sequence",
+                index=roots.index(transfer_root),anchor=frames[49]["journal_hash"],start_tick=41)
+            alternative_interval=experiments.select_phenomenon(artifact["journal"],tick=49,kind="norm_sequence",
+                index=roots.index(alternative_id),anchor=frames[49]["journal_hash"],start_tick=41) if express else None
+            rows=[]
+            for tick,frame in sorted(frames.items()):
+                group=next(g for g in frame["collectives"] if g["proposal_record_id"]==ce_id)
+                state=frame["phenomena"]["state"]
+                institutions=[r for r in state["norm_institutionalizations"] if r["organization"]==ce_id]
+                revisions=[r for r in institutions if alternative_id is not None and r["norm"]["record_id"]==alternative_id]
+                for record in revisions:
+                    self.assertEqual(record["proposer"],"C")
+                    self.assertEqual(record["norm"]["received_record_id"],alternative_id)
+                    self.assertTrue(all(v["resource_units"]==0 for v in record["votes"].values()))
+                    if record["approved_tick"] is not None:
+                        self.assertEqual(set(record["votes"]),set(record["electorate"]))
+                        self.assertTrue(all(v["approve"] for v in record["votes"].values()))
+                    self.assertEqual(record["governing"],group["status"]=="formed"
+                        and group["constitution_record_id"]==record["motion_record_id"])
+                transitions=frame["phenomena"]["transitions"] if tick>41 else None
+                rows.append({"tick":tick,"anchor":frame["journal_hash"],"organization":group,
+                    "norm_institutionalizations":institutions,
+                    "norm_profiles":[p for p in state["information_profiles"]
+                        if p["information_record_id"] in (transfer_root,alternative_id)],
+                    "activity_feedback":[] if transitions is None else [r for r in transitions["organization_activity_feedback"]
+                        if ce_id in r["execution"]["organizations"]],
+                    "personal":[p for p in frame["personal"] if p["actor"] in ("C","E")],
+                    "cooperation":[e for e in frame["graphs"]["relation"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))],
+                    "directed_trust":[e for e in frame["graphs"]["trust"]["edges"]
+                        if {"C","E"}.intersection((e["source"],e["target"]))]})
+            revision_branches.append({"run_id":artifact["run_id"],"journal_hash":artifact["journal"].content_hash,
+                "alternative_record_id":alternative_id,
+                "original_authority_intervals":original_interval["observation"]["authority_intervals"],
+                "alternative_authority_intervals":[] if alternative_interval is None else alternative_interval["observation"]["authority_intervals"],
+                "steps":rows})
+        revision_study={"actual_model_inference":False,"source_journal_hash":revision_source_hash,
+            "source_prefix_hash":revision_frames[41]["journal_hash"],"source_execution_anchor":revision_frames[42]["journal_hash"],
+            "case_hash":revision_case["case_hash"],"comparison_hash":revision_comparison["comparison_hash"],
+            "organization":ce_id,"original_root":transfer_root,"source_execution":observed_execution,
+            "intervention_tick":43,"fixed_external_ceilings":ceilings,
+            "intervention":"E expresses an alternative to the earlier norm or remains silent; C may independently propose a revision",
+            "branches":revision_branches}
+        print("AGENT_WORKSPACE_CONDUCT_REVISION_STUDY_JSON="+json.dumps(revision_study,sort_keys=True),flush=True)
+        cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case,revision_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
             "journal_hash":journal.content_hash,"observer_report_hash":report["report_hash"],
             "catalog_hash":catalog["catalog_hash"],"ticks":[f["tick"] for f in published],
@@ -6178,6 +6315,25 @@ class AgentSocietyTest(unittest.TestCase):
                     "journal":name,"lineage":artifact["lineage"]})
             (root/"charter-feedback-manifest.json").write_text(json.dumps({
                 "schema":"sociolab.society-scenario-manifest.v1","rounds":feedback_rounds,
+                "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+            for name,value in (("conduct-revision-case.json",revision_case),
+                    ("conduct-revision-study.json",revision_study),
+                    ("conduct-revision-comparison.json",revision_comparison)):
+                (root/name).write_text(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                    indent=2,allow_nan=False)+"\n",encoding="utf-8")
+            (root/"conduct-revision-comparison.html").write_text(
+                render_society_html(revision_comparison),encoding="utf-8")
+            manifest=[]
+            for artifact in revision_artifacts:
+                name=artifact["run_id"]+".json"
+                (root/name).write_text(json.dumps(artifact["journal"].to_dict(),sort_keys=True,
+                    ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+                manifest.append({"run_id":artifact["run_id"],"description":artifact["description"],
+                    "journal":name,"lineage":artifact["lineage"]})
+            (root/"conduct-revision-manifest.json").write_text(json.dumps({
+                "schema":"sociolab.society-scenario-manifest.v1","rounds":revision_rounds,
                 "scenarios":manifest},sort_keys=True,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
