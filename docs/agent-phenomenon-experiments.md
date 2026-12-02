@@ -1800,3 +1800,12 @@ Start from the T54–T86 continuations validated by [native CI #295](https://git
 For each dissolution that ends a governing norm, follow its exact information identity and the last formed roster from the preceding committed round through T86. Retain the former members’ observed receipt evidence, latest delivered expressions, actual affiliations, mutual cooperation and directed trust. Include any committed delivery of that root in the follow-up and resolve the ended motion and its authority interval to the dissolution anchor. A later authorization requires a governing interval for the exact same root beginning after dissolution in a different organization. An interval already in force or beginning in the dissolution round remains visible with its own timing.
 
 Link existing subsequent formation cases that overlap the former roster and retain those organizations’ independently authorized norms with their exact information and motion identities. Reuse the canonical norm sequence, the formation cases and `autonomous-study.json`. Empty lists record the absence of that kind of evidence within the simulated observation window. Acceptance verifies the source anchors and actual transitions across both seeds.
+
+
+## S3f.37: Cross-seed observations of long-run social evolution
+
+Reuse the T54 prefix and T86 horizon validated in [native CI #297](https://github.com/qigao/SocioLab/actions/runs/46776459425). Retain seeds 27 and 71 and add seeds 101 and 149, fixed before execution. All four continuations use the same state-reactive decision rules, fixed roster and external ceilings. Replay every retained journal independently from the common prefix.
+
+In `autonomous-study.json`, add one outcome row per seed. Retain the last cooperation partition, every consecutive interval of whole-population cooperation connectivity, the count of new organizations and their observed survival through T86, and actual norm adoptions. For dissolutions that ended a governing norm, count cases with a former member’s recorded receipt at T86 and cases with a subsequent authorization of that exact norm by another organization. A row carries its own journal and frame anchors. The full observations retain the underlying authorities, actors and transitions within each branch.
+
+The four seeds show sensitivity to the seeded choices under a single starting condition. Each branch retains its own identities, and the study imposes no required network shape, formation count or later authorization outcome.
