@@ -1,0 +1,73 @@
+name: Observation contracts
+
+on:
+  pull_request:
+    branches:
+      - 'feat/observation-*'
+      - 'feat/agent-*'
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/observation-contracts.yml'
+      - 'src/sociolab/observation_*.py'
+      - 'src/sociolab/*tracking*.py'
+      - 'src/sociolab/cli.py'
+      - 'src/sociolab/events.py'
+      - 'src/sociolab/snapshots.py'
+      - 'src/sociolab/changes.py'
+      - 'src/sociolab/communities.py'
+      - 'src/sociolab/keyplayers.py'
+      - 'src/sociolab/partial_*.py'
+      - 'src/sociolab/relation_blocks.py'
+      - 'src/sociolab/semantic_llm.py'
+      - 'tests/test_observation_*.py'
+      - 'tests/test_*tracking*.py'
+      - 'tests/test_changes.py'
+      - 'tests/test_communities.py'
+      - 'tests/test_keyplayers.py'
+      - 'tests/test_partial_changes.py'
+      - 'tests/test_snapshots.py'
+      - 'examples/observation/**'
+      - 'examples/network-tracking/**'
+      - 'examples/time-tracking/**'
+      - 'examples/partial/**'
+      - 'docs/experiments/2026-11-28-llm/native-run-1-observation-store.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  observation-contracts:
+    name: Linux x64 / observation bridge and tracking contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: src:tests
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify observation and tracking contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install networkx==3.7 pandas==2.2.3 'numpy>=2.1,<3'
+          mkdir -p validation-results
+          for suite in observation_journal_bridge observation_stream observation_checkpoint \
+                       observation_changes observation_analysis observation_service observation_tls \
+                       snapshots changes partial_changes communities keyplayers network_tracking \
+                       temporal_tracking tracking_store temporal_tracking_store; do
+            python -m unittest discover -s tests -p "test_${suite}.py" -v 2>&1 | tee "validation-results/${suite}.log"
+          done
+      - name: Retain failed contract logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: observation-contract-failure-logs
+          path: validation-results/
+          if-no-files-found: ignore
+          retention-days: 14
