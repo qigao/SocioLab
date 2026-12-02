@@ -765,7 +765,7 @@ jobs:
     if: ${{ startsWith(github.base_ref, 'feat/agent-') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'feat/agent-')) }}
     name: Linux x64 / deterministic agent society
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       PYTHONPATH: src:tests
       PYTHONUNBUFFERED: "1"

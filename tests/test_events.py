@@ -351,6 +351,34 @@ def _post_dissolution_norm_trajectories(frames, regrouping_cases, organization_h
     return trajectories
 
 
+def _cross_seed_social_outcomes(branches):
+    """Summarize the same observed outcomes for each independent branch."""
+    outcomes = []
+    for branch in branches:
+        order = branch["longitudinal_social_order"]
+        organizations = order["new_organizations"]
+        ended_authorities = branch["post_dissolution_norm_trajectories"]
+        components = order["structure_intervals"]["personal_cooperation_components"]
+        final = components[-1]
+        outcomes.append({
+            "seed": branch["seed"], "run_id": branch["run_id"], "journal_hash": branch["journal_hash"],
+            "final_tick": final["end_tick"], "final_anchor": final["end_anchor"],
+            "final_cooperation_components": final["configuration"],
+            "whole_population_cooperation_intervals": [
+                {key: interval[key] for key in ("start_tick", "start_anchor", "end_tick", "end_anchor")}
+                for interval in components if len(interval["configuration"]) == 1],
+            "new_organizations": len(organizations),
+            "new_organizations_still_formed": sum(row["dissolution"] is None for row in organizations),
+            "new_organization_norm_adoptions": sum(len(row["norm_adoptions"]) for row in organizations),
+            "dissolutions_ending_norm_authority": len(ended_authorities),
+            "dissolutions_with_former_member_receipts_at_end": sum(
+                bool(row["steps"][-1]["former_member_receipts"]) for row in ended_authorities),
+            "dissolutions_with_later_same_norm_authorization": sum(
+                bool(row["later_authorizations"]) for row in ended_authorities),
+        })
+    return outcomes
+
+
 class _ExternalRun:
     """Test-only external commit receiver; no production storage backend."""
     def __init__(self):
@@ -7061,7 +7089,7 @@ class AgentSocietyTest(unittest.TestCase):
                             value["collective_votes"][mid]["resource_units"]=0
             return scenario("workspace-autonomous-"+str(seed),
                 "Open state-reactive continuation with independent seed "+str(seed),react,seed=seed)
-        autonomous_seeds=(27,71)
+        autonomous_seeds=(27,71,101,149)
         autonomous_rounds=32
         autonomous_artifacts,autonomous_comparison=experiments.run_phenomenon_scenarios(
             autonomous_source,autonomous_case,bodies=diffusion_artifacts[0]["bodies"],
@@ -7074,7 +7102,8 @@ class AgentSocietyTest(unittest.TestCase):
         self.assertEqual(autonomous_source.content_hash,autonomous_source_hash)
         autonomous_branches=[]
         autonomous_observed_cases={}
-        for seed,artifact,branch in zip(autonomous_seeds,autonomous_artifacts,autonomous_comparison["scenarios"]):
+        for seed,artifact,branch in zip(autonomous_seeds,autonomous_artifacts,
+                autonomous_comparison["scenarios"],strict=True):
             baseline=autonomous_frames[54]
             self.assertEqual(artifact["lineage"]["source_prefix_hash"],baseline["journal_hash"])
             self.assertEqual(artifact["journal"].records[:baseline["receipt_cutoff"]],
@@ -7649,12 +7678,16 @@ class AgentSocietyTest(unittest.TestCase):
                 "information_network_trajectory":information_network_trajectory,
                 "longitudinal_social_order":longitudinal_order,
                 "post_dissolution_norm_trajectories":post_dissolution_norms})
+        cross_seed_outcomes = _cross_seed_social_outcomes(autonomous_branches)
+        self.assertEqual([row["seed"] for row in cross_seed_outcomes], list(autonomous_seeds))
+        self.assertEqual([row["final_anchor"] for row in cross_seed_outcomes],
+            [artifact["journal"].content_hash for artifact in autonomous_artifacts])
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
             "rounds":autonomous_rounds,"scheduled_interventions":False,
             "policy":"Local state-reactive choices, trust-sensitive cooperation, optional receipt-based relay and constitutional proposal",
-            "branches":autonomous_branches}
+            "branches":autonomous_branches,"cross_seed_outcomes":cross_seed_outcomes}
         print("AGENT_WORKSPACE_AUTONOMOUS_STUDY_JSON="+json.dumps(autonomous_study,sort_keys=True),flush=True)
         cases=[case,membership_case,negotiation_case,reconstruction_case,transfer_case,authorization_case,feedback_case,revision_case,diffusion_case,autonomous_case]
         summary={"decision_source":ReactiveProvider.identity,"actual_model_inference":False,
