@@ -1818,3 +1818,12 @@ Reuse the four T54–T86 branches from [native CI #300](https://github.com/qigao
 In `autonomous-study.json`, retain the adjacent frame anchors and cooperation partitions, exact canonical relationship cases and change records, and whether each edge was a bridge in the connected frame. Record the endpoints’ membership before and after the transition, actual participation records, shared attended activity IDs, and observed cooperation action record IDs. These are observations in the same committed rounds. They support structural reconstruction and preserve the timing of membership and participation evidence.
 
 In seed 101, A and B both attended the same activity at T71, formed a new cooperation tie and joined A to the other five people. In seed 149, B–C and C–F were both lost at T84 and C became isolated. Neither tie was a bridge in the preceding observation, and B and C retained a shared organization. The four branches retain their original decision rules and observation window.
+
+
+## S3f.39: Social ties across a fragmented cooperation network
+
+Follow every whole-population split observed in [native CI #302](https://github.com/qigao/SocioLab/actions/runs/46904749341). Keep the partition at the split fixed for comparison, and retain the preceding observation, the split, and each round through the first whole-network reconnection or the final observation. Each round carries its actual current cooperation partition alongside the original boundary.
+
+The `cooperation_fragmentation_followups` rows retain actual directed trust edges, delivered speech-act identities and formed organizations that span the original split. Across-partition cooperation edges carry their exact observation and indicate whether the pair belonged to the original cut. A renewed cooperation edge across the original boundary can appear several rounds before the entire network reconnects.
+
+All five split rounds retain cross-partition trust and delivered speech. Four episodes return to whole-network connectivity within the window. In seed 149, the T56 split has an A–F cooperation edge across the original partition at T60 and the full network reconnects at T74. After the same seed’s T84 split, C stays isolated in cooperation through T86, with cross-partition trust and delivered speech still observed. C and B retain shared organization membership over that interval.

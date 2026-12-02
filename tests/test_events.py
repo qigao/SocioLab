@@ -426,6 +426,53 @@ def _whole_population_cooperation_transitions(frames, selected_cases):
     return result
 
 
+def _cooperation_fragmentation_followups(frames, connectivity_transitions):
+    """Follow other social layers across each observed split partition."""
+    first = frames[0]["tick"]
+    result = []
+    for index, split in enumerate(connectivity_transitions):
+        if split["connected"]:
+            continue
+        partition = {actor: i for i, component in enumerate(split["components_after"])
+                     for actor in component}
+        cut_ties = {(row["change"]["source"], row["change"]["target"])
+                    for row in split["boundary_cooperation_changes"]}
+        reconnect = connectivity_transitions[index + 1] if index + 1 < len(connectivity_transitions) else None
+        start = split["tick"] - 1
+        end = frames[-1]["tick"] if reconnect is None else reconnect["tick"]
+        steps = []
+        for frame in frames[start - first:end - first + 1]:
+            memberships = {}
+            for row in frame["organization_network"]["memberships"]:
+                memberships.setdefault(row["organization"], []).append(row["person"])
+            cooperation = []
+            for edge in frame["graphs"]["relation"]["edges"]:
+                source, target = edge["source"], edge["target"]
+                if partition[source] != partition[target]:
+                    cooperation.append({"edge": edge, "was_cut_tie": tuple(sorted((source, target))) in cut_ties})
+            steps.append({
+                "tick": frame["tick"], "anchor": frame["journal_hash"],
+                "components": frame["phenomena"]["state"]["components"],
+                "cooperation_edges": cooperation,
+                "directed_trust_edges": [edge for edge in frame["graphs"]["trust"]["edges"]
+                                         if partition[edge["source"]] != partition[edge["target"]]],
+                "delivered_speech_acts": [{key: act[key] for key in (
+                    "speech_act_record_id", "sender", "target", "act", "reference_record_id")}
+                    for act in frame["speech_acts"] if partition[act["sender"]] != partition[act["target"]]],
+                "organizations_across_partition": [
+                    {"organization": organization, "members": sorted(members)}
+                    for organization, members in sorted(memberships.items())
+                    if len({partition[member] for member in members}) > 1],
+            })
+        result.append({
+            "split_tick": split["tick"], "split_anchor": split["anchor"],
+            "split_partition": split["components_after"],
+            "reconnection": None if reconnect is None else {"tick": reconnect["tick"], "anchor": reconnect["anchor"]},
+            "steps": steps,
+        })
+    return result
+
+
 class _ExternalRun:
     """Test-only external commit receiver; no production storage backend."""
     def __init__(self):
@@ -7745,6 +7792,25 @@ class AgentSocietyTest(unittest.TestCase):
                     case = relationship_cases[edge["case_hash"]]
                     self.assertEqual((case["tick"], case["anchor"], case["index"], case["observation"]),
                         (tick, row["anchor"], edge["transition_index"], edge["change"]))
+            fragmentation = _cooperation_fragmentation_followups(branch_frames, connectivity_transitions)
+            self.assertEqual([row["split_tick"] for row in fragmentation],
+                [row["tick"] for row in connectivity_transitions if not row["connected"]])
+            for episode in fragmentation:
+                start = episode["split_tick"]
+                steps = episode["steps"]
+                reconnect_tick = next((f["tick"] for f in branch_frames
+                    if f["tick"] > start and len(f["phenomena"]["state"]["components"]) == 1), None)
+                final_tick = end["tick"] if reconnect_tick is None else reconnect_tick
+                self.assertEqual(episode["reconnection"], None if reconnect_tick is None else
+                    {"tick": reconnect_tick, "anchor": by_tick[reconnect_tick]["journal_hash"]})
+                self.assertEqual([(row["tick"], row["anchor"]) for row in steps],
+                    [(tick, by_tick[tick]["journal_hash"]) for tick in range(start - 1, final_tick + 1)])
+                self.assertEqual(steps[1]["cooperation_edges"], [])
+                for step in steps:
+                    frame = by_tick[step["tick"]]
+                    acts = {act["speech_act_record_id"]: act for act in frame["speech_acts"]}
+                    for act in step["delivered_speech_acts"]:
+                        self.assertEqual(act, {k: acts[act["speech_act_record_id"]][k] for k in act})
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
@@ -7753,6 +7819,7 @@ class AgentSocietyTest(unittest.TestCase):
                 "cooperation_restructuring":cooperation_restructuring,
                 "cooperation_network_trajectory":network_trajectory,
                 "whole_population_cooperation_transitions":connectivity_transitions,
+                "cooperation_fragmentation_followups":fragmentation,
                 "information_network_trajectory":information_network_trajectory,
                 "longitudinal_social_order":longitudinal_order,
                 "post_dissolution_norm_trajectories":post_dissolution_norms})
