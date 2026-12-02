@@ -7,6 +7,7 @@ social world, infer relationships, or order simultaneous actions causally.
 from __future__ import annotations
 
 from collections import ChainMap
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -17,6 +18,13 @@ import re
 
 from ._json import unique_object
 from . import relation_blocks as blocks
+from . import agent_organization_relations as organization_relations
+from . import agent_joint_activities as joint_activities
+from . import agent_organization_strategy as organization_strategy
+from . import agent_organization_delegation as organization_delegation
+from . import agent_organization_negotiation as organization_negotiation
+from . import agent_environment as environment
+from . import agent_collective_membership as collective_membership
 from .annotation_schema import (
     ANNOTATION_FIELDS, CONTENT_FIELDS,
     validate_annotation_payload, validate_content_payload,
@@ -33,6 +41,13 @@ _RECORD_FIELDS = frozenset({
 })
 _SOURCE_FIELDS = frozenset({"system", "record_id", "revision", "evidence_ref"})
 _ORIGINS = frozenset({"synthetic", "external_observation", "simulation_export"})
+RESPONSE_ACTS = frozenset({"accept", "reject", "counterproposal"})
+STANCE_ACTS = frozenset({"endorse", "disagree", "uncertain"})
+INFORMATION_ACTS = STANCE_ACTS | {"forward", "restate"}
+NORM_CONDUCT_ACTS = frozenset({"norm_followed", "norm_violated"})
+NORM_PROPOSAL_ACTS = frozenset({"norm_proposal", "norm_alternative"})
+NORM_REFERENCE_ACTS = NORM_CONDUCT_ACTS | {"norm_alternative"}
+SPEECH_ACTS = frozenset({"statement", "proposal", "conflict"}) | RESPONSE_ACTS | INFORMATION_ACTS | NORM_PROPOSAL_ACTS | NORM_CONDUCT_ACTS
 _PAYLOAD_FIELDS = {
     "entity.observed": {"entity_id", "entity_type"},
     "identity.mapped": {"alias", "canonical"},
@@ -40,6 +55,9 @@ _PAYLOAD_FIELDS = {
     "membership.changed": {"actor", "population", "status"},
     "actor.attribute.observed": {"actor", "name", "value"},
     "activity.observed": {"activity", "status", "activity_type"},
+    "institution.decision.observed": {"organizer", "action", "activity"},
+    "society.context.observed": {"description"},
+    environment.KIND: environment.FIELDS,
     "activity.opportunity.observed": {"activity", "organizer", "invited", "capacity",
         "resource_budget", "resource_per_attendee"},
     "participation.observed": {"actor", "activity", "role", "status"},
@@ -49,6 +67,14 @@ _PAYLOAD_FIELDS = {
     blocks.KIND: {"layer", "actors", "rows"},
     "coverage.observed": {"population", "layer", "actors", "status"},
     "content.observed": CONTENT_FIELDS,
+    "speech_act.observed": {"content_record_id", "act", "reference_record_id"},
+    "collective.proposal.observed": {"proposer", "name", "charter", "invitees"},
+    "collective.response.observed": {"proposal_record_id", "actor", "response", "reference_record_id"},
+    "collective.motion.observed": {"proposal_record_id", "proposer", "electorate",
+        "kind", "terms", "constitution_record_id", "approval_rule", "authority"},
+    "collective.vote.observed": {"motion_record_id", "actor", "approve", "resource_units"},
+    "collective.motion.executed": {"motion_record_id", "activity"},
+    organization_strategy.ADVICE: organization_strategy.ADVICE_FIELDS,
     "annotation.recorded": ANNOTATION_FIELDS,
 }
 _UTC_PATTERN = re.compile(
@@ -153,6 +179,17 @@ def _validate_payload(kind: str, payload: object) -> None:
             _text(payload["activity"], "activity ID")
             _text(payload["activity_type"], "activity type")
             _choice(payload["status"], {"scheduled", "held", "cancelled"}, "activity status")
+        case "society.context.observed":
+            _text(payload["description"], "public society context")
+        case "society.environment.observed":
+            environment.validate_limits(payload["institution_limits"])
+        case "institution.decision.observed":
+            _text(payload["organizer"], "organizer ID")
+            _choice(payload["action"], {"offer", "decline"}, "institutional action")
+            if payload["action"] == "offer":
+                _text(payload["activity"], "activity ID")
+            elif payload["activity"] is not None:
+                raise ValueError("declined institutional decision must not reference an activity")
         case "activity.opportunity.observed":
             _text(payload["activity"], "activity ID")
             _text(payload["organizer"], "organizer ID")
@@ -164,7 +201,7 @@ def _validate_payload(kind: str, payload: object) -> None:
             if len(set(invited))!=len(invited):
                 raise ValueError("opportunity invitations must be distinct")
             capacity,budget,cost=(payload[k] for k in ("capacity","resource_budget","resource_per_attendee"))
-            if (type(capacity) is not int or not 1<=capacity<=len(invited) or
+            if (type(capacity) is not int or capacity<1 or
                     type(budget) is not int or budget<0 or type(cost) is not int or cost<1):
                 raise ValueError("opportunity capacity and resource constraints must be explicit integers")
         case "participation.observed":
@@ -206,6 +243,117 @@ def _validate_payload(kind: str, payload: object) -> None:
                 raise ValueError("coverage actor IDs must be unique")
         case "content.observed":
             validate_content_payload(payload)
+        case "collective.proposal.observed":
+            _text(payload["proposer"], "collective proposer")
+            _text(payload["name"], "collective name")
+            _text(payload["charter"], "collective charter")
+            invited=payload["invitees"]
+            if type(invited) is not list or not 1<=len(invited)<=7:
+                raise ValueError("collective proposal requires one to seven invitees")
+            for actor in invited:
+                _text(actor, "collective invitee")
+            if len(set(invited))!=len(invited) or payload["proposer"] in invited:
+                raise ValueError("collective invitees must be distinct from the proposer")
+        case "collective.motion.observed":
+            for key in ("proposal_record_id","constitution_record_id"):
+                _text(payload[key], "collective motion "+key)
+            authority=payload["authority"]
+            if authority is None:
+                _text(payload["proposer"],"collective motion proposer")
+            else:
+                _fields(authority,{"mandate_record_id","decision_record_id"},"delegated negotiation authority")
+                for key in authority:
+                    _text(authority[key],"delegated negotiation "+key)
+                if payload["proposer"] is not None or payload["kind"] not in organization_negotiation.ACTIONS:
+                    raise ValueError("only typed negotiation actions can use delegated authority")
+            _choice(payload["kind"],{"activity","constitution","agreement_offer","agreement_accept","agreement_end",*organization_relations.KINDS,*joint_activities.KINDS,organization_strategy.KIND,*organization_delegation.KINDS,*organization_negotiation.KINDS,*collective_membership.KINDS},"collective motion kind")
+            _choice(payload["approval_rule"],{"unanimous","majority"},"collective approval rule")
+            electorate=payload["electorate"]
+            if type(electorate) is not list or not 2<=len(electorate)<=8:
+                raise ValueError("collective motion requires a bounded electorate")
+            for actor in electorate:
+                _text(actor,"collective voter")
+            if electorate!=sorted(set(electorate)) or (authority is None and payload["proposer"] not in electorate):
+                raise ValueError("collective motion electorate must be distinct and include proposer")
+            terms=payload["terms"]
+            if payload["kind"]=="constitution":
+                _fields(terms,{"charter","activity_rule","norm_reference_record_id"},"constitution terms")
+                if terms["norm_reference_record_id"] is not None:
+                    _text(terms["norm_reference_record_id"],"constitution norm reference")
+                _text(terms["charter"],"collective charter")
+                _choice(terms["activity_rule"],{"unanimous","majority"},"collective activity rule")
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("constitution amendment requires unanimous approval")
+            elif payload["kind"] in collective_membership.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("membership motion requires unanimous authorization")
+                collective_membership.validate_terms(payload["kind"],terms)
+            elif payload["kind"] in organization_negotiation.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("negotiation mandate requires unanimous authorization")
+                organization_negotiation.validate_terms(payload["kind"],terms)
+            elif payload["kind"] in organization_delegation.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organizational mandate requires unanimous authorization")
+                organization_delegation.validate_terms(payload["kind"],terms)
+            elif payload["kind"]==organization_strategy.KIND:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organization strategy requires unanimous authorization")
+                organization_strategy.validate_terms(terms)
+            elif payload["kind"] in joint_activities.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("joint activities require unanimous authorization")
+                joint_activities.validate_terms(payload["kind"],terms)
+            elif payload["kind"] in organization_relations.KINDS:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organization relations require unanimous authorization")
+                organization_relations.validate_terms(payload["kind"],terms)
+            elif payload["kind"] in {"agreement_offer","agreement_accept","agreement_end"}:
+                if payload["approval_rule"]!="unanimous":
+                    raise ValueError("organizational agreements require unanimous authorization")
+                if payload["kind"]=="agreement_offer":
+                    _fields(terms,{"counterparty","purpose","resource_units"},"agreement offer terms")
+                    _text(terms["counterparty"],"agreement counterparty")
+                    _text(terms["purpose"],"agreement purpose")
+                    if type(terms["resource_units"]) is not int or not 0<=terms["resource_units"]<=1000000:
+                        raise ValueError("invalid agreement resource units")
+                else:
+                    _fields(terms,{"offer_record_id"},"agreement authorization terms")
+                    _text(terms["offer_record_id"],"agreement offer")
+            else:
+                _fields(terms,{"activity_type","capacity","resource_per_attendee","resource_budget"},"activity terms")
+                _text(terms["activity_type"],"collective activity type")
+                if (type(terms["capacity"]) is not int or not 1<=terms["capacity"]<=len(electorate)
+                        or type(terms["resource_per_attendee"]) is not int or terms["resource_per_attendee"]<1
+                        or type(terms["resource_budget"]) is not int or terms["resource_budget"]<0):
+                    raise ValueError("invalid collective activity terms")
+        case "collective.vote.observed":
+            _text(payload["motion_record_id"],"collective motion")
+            _text(payload["actor"],"collective voter")
+            if (type(payload["approve"]) is not bool or type(payload["resource_units"]) is not int
+                    or payload["resource_units"]<0 or (not payload["approve"] and payload["resource_units"]!=0)):
+                raise ValueError("invalid collective approval or resource pledge")
+        case "collective.strategy.advised":
+            organization_strategy.validate_advice(payload)
+        case "collective.motion.executed":
+            _text(payload["motion_record_id"],"collective motion")
+            _text(payload["activity"],"executed collective activity")
+        case "collective.response.observed":
+            _text(payload["proposal_record_id"], "collective proposal record")
+            _text(payload["actor"], "collective responding actor")
+            _choice(payload["response"], set(collective_membership.RESPONSE_ACTIONS), "collective response")
+            if payload["reference_record_id"] is not None:
+                _text(payload["reference_record_id"],"membership evidence reference")
+            if (payload["response"] in {"accept","reject","apply"} and payload["reference_record_id"] is not None or
+                    payload["response"] in {"cancel_application","accept_invitation","reject_invitation"} and payload["reference_record_id"] is None):
+                raise ValueError("invalid collective response evidence reference")
+        case "speech_act.observed":
+            _text(payload["content_record_id"], "speech act content record")
+            _choice(payload["act"], SPEECH_ACTS, "speech act")
+            if payload["act"] in RESPONSE_ACTS | INFORMATION_ACTS | NORM_REFERENCE_ACTS:
+                _text(payload["reference_record_id"], "prior received speech act")
+            elif payload["reference_record_id"] is not None:
+                raise ValueError("unreferenced speech act cannot bind a prior message")
         case "annotation.recorded":
             validate_annotation_payload(payload)
 
@@ -227,7 +375,10 @@ def _validate_record(record: object, clock: dict[str, object], *, raw: bool = Fa
         start = parse_time(interval[0], clock)
         if interval[1] is not None and parse_time(interval[1], clock) <= start:
             raise ValueError("valid_interval end must be strictly after its start")
-        if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed", blocks.KIND}:
+        if record["kind"] in {"content.observed", "annotation.recorded", "activity.opportunity.observed",
+                "institution.decision.observed", "society.context.observed", environment.KIND, "speech_act.observed", "collective.proposal.observed",
+                "collective.response.observed", "collective.motion.observed", "collective.vote.observed",
+                "collective.motion.executed", organization_strategy.ADVICE, blocks.KIND}:
             raise ValueError(f"{record['kind']} requires an instantaneous record")
     _fields(record["source"], _SOURCE_FIELDS, "record source")
     for field in _SOURCE_FIELDS:
@@ -292,7 +443,7 @@ def _entity_state(active: tuple[dict[str, object], ...]) -> tuple[dict[str, str]
     return dict(sorted(entities.items())), dict(sorted(resolved.items()))
 
 
-def _validate_historical_links(record: dict[str, object], records_by_id: dict[str, dict[str, object]]) -> None:
+def _validate_historical_links(record: dict[str, object], records_by_id: dict[str, dict[str, object]], clock) -> None:
     """Bind to exact earlier assertions, including now-stale historical parents."""
     def target(record_id: str, kind: str) -> dict[str, object]:
         if record_id not in records_by_id:
@@ -302,11 +453,268 @@ def _validate_historical_links(record: dict[str, object], records_by_id: dict[st
             raise ValueError(f"annotation/content target must be an asserted {kind} record")
         return parent["payload"]
 
+    def speech_root(speech):
+        while speech["act"]=="forward":
+            speech=target(speech["reference_record_id"],"speech_act.observed")
+        return speech
+
     payload = record["payload"]
     if record["kind"] == "content.observed":
         interaction = target(payload["interaction_record_id"], "interaction.observed")
         if interaction["action"] not in {"utterance", "reply"}:
             raise ValueError("content must target an utterance or reply interaction")
+    elif record["kind"] in {"collective.motion.observed",organization_strategy.ADVICE}:
+        prior_id=payload["proposal_record_id"]
+        prior=target(prior_id,"collective.proposal.observed")
+        if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+            raise ValueError("collective motion requires an earlier group proposal")
+        # The current electorate is no longer restricted to the founding
+        # roster. Known-person checks and collective replay enforce admission.
+        constitution_id=payload["constitution_record_id"]
+        if constitution_id!=prior_id:
+            amendment=target(constitution_id,"collective.motion.observed")
+            if (amendment["kind"]!="constitution" or amendment["proposal_record_id"]!=prior_id or
+                    parse_time(records_by_id[constitution_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("collective motion must reference a prior constitution of the same group")
+        if record["kind"]=="collective.motion.observed" and payload["kind"]=="constitution":
+            reference=payload["terms"]["norm_reference_record_id"]
+            if reference is not None:
+                speech=target(reference,"speech_act.observed")
+                content=target(speech["content_record_id"],"content.observed")
+                interaction=target(content["interaction_record_id"],"interaction.observed")
+                if (speech_root(speech)["act"] not in NORM_PROPOSAL_ACTS or
+                        interaction["target"]!=payload["proposer"] or
+                        parse_time(records_by_id[reference]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                    raise ValueError("constitution norm reference requires an exact earlier received norm proposal")
+        if record["kind"]=="collective.motion.observed" and payload["authority"] is not None:
+            authority=payload["authority"]
+            decision=target(authority["decision_record_id"],organization_strategy.ADVICE)
+            grant=target(authority["mandate_record_id"],"collective.motion.observed")
+            if (grant["kind"]!="negotiation_grant" or grant["proposal_record_id"]!=prior_id or
+                    decision["proposal_record_id"]!=prior_id or decision["electorate"]!=payload["electorate"] or
+                    decision["constitution_record_id"]!=constitution_id or decision["delegated_negotiation"]!={
+                        "mandate_record_id":authority["mandate_record_id"],"kind":payload["kind"],"terms":payload["terms"]} or
+                    records_by_id[authority["decision_record_id"]]["occurred_at"]!=record["occurred_at"] or
+                    parse_time(records_by_id[authority["mandate_record_id"]]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("delegated negotiation must bind exact same-tick decision and prior grant")
+        if record["kind"]==organization_strategy.ADVICE or payload["kind"]==organization_strategy.KIND:
+            advice_event=record["kind"]==organization_strategy.ADVICE
+            terms=payload if advice_event else payload["terms"]
+            at=parse_time(record["occurred_at"],clock)
+            previous=terms["prior_strategy_record_id"]
+            if previous is not None:
+                previous_motion=target(previous,"collective.motion.observed")
+                if (previous_motion["kind"]!=organization_strategy.KIND or
+                        previous_motion["proposal_record_id"]!=prior_id or
+                        parse_time(records_by_id[previous]["occurred_at"],clock)>=at):
+                    raise ValueError("strategy reference requires an exact earlier motion of the same group")
+            if advice_event and payload["delegated_activity"] is not None:
+                key=payload["delegated_activity"]["mandate_record_id"]
+                mandate=target(key,"collective.motion.observed")
+                if (mandate["kind"]!="mandate_grant" or mandate["proposal_record_id"]!=prior_id or
+                        parse_time(records_by_id[key]["occurred_at"],clock)>=at):
+                    raise ValueError("delegated activity requires an exact earlier mandate of the same organization")
+            if advice_event and payload["delegated_negotiation"] is not None:
+                key=payload["delegated_negotiation"]["mandate_record_id"]
+                mandate=target(key,"collective.motion.observed")
+                if (mandate["kind"]!="negotiation_grant" or mandate["proposal_record_id"]!=prior_id or
+                        parse_time(records_by_id[key]["occurred_at"],clock)>=at):
+                    raise ValueError("delegated negotiation requires exact earlier grant of the same organization")
+            if not advice_event and terms["advice_record_id"] is not None:
+                key=terms["advice_record_id"]
+                advice=target(key,organization_strategy.ADVICE)
+                if (advice["proposal_record_id"]!=prior_id or
+                        advice["constitution_record_id"]!=constitution_id or
+                        advice["electorate"]!=payload["electorate"] or
+                        advice["prior_strategy_record_id"]!=previous or
+                        advice["recommendation"]!={k:terms[k] for k in organization_strategy.CONTENT_FIELDS} or
+                        parse_time(records_by_id[key]["occurred_at"],clock)>=at):
+                    raise ValueError("strategy motion must adopt exact earlier advice of the same group")
+        elif payload["kind"] in collective_membership.KINDS:
+            if payload["kind"]!="membership_invite":
+                key=payload["terms"]["application_record_id"]
+                application=target(key,"collective.response.observed")
+                if (application["response"]!="apply" or application["proposal_record_id"]!=prior_id or
+                        parse_time(records_by_id[key]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                    raise ValueError("membership motion requires an exact earlier application of the same group")
+        elif payload["kind"] in organization_negotiation.KINDS:
+            terms=payload["terms"]
+            granting=payload["kind"]=="negotiation_grant"
+            key=terms["strategy_record_id"] if granting else terms["mandate_record_id"]
+            earlier=target(key,"collective.motion.observed")
+            if (earlier["kind"]!=(organization_strategy.KIND if granting else "negotiation_grant") or
+                    earlier["proposal_record_id"]!=prior_id or
+                    parse_time(records_by_id[key]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("negotiation mandate requires exact earlier strategy or grant")
+            if granting:
+                for peer in terms["counterparties"]:
+                    target(peer,"collective.proposal.observed")
+                    if peer==prior_id or parse_time(records_by_id[peer]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+                        raise ValueError("negotiation grant requires distinct earlier counterparties")
+        elif payload["kind"] in organization_delegation.KINDS:
+            terms=payload["terms"]
+            granting=payload["kind"]=="mandate_grant"
+            key=terms["strategy_record_id"] if granting else terms["mandate_record_id"]
+            prior_motion=target(key,"collective.motion.observed")
+            if (prior_motion["kind"]!=(organization_strategy.KIND if granting else "mandate_grant") or
+                    prior_motion["proposal_record_id"]!=prior_id or
+                    parse_time(records_by_id[key]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("mandate requires an exact earlier strategy or mandate of the same organization")
+        elif payload["kind"] in joint_activities.KINDS:
+            kind=payload["kind"]
+            terms=payload["terms"]
+            at=parse_time(record["occurred_at"],clock)
+            if kind=="joint_activity_offer":
+                key=terms["relation_record_id"]
+                relation=target(key,"collective.motion.observed")
+                if relation["kind"] not in {"agreement_offer","alliance_offer"} or parse_time(records_by_id[key]["occurred_at"],clock)>=at:
+                    raise ValueError("joint activity requires an exact earlier relation")
+                parties={relation["proposal_record_id"],*([relation["terms"]["counterparty"]]
+                    if relation["kind"]=="agreement_offer" else relation["terms"]["counterparties"])}
+                if prior_id not in terms["allocations"] or not set(terms["allocations"])<=parties:
+                    raise ValueError("joint activity allocation requires named relation parties")
+                for party in terms["allocations"]:
+                    target(party,"collective.proposal.observed")
+            else:
+                key=terms["offer_record_id"]
+                offer=target(key,"collective.motion.observed")
+                if (offer["kind"]!="joint_activity_offer" or parse_time(records_by_id[key]["occurred_at"],clock)>=at or
+                        prior_id not in offer["terms"]["allocations"] or
+                        kind!="joint_activity_withdraw" and prior_id==offer["proposal_record_id"]):
+                    raise ValueError("joint activity authorization requires an exact earlier offer and named party")
+        elif payload["kind"] in organization_relations.KINDS:
+            kind=payload["kind"]
+            terms=payload["terms"]
+            at=parse_time(record["occurred_at"],clock)
+            if kind in {"stance_declare","alliance_offer"}:
+                peers=[terms["counterparty"]] if kind=="stance_declare" else terms["counterparties"]
+                for other in peers:
+                    target(other,"collective.proposal.observed")
+                    if other==prior_id or parse_time(records_by_id[other]["occurred_at"],clock)>=at:
+                        raise ValueError("organization relation requires distinct earlier counterparties")
+            else:
+                key=terms["declaration_record_id"] if kind=="stance_end" else terms["offer_record_id"]
+                other=target(key,"collective.motion.observed")
+                expected="stance_declare" if kind=="stance_end" else "alliance_offer"
+                if other["kind"]!=expected or parse_time(records_by_id[key]["occurred_at"],clock)>=at:
+                    raise ValueError("organization relation requires an exact earlier motion")
+                if kind=="stance_end":
+                    eligible={other["proposal_record_id"]}
+                else:
+                    eligible=set(other["terms"]["counterparties"])
+                    if kind=="alliance_exit":
+                        eligible.add(other["proposal_record_id"])
+                if prior_id not in eligible:
+                    raise ValueError("organization relation motion is not authorized for this organization")
+        elif payload["kind"]=="agreement_offer":
+            other=payload["terms"]["counterparty"]
+            target(other,"collective.proposal.observed")
+            if other==prior_id or parse_time(records_by_id[other]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+                raise ValueError("agreement requires a distinct earlier counterparty")
+        elif payload["kind"] in {"agreement_accept","agreement_end"}:
+            offer_id=payload["terms"]["offer_record_id"]
+            offer=target(offer_id,"collective.motion.observed")
+            if (offer["kind"]!="agreement_offer" or
+                    parse_time(records_by_id[offer_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock)):
+                raise ValueError("agreement authorization requires an earlier offer")
+            if (payload["kind"]=="agreement_accept" and prior_id!=offer["terms"]["counterparty"] or
+                    payload["kind"]=="agreement_end" and prior_id not in
+                    (offer["proposal_record_id"],offer["terms"]["counterparty"])):
+                raise ValueError("agreement motion is not authorized for the prior offer")
+    elif record["kind"] in {"collective.vote.observed","collective.motion.executed"}:
+        prior_id=payload["motion_record_id"]
+        prior=target(prior_id,"collective.motion.observed")
+        if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+            raise ValueError("collective vote or execution requires an earlier motion")
+        if record["kind"]=="collective.vote.observed":
+            if prior["authority"] is not None or payload["actor"] not in prior["electorate"]:
+                raise ValueError("collective vote requires an eligible named member")
+            if prior["kind"]!="activity" and payload["resource_units"]!=0:
+                raise ValueError("constitution votes cannot pledge resources" if prior["kind"]=="constitution"
+                    else "membership votes cannot pledge resources" if prior["kind"] in collective_membership.KINDS
+                    else "negotiation mandate votes cannot pledge resources" if prior["kind"] in organization_negotiation.KINDS
+                    else "mandate votes cannot pledge resources" if prior["kind"] in organization_delegation.KINDS
+                    else "strategy votes cannot pledge resources" if prior["kind"]==organization_strategy.KIND
+                    else "organization relation votes cannot pledge resources" if prior["kind"] in organization_relations.KINDS
+                    else "joint activity votes cannot pledge resources" if prior["kind"] in joint_activities.KINDS
+                    else "agreement votes cannot pledge resources")
+        elif prior["kind"] not in {"activity","joint_activity_offer","mandate_grant"}:
+            raise ValueError("only an activity motion can execute an institutional offer")
+    elif record["kind"] == "collective.response.observed":
+        prior_id=payload["proposal_record_id"]
+        prior=target(prior_id,"collective.proposal.observed")
+        if parse_time(records_by_id[prior_id]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+            raise ValueError("collective response requires a prior committed proposal")
+        action=payload["response"]
+        actor=payload["actor"]
+        key=payload["reference_record_id"]
+        if action in ("accept","reject") or action=="withdraw" and key is None:
+            if actor not in {prior["proposer"],*prior["invitees"]}:
+                raise ValueError("collective response requires a named participant")
+        elif action!="apply":
+            if key not in records_by_id or parse_time(records_by_id[key]["occurred_at"],clock)>=parse_time(record["occurred_at"],clock):
+                raise ValueError("membership response requires exact earlier evidence")
+            if action=="cancel_application":
+                earlier=target(key,"collective.response.observed")
+                valid=(earlier["proposal_record_id"]==prior_id and earlier["actor"]==actor and earlier["response"]=="apply")
+            elif action in ("accept_invitation","reject_invitation"):
+                earlier=target(key,"collective.motion.observed")
+                valid=(earlier["proposal_record_id"]==prior_id and earlier["kind"]=="membership_invite"
+                    and earlier["terms"]["candidate"]==actor)
+            elif records_by_id[key]["kind"]=="collective.motion.observed":
+                earlier=target(key,"collective.motion.observed")
+                valid=(earlier["proposal_record_id"]==prior_id and earlier["kind"]=="membership_admit")
+                if valid:
+                    application=target(earlier["terms"]["application_record_id"],"collective.response.observed")
+                    valid=application["actor"]==actor
+            else:
+                earlier=target(key,"collective.response.observed")
+                valid=(earlier["proposal_record_id"]==prior_id and earlier["actor"]==actor
+                    and earlier["response"]=="accept_invitation")
+            if not valid:
+                raise ValueError("membership response evidence does not authorize this person and organization")
+    elif record["kind"] == "speech_act.observed":
+        content_id = payload["content_record_id"]
+        content = target(content_id, "content.observed")
+        interaction_id = content["interaction_record_id"]
+        interaction = target(interaction_id, "interaction.observed")
+        at = parse_time(record["occurred_at"], clock)
+        if any(parse_time(records_by_id[key]["occurred_at"], clock) != at
+               for key in (content_id, interaction_id)):
+            raise ValueError("speech act must bind content and interaction from its own occurrence")
+        response = payload["act"] in RESPONSE_ACTS
+        if interaction["action"] != ("reply" if response else "utterance"):
+            raise ValueError("speech act must match its explicit utterance or reply action")
+        if response or payload["act"] in INFORMATION_ACTS | NORM_REFERENCE_ACTS:
+            prior_id = payload["reference_record_id"]
+            prior = target(prior_id, "speech_act.observed")
+            if parse_time(records_by_id[prior_id]["occurred_at"], clock) >= at:
+                raise ValueError("speech reference requires an earlier committed occurrence")
+            prior_content = target(prior["content_record_id"], "content.observed")
+            prior_interaction = target(prior_content["interaction_record_id"], "interaction.observed")
+            if response:
+                if prior["act"] not in {"proposal", "counterproposal"}:
+                    raise ValueError("response must reference an earlier proposal or counterproposal")
+                if (interaction["actor"] != prior_interaction["target"] or
+                        interaction["target"] != prior_interaction["actor"] or
+                        interaction["topic"] != prior_interaction["topic"]):
+                    raise ValueError("response must reverse the proposal endpoints and preserve its topic")
+            elif payload["act"] == "forward":
+                if (interaction["actor"] != prior_interaction["target"] or
+                        interaction["target"] == prior_interaction["actor"] or
+                        interaction["topic"] != prior_interaction["topic"] or
+                        any(content[k] != prior_content[k] for k in ("content_hash","language","length"))):
+                    raise ValueError("forward must preserve exact received content and address a third party")
+            elif (interaction["actor"] != prior_interaction["target"] or
+                    interaction["topic"] != prior_interaction["topic"]):
+                raise ValueError("information expression requires an exact received message and its topic")
+            elif payload["act"] == "restate" and content["content_hash"] == prior_content["content_hash"]:
+                raise ValueError("restatement requires newly expressed content")
+            elif payload["act"] in NORM_REFERENCE_ACTS:
+                if speech_root(prior)["act"] not in NORM_PROPOSAL_ACTS:
+                    raise ValueError("norm reference requires an exact received norm proposal")
+                if payload["act"]=="norm_alternative" and content["content_hash"]==prior_content["content_hash"]:
+                    raise ValueError("norm alternative requires newly expressed content")
     elif record["kind"] == "annotation.recorded":
         content = target(payload["target_record_id"], "content.observed")
         if (payload["target_content_revision"] != content["content_revision"]
@@ -329,6 +737,25 @@ def _validate_references(record: dict[str, object], entities: dict[str, str], id
         entity(payload["actor"], "person")
     elif kind == "activity.observed":
         entity(payload["activity"], "activity")
+    elif kind == "institution.decision.observed" and payload["action"] == "offer":
+        entity(payload["activity"], "activity")
+    elif kind == "collective.proposal.observed":
+        proposer=entity(payload["proposer"],"person")
+        invitees=[entity(a,"person") for a in payload["invitees"]]
+        if proposer in invitees or len(set(invitees))!=len(invitees):
+            raise ValueError("collective proposal duplicates an identity after resolution")
+    elif kind in {"collective.motion.observed",organization_strategy.ADVICE}:
+        resolved=[entity(a,"person") for a in payload["electorate"]]
+        if len(set(resolved))!=len(resolved):
+            raise ValueError("collective motion duplicates an identity after resolution")
+        if kind=="collective.motion.observed" and payload["authority"] is None:
+            entity(payload["proposer"],"person")
+            if payload["kind"]=="membership_invite":
+                entity(payload["terms"]["candidate"],"person")
+    elif kind in {"collective.response.observed","collective.vote.observed"}:
+        entity(payload["actor"],"person")
+    elif kind == "collective.motion.executed":
+        entity(payload["activity"],"activity")
     elif kind == "activity.opportunity.observed":
         entity(payload["activity"], "activity")
         invited=[entity(actor,"person") for actor in payload["invited"]]
@@ -390,7 +817,7 @@ def _accept_receipt(record, clock, expected_seq, previous_receipt, records_by_id
         if latest[key]["record_id"] != predecessor_id:
             raise ValueError("revision branch: supersedes must reference the current head")
     if record["operation"] == "assert":
-        _validate_historical_links(record, records_by_id)
+        _validate_historical_links(record, records_by_id, clock)
     records_by_id[record_id] = record
     latest[key] = record
     if record["kind"] == "entity.observed" and predecessor_id is None:
@@ -408,7 +835,7 @@ def _accept_receipt(record, clock, expected_seq, previous_receipt, records_by_id
     return previous_receipt, entities, identities
 
 
-def _validate_dataset(value: object) -> None:
+def _validate_dataset(value: object):
     _fields(value, _FIELDS, "event dataset")
     if value["schema"] != _SCHEMA:
         raise ValueError("unsupported event dataset schema")
@@ -427,6 +854,7 @@ def _validate_dataset(value: object) -> None:
         previous_receipt, entities, identities = _accept_receipt(
             record, value["clock"], expected_seq, previous_receipt,
             records_by_id, latest, entities, identities)
+    return previous_receipt, records_by_id, latest, entities, identities
 
 
 @dataclass(frozen=True, init=False)
@@ -440,15 +868,108 @@ class EventDataset:
     _clock_json: str
 
     def __init__(self, value: dict[str, object]):
-        _validate_dataset(value)
-        self._initialize_admitted(value)
+        # Simulation journals own their admitted receipt indexes. Detach
+        # caller-owned records before retaining them; general external
+        # observation journals keep the independent full admission path.
+        simulation = type(value) is dict and value.get("origin") == "simulation_export"
+        if simulation:
+            value = deepcopy(value)
+        admission = _validate_dataset(value)
+        self._initialize_admitted(value, admission if simulation and
+                                  value["clock"]["kind"] == "ticks" else None)
 
-    def _initialize_admitted(self, value):
-        object.__setattr__(self, "_canonical", _canonical_json(value))
+    def _initialize_admitted(self, value, admission=None):
         object.__setattr__(self, "_dataset_id", value["dataset_id"])
         object.__setattr__(self, "_origin", value["origin"])
         object.__setattr__(self, "_source_revision", value["source_revision"])
         object.__setattr__(self, "_clock_json", _canonical_json(value["clock"]))
+        canonical = _canonical_json(value)
+        # Sorted canonical v1 JSON places records before schema and
+        # source_revision. Keep SHA-256 state just before the closing array;
+        # finalizing a copy with the unchanged envelope suffix preserves the
+        # exact public hash, including UTF-8 data and an empty journal.
+        suffix = '],"schema":' + _canonical_json(value["schema"]) + \
+            ',"source_revision":' + _canonical_json(value["source_revision"]) + '}'
+        prefix_hash = sha256(canonical[:-len(suffix)].encode("utf-8")) if admission is not None else None
+        self._set_canonical(canonical, suffix, len(value["records"]), admission, prefix_hash)
+
+    def _set_canonical(self, canonical, suffix, count, admission, prefix_hash):
+        if prefix_hash is None:
+            digest = sha256(canonical.encode("utf-8"))
+        else:
+            digest = prefix_hash.copy()
+            digest.update(suffix.encode("utf-8"))
+        object.__setattr__(self, "_canonical", canonical)
+        object.__setattr__(self, "_hash_suffix", suffix)
+        object.__setattr__(self, "_receipt_count", count)
+        object.__setattr__(self, "_admission", admission)
+        object.__setattr__(self, "_prefix_hash", prefix_hash)
+        object.__setattr__(self, "_content_hash", "sha256:" + digest.hexdigest())
+
+    def __deepcopy__(self, memo):
+        # Public reads are fresh dictionaries; the admitted state is never
+        # mutated, including the retained SHA-256 context.
+        return self
+
+    def _header(self):
+        return {"schema": _SCHEMA, "dataset_id": self.dataset_id,
+                "origin": self.origin, "source_revision": self.source_revision,
+                "clock": self.clock}
+
+    def _extends(self, previous):
+        """Compare the exact canonical receipt prefix, not parsed value equality."""
+        if self._receipt_count < previous._receipt_count or self._hash_suffix != previous._hash_suffix:
+            return False
+        prefix = previous._canonical[:-len(previous._hash_suffix)]
+        return self._canonical.startswith(prefix) and (
+            not previous._receipt_count or self._canonical[len(prefix)] in ",]")
+
+    def _receipts_after(self, previous):
+        """Decode only the exact appended canonical receipt suffix."""
+        if not self._extends(previous):
+            raise ValueError("journal does not extend the exact committed prefix")
+        if self._receipt_count == previous._receipt_count:
+            return []
+        start = len(previous._canonical) - len(previous._hash_suffix)
+        start += bool(previous._receipt_count)
+        end = len(self._canonical) - len(self._hash_suffix)
+        return json.loads("[" + self._canonical[start:end] + "]")
+
+    def _extend_receipts(self, receipts):
+        """Admit an already receipt-numbered simulation suffix atomically.
+
+        The sole acceptance function also handles historical references,
+        revisions and entity/identity changes. No trusted state is accepted
+        from callers. Old journal objects remain independent of new branches.
+        """
+        if self._admission is None:
+            raise ValueError("incremental receipt admission requires an admitted tick simulation journal")
+        if not receipts:
+            return self
+        previous, old_ids, old_latest, old_entities, old_identities = self._admission
+        by_id = ChainMap({}, old_ids)
+        latest = ChainMap({}, old_latest)
+        entities, identities = dict(old_entities), dict(old_identities)
+        clock = self.clock
+        encoded = []
+        for seq, supplied in enumerate(receipts, self._receipt_count + 1):
+            record = deepcopy(supplied)
+            previous, entities, identities = _accept_receipt(
+                record, clock, seq, previous, by_id, latest, entities, identities)
+            encoded.append(_canonical_json(record))
+        tail = ("," if self._receipt_count else "") + ",".join(encoded)
+        prefix_hash = self._prefix_hash.copy()
+        prefix_hash.update(tail.encode("utf-8"))
+        suffix = self._hash_suffix
+        canonical = self._canonical[:-len(suffix)] + tail + suffix
+        admission = (previous, {**old_ids, **by_id.maps[0]},
+                     {**old_latest, **latest.maps[0]}, entities, identities)
+        updated = object.__new__(EventDataset)
+        for name in ("_dataset_id", "_origin", "_source_revision", "_clock_json"):
+            object.__setattr__(updated, name, getattr(self, name))
+        updated._set_canonical(canonical, suffix, self._receipt_count + len(encoded),
+                               admission, prefix_hash)
+        return updated
 
     @classmethod
     def from_mapping(cls, value: dict[str, object]) -> EventDataset:
@@ -479,7 +1000,7 @@ class EventDataset:
 
     @property
     def content_hash(self) -> str:
-        return "sha256:" + sha256(self._canonical.encode("utf-8")).hexdigest()
+        return self._content_hash
 
     def as_known(self, knowledge_cutoff: int | None = None) -> tuple[dict[str, object], ...]:
         """Select effective assertions in an exact receipt prefix, not event time."""
@@ -521,25 +1042,33 @@ def ingest_records(dataset: EventDataset, raw_records: list[dict[str, object]], 
     if received_at is None:
         received_at = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
     _utc_time(received_at)
-    value = dataset.to_dict()
-    records = value["records"]
-    known = {record["record_id"]: _source_content(record) for record in records}
-    added = False
+    incremental = dataset._admission is not None
+    if incremental:
+        known = ChainMap({}, dataset._admission[1])
+    else:
+        value = dataset.to_dict()
+        known = {record["record_id"]: record for record in value["records"]}
+    clock = dataset.clock
+    tail = []
     for raw in raw_records:
-        _validate_record(raw, value["clock"], raw=True)
+        _validate_record(raw, clock, raw=True)
         content = _source_content(raw)
         record_id = raw["record_id"]
         if record_id in known:
-            if known[record_id] != content:
+            if _source_content(known[record_id]) != content:
                 raise ValueError("record ID reused with different source content")
             continue
         record = json.loads(content)
-        record["ingest_seq"] = len(records) + 1
+        record["ingest_seq"] = dataset._receipt_count + len(tail) + 1
         record["recorded_at"] = received_at
-        records.append(record)
-        known[record_id] = content
-        added = True
-    return EventDataset.from_mapping(value) if added else dataset
+        tail.append(record)
+        known[record_id] = record
+    if not tail:
+        return dataset
+    if incremental:
+        return dataset._extend_receipts(tail)
+    value["records"].extend(tail)
+    return EventDataset.from_mapping(value)
 
 
 class _FixedRosterJournal:

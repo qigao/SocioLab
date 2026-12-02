@@ -116,7 +116,7 @@ class SemanticContractTests(unittest.TestCase):
             llm.LocalLlamaSemanticProvider(8080, "/unused", model_key="not-pinned")
         provider = llm.LocalLlamaSemanticProvider.__new__(llm.LocalLlamaSemanticProvider)
         provider.identity = {"model_alias": "sociolab-qwen3-8b"}
-        with patch.object(llm, "HTTPConnection") as connect:
+        with patch.object(llm, "local_chat_completion") as connect:
             with self.assertRaisesRegex(ValueError, "request model alias"):
                 provider.complete({"model": "sociolab-qwen3-4b"})
             connect.assert_not_called()
@@ -182,7 +182,7 @@ class SemanticContractTests(unittest.TestCase):
         provider = llm.LocalLlamaSemanticProvider.__new__(llm.LocalLlamaSemanticProvider)
         provider.identity = {"model_alias": "sociolab-qwen3-8b"}
         provider.reasoning_mode = "on"
-        with patch.object(llm, "HTTPConnection") as connect:
+        with patch.object(llm, "local_chat_completion") as connect:
             with self.assertRaisesRegex(ValueError, "request reasoning profile"):
                 provider.complete(request)
             connect.assert_not_called()

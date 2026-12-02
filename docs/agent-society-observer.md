@@ -153,3 +153,166 @@ S1e.1: [researcher-selected phenomena and independent experiments](agent-phenome
 adds exact case selection and pre-phenomenon fictional experiment forks.
 No automatic prediction evaluation. The pre-R7 model-evaluation removal
 audit remains outstanding.
+
+
+### Organizational evolution (S2b.5c)
+
+Every frame now includes an `organization_network` derived from committed
+collective motions and votes: formed/dissolved organization identities,
+current person–organization memberships, historical agreement states and
+active organization edges. The organization panel presents these layers
+alongside the existing personal networks, governance and activity views.
+Each agreement references its exact offer and acceptance motion records;
+treasuries separately expose member contributions, actual spending,
+transferred in/out, reservations and remaining balance. The deterministic
+fixture is fictional evidence only; it does not evaluate an LLM or infer
+real-world causal effects.
+
+
+### Competition, conflict and multilateral alliance observation (S2b.5d)
+
+The organization network contains distinct directed stance histories,
+active stance edges, alliance histories with exact authorizations,
+departures and active organization–alliance memberships. An alliance is
+represented by its own incidence node, not a fabricated clique. Actual
+bilateral resource transfers are accumulated by ordered organization pair
+and retain offer and acceptance IDs after termination. They describe
+observed resource flow, not inferred dependency. A new deterministic
+fixture follows three organizations, staged consent, coexistence of
+competition and conflict with an alliance, exit, declined alternative,
+dissolution and a personal policy responding on the following tick.
+
+
+### Joint activities and realized feedback (S2b.5e)
+
+The existing organization panel now shows joint activity offers, parent
+relation IDs, independent authorization records, allocation ceilings and
+actual charges, attendance, execution evidence and rejected or invalidated
+states. The original person–activity and cooperation layers record only
+actual voluntary attendance and mutual personal cooperation. There is no
+implied cross-organization personal edge. A 32-round deterministic fixture
+covers bilateral and alliance activities, proportional cost, no-attendance
+release, insufficient funds, outsider authorization, decline precedence,
+relation invalidation and a policy reacting to an actual joint activity.
+
+
+### Organization strategy trajectories (S2b.5f)
+
+The organization panel distinguishes observed advisory recommendations,
+member-approved goal/strategy revisions, rejected motions and frozen
+historical organizations. The committed public strategy is visible to
+personal and external social agents on the next round; the observer
+retains exact advice, motion and vote evidence. No strategic text is treated
+as causal proof or as an executable command.
+
+
+### Delegated organization activities (S2b.5g)
+
+The organization panel records mandate scope, authority, resource ceilings,
+actual spending, action counts, expiry, revocation and invalidation, with
+the exact approval and execution evidence. The normal activity and personal
+network layers still show only realized attendance and mutually chosen
+cooperation. The public organization context includes current mandate
+scope and remaining limits, not other members' private ballots.
+
+
+### Bilateral negotiation mandates (S2b.5h)
+
+Observation includes each grant's authorized counterpart, scope, remaining
+commitment/action allowance, status and the actual resulting motion history.
+Delegated motions are explicitly labelled as such, with mandate and decision
+record IDs instead of imaginary member votes. Bilateral transfers and actual
+joint attendance still appear in the existing treasury, organization and
+personal network layers. Unsettled commitments do not represent spending.
+
+
+### Scoped multilateral negotiation (S2b.5i)
+
+Negotiation mandates display the named counterpart set, action scope,
+consumed commitment allowance and exact delegated motion history. Alliance
+authorizations and declared stances retain their authority references;
+delegated departures retain the grant and decision record IDs. Existing
+alliance incidence, directed stance, actual resource and individual network
+layers remain independent. Active relations survive expiry of the mandate
+that formed them; pending authorizations do not.
+
+
+### Open-ended society discovery (S2b.6a)
+
+The observer now records the effective external institution limits for each
+round and enumerates changes in organization status, strategy, agreements,
+stances, alliances, joint activities, affiliations and environment limits.
+Simultaneous affiliation and behavior changes are separately reported as
+co-occurrences, not causal effects. Use `python -m sociolab society discover
+society.json` to obtain an unranked catalog of exact tick/kind/index/anchor
+selectors. Each selector resolves through the existing `society case`
+command and retains adjacent evidence frames. The HTML timeline exposes
+the same new case types. Discovery does not call a model or run a policy.
+
+
+### Open membership admissions (S2b.6b)
+
+The timeline exposes independent application and recruitment requests,
+their resolution and exact consent evidence. Organization change discovery
+includes membership_request transitions alongside realized affiliation
+changes and simultaneous affiliation/behavior changes. An application or
+invitation alone never appears as an affiliation edge; a committed admission
+adds the membership edge, and withdrawal removes it. The same person may
+belong to multiple organizations with separate authorizations. No forecast,
+ranking, or causal attribution is introduced.
+
+
+### Dynamic population boundaries (S2b.6c.1)
+
+Population transition frames show entrants and departures, active roster and
+exact membership evidence. All earlier graph frames remain anchored to their
+receipt prefix. A person's trajectory starts at admission and stops at exit;
+absence is not zero behavior. Population changes are selectable unranked
+phenomena through the existing case/discover API and live timeline. The
+organization resolver releases memberships and stale authority without
+fabricating personal withdrawal decisions. Previously approved activity
+settlement must precede a population-only boundary.
+
+
+### Autonomous population experiments (S2b.6c.2)
+
+The existing population boundary view and population_changes cases now also
+observe boundaries resulting from independent adaptive entry and exit
+decisions. Public frames describe realized entrants and departures, not
+private motives. The corresponding private runner round preserves the
+decision provenance, including no-change and not-due outcomes. The read-only
+observer does not run any policies or score models. No observer schema change
+is necessary.
+
+
+### External observation source
+
+The application supplies the admitted public event journal. The observer
+does not own persistence, read private evidence, or open a database.
+The loopback viewer consumes an externally published atomic public JSON
+export; the in-process observer derives frames from the supplied journal
+and applies only newly admitted closed ticks. Historical retention and
+publication are external responsibilities.
+
+### Incremental organization replay (S2b.6d.3a)
+
+The read-only observer retains a derived organization replay owner in
+addition to its previously published frames. Both historical rebuild and
+live catch-up call the same organization batch resolver. A closed tick is
+resolved once per continuous observer lineage; a new multi-tick suffix is
+staged and only becomes current when all requested frames pass admission.
+An invalid tail does not modify earlier organization state or frames.
+Exact historical network/treasury/authority evidence and frame hashes are
+preserved. General network snapshot construction still materializes from
+the canonical journal and is not yet fully incremental.
+
+
+### Incremental personal and relation evidence (S2b.6d.3b)
+
+Each observation now retains the effective membership/coverage and dyadic
+state evidence plus current-window activity and interaction facts. It uses
+the existing general snapshot materializer, sharing full canonical prefix
+metadata across layers. Historical snapshot hashes, selected evidence,
+known zero and same-instant conflicts retain their original meaning.
+Population exit changes current eligibility without deleting old events.
+Invalid tails are staged and rejected without advancing the observed prefix.

@@ -1,0 +1,203 @@
+{
+  "schema": "sociolab.native-agent-society-partial-evidence.v1",
+  "head_sha": "e836048c49296a6c24229ff3baf3e2a2822477ad",
+  "source_run_id": 46419489304,
+  "source_job_id": 141850639646,
+  "artifact_id": 15379490551,
+  "artifact_sha256": "1291a9a7c4094435b3a80f92487bed0044836cf17379ba8923b20a3552c6a34d",
+  "conclusion": "FAILED_AFTER_THREE_COMMITTED_ROUNDS",
+  "native_tests_passed": 72,
+  "journal_hash": "sha256:fe400e75ba0ca5e42fffa94d71723b7dc408665ed13b9e8b44f3b652b4a4a570",
+  "evidence_hash": "sha256:957dafd3ebde4d1ee28e0ac8380ae1a1e48677c4d1dd945fa9b3b64adb40eef4",
+  "committed_records": 90,
+  "planned_rounds": 4,
+  "committed_rounds": 3,
+  "committed_decisions": 18,
+  "committed_reported_prompt_tokens": 25138,
+  "committed_reported_completion_tokens": 898,
+  "failure": {
+    "tick": 4,
+    "error": "opportunity requires distinct eligible invitations and bounded capacity",
+    "rejected_response_retained": false,
+    "meaning": "The combined admission error does not distinguish an invalid invitation list from a capacity mismatch. No fourth-round state was committed."
+  },
+  "frames": [
+    {
+      "tick": 0,
+      "cooperation_edges": [],
+      "components": [
+        [
+          "A"
+        ],
+        [
+          "B"
+        ],
+        [
+          "C"
+        ],
+        [
+          "D"
+        ]
+      ]
+    },
+    {
+      "tick": 1,
+      "cooperation_edges": [
+        [
+          "A",
+          "B"
+        ],
+        [
+          "A",
+          "C"
+        ],
+        [
+          "B",
+          "C"
+        ]
+      ],
+      "components": [
+        [
+          "A",
+          "B",
+          "C"
+        ],
+        [
+          "D"
+        ]
+      ],
+      "institution_offer": "workshop",
+      "institution_decline": "community",
+      "attended": [
+        "A",
+        "B",
+        "C"
+      ],
+      "capacity": 3,
+      "resource_budget": 8,
+      "resource_used": 6,
+      "journal_hash": "sha256:e222f6ffd59203fc6bb0adda9c98a6c60a508de1c5ae561b281bf58f2fe5633f",
+      "audit_hash": "sha256:290e4e43b55d21af08422401e7d9cfc92f542d753ec50907dcd59ad9024a1f51"
+    },
+    {
+      "tick": 2,
+      "cooperation_edges": [
+        [
+          "A",
+          "B"
+        ],
+        [
+          "A",
+          "C"
+        ],
+        [
+          "B",
+          "C"
+        ]
+      ],
+      "components": [
+        [
+          "A",
+          "B",
+          "C"
+        ],
+        [
+          "D"
+        ]
+      ],
+      "institution_offer": "community",
+      "institution_decline": "workshop",
+      "attended": [
+        "A",
+        "B",
+        "C"
+      ],
+      "capacity": 3,
+      "resource_budget": 6,
+      "resource_used": 6,
+      "journal_hash": "sha256:6c0ea102830f268211a4a9d175002273137c3f769fc20098ce6a24aa55ce23fb",
+      "audit_hash": "sha256:e3009ef5863d7c240c25f51fcd1c7f949a07160635101070fb676d7c2e73c542"
+    },
+    {
+      "tick": 3,
+      "cooperation_edges": [
+        [
+          "A",
+          "C"
+        ]
+      ],
+      "components": [
+        [
+          "A",
+          "C"
+        ],
+        [
+          "B"
+        ],
+        [
+          "D"
+        ]
+      ],
+      "institution_offer": "workshop",
+      "institution_decline": "community",
+      "attended": [
+        "A",
+        "B",
+        "C"
+      ],
+      "capacity": 3,
+      "resource_budget": 6,
+      "resource_used": 6,
+      "withdrawals": [
+        [
+          "A",
+          "B"
+        ],
+        [
+          "B",
+          "C"
+        ]
+      ],
+      "withdrawal_initiator": "B",
+      "journal_hash": "sha256:fe400e75ba0ca5e42fffa94d71723b7dc408665ed13b9e8b44f3b652b4a4a570",
+      "audit_hash": "sha256:c7e3e8c20084c207fb8be11e8476790ac5ad4ad2082b50c6fa1200f1dc9cb8d6"
+    }
+  ],
+  "individual_behavior": {
+    "A": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "B": [
+      2,
+      2,
+      2,
+      2
+    ],
+    "C": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "D": [
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "delivered_messages": [
+    0,
+    0,
+    0
+  ],
+  "blocked_messages": [
+    0,
+    0,
+    0
+  ],
+  "scope": "DESCRIPTIVE_OBSERVATION_OF_THE_ACTUAL_COMMITTED_PREFIX_NOT_COMPLETE_RUN_OR_CAUSAL_EFFECT"
+}

@@ -1,0 +1,63 @@
+{
+  "schema": "sociolab.agent-llm-society.v22",
+  "run_id": "open-shared-workspace",
+  "rounds": 16,
+  "personal_agents": {
+    "A": {
+      "behavior": 1,
+      "goal": "Learn a practical skill while retaining time for independent work",
+      "persona": "Fictional learner. Value opportunities to learn and reliable cooperation; choose whether to commit based on experience."
+    },
+    "B": {
+      "behavior": 2,
+      "goal": "Complete a useful project with manageable commitments",
+      "persona": "Fictional maker. Weigh the cost and benefit of helping others; remain free to collaborate or work independently."
+    },
+    "C": {
+      "behavior": 0,
+      "goal": "Find safe and useful opportunities to participate",
+      "persona": "Fictional newcomer. Consider invitations, actual experiences and expressed expectations before making commitments."
+    },
+    "D": {
+      "behavior": 1,
+      "goal": "Find enough access to shared resources for personal projects",
+      "persona": "Fictional independent worker. Consider sharing, bargaining or declining according to actual circumstances."
+    },
+    "E": {
+      "behavior": 2,
+      "goal": "Maintain useful reciprocal relationships",
+      "persona": "Fictional participant. Decide how much to trust and contribute based on personal observations; do not assume others will reciprocate."
+    },
+    "F": {
+      "behavior": 1,
+      "goal": "Try different activities without unnecessary obligations",
+      "persona": "Fictional explorer. Reconsider goals and commitments as opportunities and relationships change."
+    }
+  },
+  "social_agents": {
+    "workshop": {
+      "charter": "Offer practical work opportunities when justified by the observed demand and available resources. Choose invitations, costs and whether to offer independently. Do not aim for a prescribed social outcome.",
+      "resource_limit": 8,
+      "capacity_limit": 4
+    },
+    "commons": {
+      "charter": "Offer voluntary shared learning, discussion or other activities that respond to observed public needs and available resources. Do not decide who attends or which relationships form.",
+      "resource_limit": 6,
+      "capacity_limit": 4
+    }
+  },
+  "memory_ticks": 3,
+  "organization_advisor": true,
+  "environment": {
+    "mode": "adaptive",
+    "charter": "Manage fictional shared workspace access and supplies within each institution's ceilings. Consider prior realized use, unused capacity, public activities and social conditions. Vary or retain the limits independently; no required shock, recovery, organization, or network outcome."
+  },
+  "population": {
+    "mode": "scheduled",
+    "schedule": {}
+  },
+  "memory_recall": {
+    "max_items": 6,
+    "max_bytes": 4096
+  }
+}

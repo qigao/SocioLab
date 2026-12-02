@@ -1,10 +1,10 @@
 """Primary LLM semantic candidate parser; journal evidence is authoritative, not model output."""
 from hashlib import file_digest, sha256
-from http.client import HTTPConnection
 import json
 from pathlib import Path
 
 from ._json import unique_object
+from .local_llm import local_chat_completion
 from .disagreement_study import freeze_disagreement_plan
 from .language_context import bind_language_context
 
@@ -180,23 +180,9 @@ class LocalLlamaSemanticProvider:
                 request["chat_template_kwargs"]["enable_thinking"] is not thinking or
                 request.get("reasoning_format") != (None if self.reasoning_mode == "legacy" else "deepseek")):
             raise ValueError("request reasoning profile does not match provider")
-        conn = HTTPConnection("127.0.0.1", self.port, timeout=300 if self.reasoning_mode == "legacy" else 900)
-        try:
-            conn.request("POST", "/v1/chat/completions", body=_json(request).encode("utf-8"),
-                headers={"Content-Type": "application/json"})
-            response = conn.getresponse()
-            if response.status != 200:
-                raise RuntimeError("local semantic provider HTTP " + str(response.status))
-            data = response.read(1_048_577)
-            if len(data) > 1_048_576:
-                raise RuntimeError("local semantic response too large")
-        finally:
-            conn.close()
-        value = json.loads(data, object_pairs_hook=unique_object)
-        if value["model"] != self.identity["model_alias"] or len(value["choices"]) != 1:
-            raise RuntimeError("unexpected local model response identity")
-        choice = value["choices"][0]
-        return _completion_fields(choice, value.get("usage"), self.reasoning_mode)
+        choice, usage = local_chat_completion(self.port, request,
+            timeout=300 if self.reasoning_mode == "legacy" else 900)
+        return _completion_fields(choice, usage, self.reasoning_mode)
 
 
 def _completion_fields(choice, usage, reasoning_mode):

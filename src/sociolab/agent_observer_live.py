@@ -1,8 +1,8 @@
 """Read-only loopback delivery of committed society observation frames.
 
-The producer owns the journal and atomically replaces the snapshot file.
-The single-threaded server holds only a derived observer/cache, never writes
-the file and never runs an agent policy.
+The external owner publishes an atomic public Journal JSON value. This
+read-only observer consumes that input; it never owns a durable store,
+reads private evidence or runs an agent policy.
 """
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler,HTTPServer
@@ -17,7 +17,7 @@ from .agent_experiments import _case
 from .agent_observer_html import render_society_html
 
 MAX_JOURNAL_BYTES=64*1024*1024
-UPDATE_SCHEMA="sociolab.agent-society-update.v1"
+UPDATE_SCHEMA="sociolab.agent-society-update.v11"
 
 
 class _JournalObserver:
@@ -91,11 +91,14 @@ class _Handler(BaseHTTPRequestHandler):
                 after=None
             elif target.path=="/case":
                 params=parse_qs(target.query,strict_parsing=True)
-                if set(params)!={"tick","kind","index","anchor"} or any(len(v)!=1 for v in params.values()):
+                fields={"tick","kind","index","anchor"}
+                if set(params) not in (fields,fields|{"start_tick"}) or any(len(v)!=1 for v in params.values()):
                     raise ValueError("case requires tick, kind, index and journal anchor")
                 tick,kind,index,anchor=(params[k][0] for k in ("tick","kind","index","anchor"))
-                if any(not v.isascii() or not v.isdecimal() or len(v)>4 for v in (tick,index)):
-                    raise ValueError("invalid case tick or index")
+                start=params["start_tick"][0] if "start_tick" in params else None
+                numbers=(tick,index) if start is None else (tick,index,start)
+                if any(not v.isascii() or not v.isdecimal() or len(v)>4 for v in numbers):
+                    raise ValueError("invalid case tick, baseline or index")
             else:
                 params=parse_qs(target.query,strict_parsing=True)
                 if set(params)!={"after","anchor"} or any(len(v)!=1 for v in params.values()):
@@ -118,7 +121,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if target.path=="/case":
             try:
-                result=_case(report,int(tick),kind,int(index),anchor)
+                result=_case(report,int(tick),kind,int(index),anchor,
+                    start_tick=None if start is None else int(start))
             except ValueError as error:
                 self._json(409,{"error":str(error)})
                 return

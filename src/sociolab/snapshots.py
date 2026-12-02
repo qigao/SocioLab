@@ -484,8 +484,9 @@ class _TemporalView:
             self.records = dataset.as_known(cutoff)
             self.entities, self.identities = _entity_state(self.records)
         else:
-            # Private bridge-only input: fixed roster, no identity mappings,
-            # all relevant effective observations confined to this point.
+            # Private indexed input: owned callers supply the complete
+            # effective evidence for the requested point or window. No
+            # identity mapping is permitted on these indexed paths.
             self.records, self.entities = _point
             self.identities = {}
         self.people = sorted({self.identity(n) for n, kind in self.entities.items() if kind == "person"})

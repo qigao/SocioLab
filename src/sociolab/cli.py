@@ -274,17 +274,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     society = commands.add_parser("society", help="observe an executed fictional agent society")
     society_actions = society.add_subparsers(dest="action", required=True)
     society_observe = society_actions.add_parser("observe", help="replay committed society rounds as JSON or standalone HTML")
-    society_observe.add_argument("dataset", help="private current agent society journal JSON")
+    society_observe.add_argument("dataset", help="externally supplied public journal JSON")
     society_observe.add_argument("--format", choices=("json","html"), default="json")
-    society_serve = society_actions.add_parser("serve", help="observe an atomically published journal on loopback")
-    society_serve.add_argument("dataset", help="current private fictional society journal JSON")
+    society_serve = society_actions.add_parser("serve", help="observe committed society journal events on loopback")
+    society_serve.add_argument("dataset", help="externally supplied public journal JSON")
     society_serve.add_argument("--port", type=int, default=8765)
-    society_case = society_actions.add_parser("case", help="select an anchored observed phenomenon and adjacent evidence")
+    society_discover = society_actions.add_parser("discover", help="enumerate unranked observed phenomenon selectors")
+    society_discover.add_argument("dataset")
+    society_case = society_actions.add_parser("case", help="select an anchored observed transition or evolution sequence")
     society_case.add_argument("dataset")
     society_case.add_argument("--tick", type=int, required=True)
     society_case.add_argument("--kind", required=True)
     society_case.add_argument("--index", type=int, default=0)
     society_case.add_argument("--anchor", required=True)
+    society_case.add_argument("--start-tick", type=int, help="explicit sequence baseline; index identifies a baseline actor, sorted formed pair, or sorted end-frame norm root, chronological cross-layer/structural seed before the end tick, or sorted observed external institution")
+    society_compare = society_actions.add_parser("compare", help="replay aligned observations from retained fictional scenario journals")
+    society_compare.add_argument("dataset", help="original parent journal")
+    society_compare.add_argument("case", help="selected phenomenon JSON")
+    society_compare.add_argument("manifest", help="scenario manifest with journal paths and exact fork lineages")
+    society_compare.add_argument("--format", choices=("json","html"), default="json")
+    society_run = society_actions.add_parser("run", help="execute a fictional society and emit private commit JSONL")
+    society_run.add_argument("configuration")
+    society_run.add_argument("--port", type=int, required=True)
+    society_run.add_argument("--model", required=True, help="local server model alias")
+    society_run.add_argument("--model-file", required=True, help="absolute operator-declared GGUF path")
+    society_run.add_argument("--steps", type=int, help="pause after this many committed rounds")
+    society_resume = society_actions.add_parser("resume", help="continue an externally supplied verified checkpoint")
+    society_resume.add_argument("checkpoint", help="JSON object containing journal and private evidence")
+    society_resume.add_argument("--port", type=int, required=True)
+    society_resume.add_argument("--model", required=True)
+    society_resume.add_argument("--model-file", required=True)
+    society_resume.add_argument("--steps", type=int, help="pause after this many further committed rounds")
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -529,20 +549,62 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "society":
         from .agent_observer import SocietyObserver
-        from .events import load_event_dataset
+        from .events import EventDataset,load_event_dataset
         try:
             if args.action == "serve":
                 from .agent_observer_live import serve_society
                 serve_society(args.dataset,port=args.port)
                 return 0
+            if args.action in {"run","resume"}:
+                from .agent_llm import LocalSocietyChat,run_local_society
+                checkpoint=None
+                path=args.configuration if args.action=="run" else args.checkpoint
+                with Path(path).open(encoding="utf-8") as stream:
+                    value=json.load(stream,object_pairs_hook=unique_object)
+                if args.action=="resume":
+                    if (type(value) is not dict or set(value)!={"journal","evidence"} or
+                            type(value["evidence"]) is not dict or "configuration" not in value["evidence"]):
+                        raise ValueError("resume requires externally supplied journal and evidence")
+                    checkpoint=(EventDataset.from_mapping(value["journal"]),value["evidence"])
+                    configuration=value["evidence"]["configuration"]
+                else:
+                    configuration=value
+                def publish(journal,delta):
+                    print(json.dumps(delta,ensure_ascii=False,sort_keys=True,
+                        separators=(",",":"),allow_nan=False),flush=True)
+                run_local_society(configuration,LocalSocietyChat(args.port,args.model,args.model_file),
+                    checkpoint=checkpoint,steps=args.steps,publish=publish)
+                return 0
             dataset = load_event_dataset(args.dataset)
             if args.action == "case":
                 from .agent_experiments import select_phenomenon
                 report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
-                    index=args.index,anchor=args.anchor)
+                    index=args.index,anchor=args.anchor,start_tick=args.start_tick)
+            elif args.action == "discover":
+                from .agent_experiments import discover_phenomena
+                report=discover_phenomena(dataset)
+            elif args.action == "compare":
+                from .agent_experiments import compare_phenomenon_scenarios
+                def read_json(path):
+                    with Path(path).open(encoding="utf-8") as stream:
+                        return json.load(stream,object_pairs_hook=unique_object)
+                manifest=read_json(args.manifest)
+                if (type(manifest) is not dict or set(manifest)!={"schema","rounds","scenarios"} or
+                        manifest["schema"]!="sociolab.society-scenario-manifest.v1" or
+                        type(manifest["scenarios"]) is not list):
+                    raise ValueError("scenario comparison requires a declared manifest")
+                scenarios=[]
+                for entry in manifest["scenarios"]:
+                    if type(entry) is not dict or set(entry)!={"run_id","description","journal","lineage"}:
+                        raise ValueError("scenario manifest entry requires identity, description, journal and lineage")
+                    if type(entry["journal"]) is not str or not entry["journal"]:
+                        raise ValueError("scenario journal path must be nonempty text")
+                    scenarios.append({**entry,"journal":load_event_dataset(Path(args.manifest).parent/entry["journal"])})
+                report=compare_phenomenon_scenarios(dataset,read_json(args.case),
+                    scenarios=scenarios,rounds=manifest["rounds"])
             else:
                 report = SocietyObserver().refresh(dataset)
-            if args.action == "observe" and args.format == "html":
+            if args.action in {"observe","compare"} and args.format == "html":
                 from .agent_observer_html import render_society_html
                 sys.stdout.write(render_society_html(report))
                 return 0
