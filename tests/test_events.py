@@ -379,6 +379,53 @@ def _cross_seed_social_outcomes(branches):
     return outcomes
 
 
+def _whole_population_cooperation_transitions(frames, selected_cases):
+    """Locate observed cooperation changes across the disconnected partition."""
+    case_hashes = {(case["tick"], case["index"]): case["case_hash"] for case in selected_cases
+                   if case["kind"] == "relationship_changes"}
+    result = []
+    for previous, frame in zip(frames, frames[1:]):
+        before = previous["phenomena"]["state"]
+        after = frame["phenomena"]["state"]
+        connected = len(after["components"]) == 1
+        if (len(before["components"]) == 1) == connected:
+            continue
+        disconnected_side, connected_side = (before, after) if connected else (after, before)
+        partition = {actor: index for index, component in enumerate(disconnected_side["components"])
+                     for actor in component}
+        absent_side = "before" if connected else "after"
+        boundary = []
+        for index, change in enumerate(frame["phenomena"]["transitions"]["relationship_changes"]):
+            if change["layer"] != "cooperation" or change[absent_side] is not None:
+                continue
+            pair = [change["source"], change["target"]]
+            if partition[pair[0]] == partition[pair[1]]:
+                continue
+            participation = [{"record_id": row["record_id"], **row["payload"]} for row in frame["events"]
+                             if row["kind"] == "participation.observed" and row["payload"]["actor"] in pair]
+            attended = [{row["activity"] for row in participation
+                         if row["actor"] == actor and row["status"] == "attended"} for actor in pair]
+            boundary.append({
+                "change": change, "transition_index": index, "case_hash": case_hashes[frame["tick"], index],
+                "bridge_on_connected_side": pair in connected_side["bridges"],
+                "memberships_before": [row for row in previous["organization_network"]["memberships"]
+                                       if row["person"] in pair],
+                "memberships_after": [row for row in frame["organization_network"]["memberships"]
+                                      if row["person"] in pair],
+                "participation_records": participation,
+                "shared_attended_activities": sorted(attended[0] & attended[1]),
+                "cooperation_action_record_ids": [row["record_id"] for row in frame["events"]
+                    if row["kind"] == "interaction.observed" and row["payload"]["action"] == "cooperation"
+                    and {row["payload"]["actor"], row["payload"]["target"]} == set(pair)],
+            })
+        result.append({
+            "tick": frame["tick"], "anchor": frame["journal_hash"], "previous_anchor": previous["journal_hash"],
+            "connected": connected, "components_before": before["components"],
+            "components_after": after["components"], "boundary_cooperation_changes": boundary,
+        })
+    return result
+
+
 class _ExternalRun:
     """Test-only external commit receiver; no production storage backend."""
     def __init__(self):
@@ -7668,6 +7715,36 @@ class AgentSocietyTest(unittest.TestCase):
                     self.assertEqual((formation["tick"], formation["anchor"]), (case["tick"], case["anchor"]))
                     self.assertEqual(formation["overlapping_founders"], sorted(set(trajectory["former_members"])
                         .intersection(case["observation"]["founders"])))
+            connectivity_transitions = _whole_population_cooperation_transitions(branch_frames, selected)
+            expected_boundaries = []
+            for interval in component_intervals:
+                if len(interval["configuration"]) != 1:
+                    continue
+                if not interval["starts_at_baseline"]:
+                    expected_boundaries.append((interval["start_tick"], True))
+                if not interval["ends_at_final_observation"]:
+                    expected_boundaries.append((interval["end_tick"] + 1, False))
+            self.assertEqual([(row["tick"], row["connected"]) for row in connectivity_transitions],
+                expected_boundaries)
+            relationship_cases = {row["case_hash"]: row for row in selected if row["kind"] == "relationship_changes"}
+            for row in connectivity_transitions:
+                tick = row["tick"]
+                previous, current = by_tick[tick - 1], by_tick[tick]
+                self.assertEqual((row["previous_anchor"], row["anchor"]),
+                    (previous["journal_hash"], current["journal_hash"]))
+                connected_frame = current if row["connected"] else previous
+                disconnected_partition = row["components_before"] if row["connected"] else row["components_after"]
+                components = [set(component) for component in disconnected_partition]
+                expected_edges = [sorted((edge["source"], edge["target"]))
+                    for edge in connected_frame["graphs"]["relation"]["edges"]
+                    if not any({edge["source"], edge["target"]} <= component for component in components)]
+                boundary = row["boundary_cooperation_changes"]
+                self.assertCountEqual([[edge["change"]["source"], edge["change"]["target"]] for edge in boundary],
+                    expected_edges)
+                for edge in boundary:
+                    case = relationship_cases[edge["case_hash"]]
+                    self.assertEqual((case["tick"], case["anchor"], case["index"], case["observation"]),
+                        (tick, row["anchor"], edge["transition_index"], edge["change"]))
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
@@ -7675,6 +7752,7 @@ class AgentSocietyTest(unittest.TestCase):
                 "multi_affiliation_study":multi_affiliation_study,
                 "cooperation_restructuring":cooperation_restructuring,
                 "cooperation_network_trajectory":network_trajectory,
+                "whole_population_cooperation_transitions":connectivity_transitions,
                 "information_network_trajectory":information_network_trajectory,
                 "longitudinal_social_order":longitudinal_order,
                 "post_dissolution_norm_trajectories":post_dissolution_norms})
