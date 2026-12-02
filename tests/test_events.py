@@ -285,6 +285,72 @@ def _longitudinal_social_order(frames):
     }
 
 
+def _post_dissolution_norm_trajectories(frames, regrouping_cases, organization_histories):
+    """Follow an exact norm whose governing authority ended at a dissolution."""
+    from sociolab import agent_experiments as experiments
+    from sociolab.agent_society import NORM_PROPOSAL_ACTS
+
+    first, last = frames[0]["tick"], frames[-1]["tick"]
+    roots = sorted(profile["information_record_id"]
+        for profile in frames[-1]["phenomena"]["state"]["information_profiles"]
+        if profile["root_act"] in NORM_PROPOSAL_ACTS)
+    root_indices = {root: index for index, root in enumerate(roots)}
+    histories = {row["organization"]: row for row in organization_histories}
+    later_formations = {}
+    for formation in regrouping_cases:
+        destination = formation["organization"]
+        for prior in formation["previously_dissolved_organizations"]:
+            later_formations.setdefault(prior["organization"], []).append({"organization": destination,
+                "tick": formation["formation_tick"], "anchor": formation["formation_anchor"],
+                "case_hash": formation["case_hash"], "overlapping_founders": prior["overlapping_founders"],
+                "norm_adoptions": histories[destination]["norm_adoptions"]})
+    sequences = {}
+    trajectories = []
+    for offset, (previous, closed) in enumerate(zip(frames, frames[1:])):
+        transitions = closed["phenomena"]["transitions"]
+        dissolved = {row["identity"]: index for index, row in enumerate(transitions["organization_changes"])
+            if row["kind"] == "organization_status" and row["before"] == "formed" and row["after"] == "dissolved"}
+        for authority in previous["phenomena"]["state"]["norm_institutionalizations"]:
+            organization = authority["organization"]
+            if organization not in dissolved or not authority["governing"]:
+                continue
+            root = authority["norm"]["record_id"]
+            if root not in sequences:
+                sequences[root] = experiments._norm_sequence(frames, first, last, root_indices[root])
+            sequence = sequences[root]
+            closure_tick = closed["tick"]
+            former_members = set(authority["members"])
+            steps = []
+            for frame, observed in zip(frames[offset:], sequence["steps"][offset:], strict=True):
+                steps.append({"tick": observed["tick"], "anchor": observed["anchor"],
+                    "former_member_receipts": [row for row in observed["profile"]["receptions"]
+                        if row["actor"] in former_members],
+                    "former_member_expressions": [row for row in
+                        frame["phenomena"]["state"]["expressed_information_stances"]
+                        if row["information_record_id"] == root and row["actor"] in former_members],
+                    "former_member_affiliations": [row for row in frame["organization_network"]["memberships"]
+                        if row["person"] in former_members],
+                    "cooperation_edges": [edge for edge in frame["graphs"]["relation"]["edges"]
+                        if {edge["source"], edge["target"]} <= former_members],
+                    "directed_trust_edges": [edge for edge in frame["graphs"]["trust"]["edges"]
+                        if {edge["source"], edge["target"]} <= former_members],
+                    "delivered_norm_record_ids": observed["delivered_norm_record_ids"]
+                        if frame["tick"] >= closure_tick else [],
+                    "governing_motion_record_ids": observed["governing_motion_record_ids"],
+                })
+            intervals = [row for row in sequence["authority_intervals"]
+                if row["end_tick_exclusive"] is None or row["end_tick_exclusive"] >= closure_tick]
+            trajectories.append({"norm": sequence["norm"], "dissolved_organization": organization,
+                "ended_motion_record_id": authority["motion_record_id"], "former_members": sorted(former_members),
+                "dissolution": {"tick": closure_tick, "anchor": closed["journal_hash"],
+                    "index": dissolved[organization]},
+                "authority_intervals": intervals, "later_authorizations": [row for row in intervals
+                    if row["organization"] != organization and row["start_tick"] > closure_tick],
+                "later_formation_cases": later_formations.get(organization, []), "steps": steps,
+            })
+    return trajectories
+
+
 class _ExternalRun:
     """Test-only external commit receiver; no production storage backend."""
     def __init__(self):
@@ -7543,6 +7609,36 @@ class AgentSocietyTest(unittest.TestCase):
                     observed = by_tick[activity["tick"]]
                     self.assertTrue(any(event["kind"] == "collective.motion.executed"
                         and event["record_id"] == activity["execution_record_id"] for event in observed["events"]))
+            post_dissolution_norms = _post_dissolution_norm_trajectories(branch_frames, regrouping_cases,
+                longitudinal_order["new_organizations"])
+            self.assertCountEqual(
+                [(row["dissolution"]["tick"], row["ended_motion_record_id"]) for row in post_dissolution_norms],
+                [(frame["tick"], change["after"]["motion_record_id"])
+                 for frame in branch_frames[1:]
+                 for change in frame["phenomena"]["transitions"]["norm_institutionalization_changes"]
+                 if change["phase"] == "institutional_state" and change["before"] is not None
+                 and change["before"]["governing"] and change["after"]["organization_status"] == "dissolved"])
+            formation_cases = {row["case_hash"]: row for row in selected if row["kind"] == "organization_formations"}
+            for trajectory in post_dissolution_norms:
+                closure = trajectory["dissolution"]
+                motion = trajectory["ended_motion_record_id"]
+                steps = trajectory["steps"]
+                self.assertEqual([(row["tick"], row["anchor"]) for row in steps],
+                    [(tick, by_tick[tick]["journal_hash"]) for tick in range(closure["tick"] - 1, end["tick"] + 1)])
+                self.assertEqual(steps[0]["delivered_norm_record_ids"], [])
+                self.assertIn(motion, steps[0]["governing_motion_record_ids"])
+                self.assertTrue(all(motion not in row["governing_motion_record_ids"] for row in steps[1:]))
+                ended = next(row for row in trajectory["authority_intervals"] if row["motion_record_id"] == motion)
+                self.assertEqual((ended["end_reason"], ended["end_tick_exclusive"], ended["end_anchor"]),
+                    ("organization_dissolved", closure["tick"], closure["anchor"]))
+                for authorization in trajectory["later_authorizations"]:
+                    self.assertGreater(authorization["start_tick"], closure["tick"])
+                    self.assertNotEqual(authorization["organization"], trajectory["dissolved_organization"])
+                for formation in trajectory["later_formation_cases"]:
+                    case = formation_cases[formation["case_hash"]]
+                    self.assertEqual((formation["tick"], formation["anchor"]), (case["tick"], case["anchor"]))
+                    self.assertEqual(formation["overlapping_founders"], sorted(set(trajectory["former_members"])
+                        .intersection(case["observation"]["founders"])))
             autonomous_observed_cases[artifact["run_id"]]=selected
             autonomous_branches.append({"run_id":artifact["run_id"],"seed":seed,
                 "journal_hash":artifact["journal"].content_hash,"steps":rows,
@@ -7551,7 +7647,8 @@ class AgentSocietyTest(unittest.TestCase):
                 "cooperation_restructuring":cooperation_restructuring,
                 "cooperation_network_trajectory":network_trajectory,
                 "information_network_trajectory":information_network_trajectory,
-                "longitudinal_social_order":longitudinal_order})
+                "longitudinal_social_order":longitudinal_order,
+                "post_dissolution_norm_trajectories":post_dissolution_norms})
         autonomous_study={"actual_model_inference":False,"source_journal_hash":autonomous_source_hash,
             "source_prefix_hash":autonomous_frames[54]["journal_hash"],"case_hash":autonomous_case["case_hash"],
             "comparison_hash":autonomous_comparison["comparison_hash"],"fixed_external_ceilings":ceilings,
