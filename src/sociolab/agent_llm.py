@@ -12,7 +12,7 @@ from . import agent_society as society
 from . import agent_environment as environment
 from . import agent_population as population
 from . import agent_memory as recall
-from .agent_observer import MAX_TICKS,SocietyObserver
+from .agent_observer import MAX_TICKS,SocietyObserver,_validate_round_evidence
 from ._json import unique_object
 from .local_llm import local_chat_completion
 from .snapshots import content_hash
@@ -546,6 +546,9 @@ class LocalSocietyChat:
                 if type(usage.get(k)) is int and usage[k]>=0}
         trace={"role":role,"subject":subject,"tick":tick,"provider":deepcopy(self.identity),
             "request_hash":content_hash(request),
+            "request_settings":{k:request[k] for k in ("temperature","seed","max_tokens")},
+            "system_prompt_hash":content_hash(prompt),
+            "response_schema_hash":content_hash(schema),
             "response_hash":"sha256:"+sha256(raw.encode("utf-8")).hexdigest(),
             "decision_hash":content_hash(value),"finish_reason":"stop","reported_usage":tokens}
         return value,trace
@@ -769,18 +772,8 @@ def _restore(config,provider,journal,evidence):
         raise ValueError("checkpoint initialization does not match configuration")
     previous=initial.content_hash
     for tick,(round_,frame) in enumerate(zip(rounds,frames[1:]),1):
-        if (type(round_) is not dict or set(round_)!={"tick","journal_hash","decision_audit",
-                "inference_traces","population_decision","round_evidence_hash"} or
-                round_["tick"]!=tick or round_["journal_hash"]!=frame["journal_hash"] or
-                round_["round_evidence_hash"]!=content_hash({k:v for k,v in round_.items() if k!="round_evidence_hash"})):
-            raise ValueError("checkpoint round evidence does not match its journal anchor")
+        _validate_round_evidence(round_,frame,previous)
         audit=round_["decision_audit"]
-        if (audit["tick"]!=tick or audit["previous_journal_hash"]!=previous or
-                audit["journal_hash"]!=frame["journal_hash"] or
-                audit["decision_hash"]!=content_hash({k:v for k,v in audit.items()
-                    if k not in {"decision_hash","journal_hash"}}) or
-                any(e["evidence_ref"]!=audit["decision_hash"] for e in frame["events"])):
-            raise ValueError("checkpoint decision audit does not bind committed events")
         decision=round_["population_decision"]
         transition=frame["population_transition"]
         change=decision.get("change")
@@ -935,9 +928,11 @@ def run_local_society(config,provider,*,received_at=None,publish=None,checkpoint
                 # only if recalled and the original contact checks pass.
                 recalled=[item["data"] for item in archive["items"] if item["kind"]=="message"]
                 schema_view={**scoped,"messages":[*scoped["messages"],*recalled]}
-                value,trace=provider.decide("personal",actor,tick,
-                    {"persona":profile["persona"],"perception":scoped},_personal_schema(schema_view))
-                traces.append({**trace,"memory_recall":recall_trace})
+                context={"persona":profile["persona"],"perception":scoped}
+                retained_input=deepcopy(context)
+                value,trace=provider.decide("personal",actor,tick,context,_personal_schema(schema_view))
+                traces.append({**trace,"role":"personal","subject":actor,"tick":tick,
+                    "input":retained_input,"output":deepcopy(value),"memory_recall":recall_trace})
                 return value
             return choose
         def social(organizer,profile):

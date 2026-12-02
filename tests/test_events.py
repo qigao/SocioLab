@@ -1563,7 +1563,7 @@ class AgentSocietyTest(unittest.TestCase):
                     value={"opportunity":None if context["tick"]==2 and failing["tick"]!=2 else
                         {"activity_type":"joint workshop",
                         "invitation":{"first":"A","additional":{"B":context["tick"]!=3}},
-                        "capacity":2,"resource_budget":5 if failing["tick"]==context["tick"] else 4,
+                        "capacity":context["capacity_limit"],"resource_budget":5 if failing["tick"]==context["tick"] else 4,
                         "resource_per_attendee":2}}
                 else:
                     view=context["perception"]
@@ -1662,7 +1662,27 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(calls[8]["context"]["perception"]["memory_start_tick"],2)
                 self.assertNotIn("fixture hidden reasoning",json.dumps(private))
                 self.assertEqual([len(r["inference_traces"]) for r in private["rounds"]],[3,3,3])
-                observed=SocietyObserver().refresh(journal)
+                observer=SocietyObserver()
+                observed=observer.refresh(journal)
+                checkpoint.write_text(json.dumps({"journal":journal.to_dict(),"evidence":private}),encoding="utf-8")
+                output=StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(["society","decision",str(checkpoint),"--tick","2","--actor","B"]),0)
+                inspected=json.loads(output.getvalue())
+                self.assertEqual(inspected["inference"]["input"],calls[5]["context"])
+                self.assertEqual(inspected["inference"]["request_settings"],
+                    {key:calls[5]["request"][key] for key in ("seed","temperature","max_tokens")})
+                self.assertEqual(content_hash(inspected["inference"]["output"]),inspected["inference"]["decision_hash"])
+                self.assertEqual(inspected["proposal"]["behavior"],1)
+                self.assertIsNone(inspected["attendance"])
+                self.assertEqual(inspected["journal_hash"],observed["frames"][2]["journal_hash"])
+                self.assertNotIn("B-private-persona",json.dumps(observed))
+                self.assertEqual(len(calls),9)
+                altered=deepcopy(private["rounds"][1])
+                altered["decision_audit"]["decisions"]["B"]["goal"]="different intention"
+                altered["round_evidence_hash"]=content_hash({k:v for k,v in altered.items() if k!="round_evidence_hash"})
+                with self.assertRaisesRegex(ValueError,"audit does not bind committed events"):
+                    observer.personal_decision(journal,altered,actor="B")
                 self.assertEqual([len(f["graphs"]["relation"]["edges"]) for f in observed["frames"]],[0,1,1,1])
                 self.assertEqual(observed["frames"][1]["public_context"]["description"],"A shared room is available.")
                 self.assertEqual(observed["frames"][2]["public_context"],None)
@@ -1703,6 +1723,15 @@ class AgentSocietyTest(unittest.TestCase):
                 self.assertEqual(len(retained_evidence["rounds"]),1)
                 self.assertEqual(retained_evidence["journal_hash"],retained.content_hash)
                 failing["tick"]=None
+                limited=deepcopy(configuration)
+                limited["social_agents"]["workshop"]["capacity_limit"]=1
+                limited_journal,limited_private=llm.run_local_society(limited,provider,steps=1)
+                blocked=SocietyObserver().personal_decision(limited_journal,limited_private["rounds"][0],actor="B")
+                self.assertEqual(blocked["proposal"]["activity"],blocked["attendance"]["activity"])
+                self.assertEqual(blocked["attendance"]["status"],"absent")
+                self.assertEqual(blocked["attendance"]["denial_reason"],"CAPACITY")
+                self.assertIn(blocked["attendance"]["record_id"],[event["record_id"] for event in blocked["events"]])
+                self.assertEqual(blocked["realized_collaborations"],[])
                 failing["collaboration"]=True
                 rejected=_ExternalRun()
                 with self.assertRaisesRegex(ValueError,"invalid personal collaborate_with decision"):

@@ -1200,6 +1200,21 @@ def _frame(dataset,tick,records,history,replay):
     return frame
 
 
+def _validate_round_evidence(round_,frame,previous):
+    if (type(round_) is not dict or set(round_)!={"tick","journal_hash","decision_audit",
+            "inference_traces","population_decision","round_evidence_hash"} or
+            round_["tick"]!=frame["tick"] or round_["journal_hash"]!=frame["journal_hash"] or
+            round_["round_evidence_hash"]!=content_hash({k:v for k,v in round_.items() if k!="round_evidence_hash"})):
+        raise ValueError("checkpoint round evidence does not match its journal anchor")
+    audit=round_["decision_audit"]
+    if (type(audit) is not dict or audit.get("tick")!=frame["tick"] or
+            audit.get("previous_journal_hash")!=previous or audit.get("journal_hash")!=frame["journal_hash"] or
+            audit.get("decision_hash")!=content_hash({k:v for k,v in audit.items()
+                if k not in {"decision_hash","journal_hash"}}) or
+            any(e["evidence_ref"]!=audit["decision_hash"] for e in frame["events"])):
+        raise ValueError("checkpoint decision audit does not bind committed events")
+
+
 class SocietyObserver:
     """Caller-driven append-only observation; catch up only newly closed ticks."""
     def __init__(self):
@@ -1249,3 +1264,37 @@ class SocietyObserver:
             "future_prediction":False,"causal_effect_identified":False}
         result["report_hash"]=content_hash(result)
         return deepcopy(result)
+
+    def personal_decision(self,dataset,round_evidence,*,actor):
+        """Inspect one private decision against its committed public receipts."""
+        tick=round_evidence.get("tick") if type(round_evidence) is dict else None
+        if type(tick) is not int or not 0<tick<MAX_TICKS:
+            raise ValueError("personal decision requires a committed positive tick")
+        if self._dataset is not dataset:
+            self.refresh(dataset)
+        if tick>=len(self._frames):
+            raise ValueError("personal decision tick is outside the committed journal")
+        frame=self._frames[tick]
+        _validate_round_evidence(round_evidence,frame,self._frames[tick-1]["journal_hash"])
+        audit=round_evidence["decision_audit"]
+        if audit["kind"]!="decisions" or actor not in audit["decisions"]:
+            raise ValueError("actor has no personal decision at the specified tick")
+        proposal=audit["decisions"][actor]
+        trace=next((t for t in round_evidence["inference_traces"] if
+            t.get("role")=="personal" and t.get("subject")==actor and t.get("tick")==tick),None)
+        activity=next((a for a in audit["activities"] if a["activity"]==proposal["activity"]),None)
+        attendance=None
+        if activity is not None:
+            receipt=next(e for e in frame["events"] if e["kind"]=="participation.observed"
+                and e["payload"]["actor"]==actor and e["payload"]["activity"]==activity["activity"])
+            attendance={"activity":activity["activity"],"activity_type":activity["activity_type"],
+                "status":receipt["payload"]["status"],"record_id":receipt["record_id"],
+                "denial_reason":next((d["reason"] for d in activity["denied"] if d["actor"]==actor),None)}
+        return deepcopy({"schema":"sociolab.personal-decision-observation.v1",
+            "dataset_id":dataset.dataset_id,"tick":tick,"actor":actor,
+            "journal_hash":frame["journal_hash"],"round_evidence_hash":round_evidence["round_evidence_hash"],
+            "inference":trace,"proposal":proposal,"attendance":attendance,
+            "realized_collaborations":[pair for pair in audit["realized_collaborations"] if actor in pair],
+            "blocked_messages":[m for m in audit["blocked_messages"] if m["sender"]==actor],
+            "events":[e for e in frame["events"] if any(e["payload"].get(key)==actor
+                for key in ("actor","source","target","proposer"))]})

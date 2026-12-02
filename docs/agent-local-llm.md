@@ -86,6 +86,29 @@ http://127.0.0.1:8765/ to observe it. No private bodies enter the observer.
 Do not insert real people's private data or use fictional agents for
 external interventions.
 
+## Inspect a personal decision
+
+Use an externally retained checkpoint to inspect one actor and positive tick.
+The checkpoint is the same `{ "journal": ..., "evidence": ... }` JSON
+accepted by `society resume`.
+
+```sh
+python -m sociolab society decision ./private-checkpoint.json --tick 2 --actor A
+```
+
+The output includes the exact input supplied to the personal provider,
+including scoped memory and opportunities, and its structured reply. The
+loopback provider records its sampling settings and hashes of the system
+prompt and response schema.
+The existing decision audit supplies the submitted action, failed delivery,
+attendance denial reason, and realized collaborations. The observer binds
+the audit to the committed round and returns the linked attendance receipt
+and actor events. This reads retained evidence without calling a model.
+Earlier checkpoints can supply the recorded proposal and outcome through the
+same query, with the input present when it was retained at execution time.
+This command outputs private evidence, including any message text supplied to
+the actor. Public observation exports continue to use the public journal alone.
+
 ## S2b.1 — Institutional memory and explicit public context
 
 The S2a.2 run [#92](https://github.com/qigao/SocioLab/actions/runs/46417352516)

@@ -276,6 +276,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     society_observe = society_actions.add_parser("observe", help="replay committed society rounds as JSON or standalone HTML")
     society_observe.add_argument("dataset", help="externally supplied public journal JSON")
     society_observe.add_argument("--format", choices=("json","html"), default="json")
+    society_decision = society_actions.add_parser("decision", help="inspect a private personal decision and its committed outcome")
+    society_decision.add_argument("checkpoint", help="JSON object containing journal and private evidence")
+    society_decision.add_argument("--tick", type=int, required=True)
+    society_decision.add_argument("--actor", required=True)
     society_serve = society_actions.add_parser("serve", help="observe committed society journal events on loopback")
     society_serve.add_argument("dataset", help="externally supplied public journal JSON")
     society_serve.add_argument("--port", type=int, default=8765)
@@ -554,6 +558,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.action == "serve":
                 from .agent_observer_live import serve_society
                 serve_society(args.dataset,port=args.port)
+                return 0
+            if args.action == "decision":
+                with Path(args.checkpoint).open(encoding="utf-8") as stream:
+                    value=json.load(stream,object_pairs_hook=unique_object)
+                if (type(value) is not dict or set(value)!={"journal","evidence"} or
+                        type(value["evidence"]) is not dict or type(value["evidence"].get("rounds")) is not list):
+                    raise ValueError("decision inspection requires an externally supplied journal and private rounds")
+                rounds=value["evidence"]["rounds"]
+                if not 1<=args.tick<=len(rounds) or type(rounds[args.tick-1]) is not dict or rounds[args.tick-1].get("tick")!=args.tick:
+                    raise ValueError("decision inspection requires a retained round for the requested tick")
+                report=SocietyObserver().personal_decision(EventDataset.from_mapping(value["journal"]),
+                    rounds[args.tick-1],actor=args.actor)
+                print(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
                 return 0
             if args.action in {"run","resume"}:
                 from .agent_llm import LocalSocietyChat,run_local_society
