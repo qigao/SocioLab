@@ -1809,3 +1809,12 @@ Reuse the T54 prefix and T86 horizon validated in [native CI #297](https://githu
 In `autonomous-study.json`, add one outcome row per seed. Retain the last cooperation partition, every consecutive interval of whole-population cooperation connectivity, the count of new organizations and their observed survival through T86, and actual norm adoptions. For dissolutions that ended a governing norm, count cases with a former member’s recorded receipt at T86 and cases with a subsequent authorization of that exact norm by another organization. A row carries its own journal and frame anchors. The full observations retain the underlying authorities, actors and transitions within each branch.
 
 The four seeds show sensitivity to the seeded choices under a single starting condition. Each branch retains its own identities, and the study imposes no required network shape, formation count or later authorization outcome.
+
+
+## S3f.38: Cooperation ties at whole-population connectivity transitions
+
+Reuse the four T54–T86 branches from [native CI #300](https://github.com/qigao/SocioLab/actions/runs/46829594567). Select every change between one cooperation component and several components. An added tie is included when it crosses the prior disconnected partition. A removed tie is included when it crosses the resulting disconnected partition. The connected frame identifies which of these ties were individual graph bridges. Several lost ties can jointly disconnect the graph even when they were individually redundant.
+
+In `autonomous-study.json`, retain the adjacent frame anchors and cooperation partitions, exact canonical relationship cases and change records, and whether each edge was a bridge in the connected frame. Record the endpoints’ membership before and after the transition, actual participation records, shared attended activity IDs, and observed cooperation action record IDs. These are observations in the same committed rounds. They support structural reconstruction and preserve the timing of membership and participation evidence.
+
+In seed 101, A and B both attended the same activity at T71, formed a new cooperation tie and joined A to the other five people. In seed 149, B–C and C–F were both lost at T84 and C became isolated. Neither tie was a bridge in the preceding observation, and B and C retained a shared organization. The four branches retain their original decision rules and observation window.
