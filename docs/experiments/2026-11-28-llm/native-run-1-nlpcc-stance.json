@@ -1,0 +1,150 @@
+{
+  "schema": "sociolab.nlpcc-stance-native-run.v1",
+  "head_sha": "5edd02a4b34d0a7e09ea1f78e87602a4ed8e10eb",
+  "run_id": 46165307840,
+  "job_id": 141041413144,
+  "artifact_id": 15271925158,
+  "native_tests": 150,
+  "report": {
+    "individual_predictions_exported": false,
+    "metrics": {
+      "accuracy": 0.6333333333333333,
+      "case_count": 30,
+      "confusion_matrix": {
+        "AGAINST": {
+          "AGAINST": 8,
+          "FAVOR": 0,
+          "INCOMPLETE_OUTPUT": 0,
+          "INVALID_OUTPUT": 0,
+          "NONE": 2,
+          "UNRESOLVED": 0
+        },
+        "FAVOR": {
+          "AGAINST": 1,
+          "FAVOR": 3,
+          "INCOMPLETE_OUTPUT": 0,
+          "INVALID_OUTPUT": 0,
+          "NONE": 6,
+          "UNRESOLVED": 0
+        },
+        "NONE": {
+          "AGAINST": 1,
+          "FAVOR": 1,
+          "INCOMPLETE_OUTPUT": 0,
+          "INVALID_OUTPUT": 0,
+          "NONE": 8,
+          "UNRESOLVED": 0
+        }
+      },
+      "denominator_policy": "ALL_SELECTED_CASES_UNRESOLVED_AND_ERRORS_COUNT_AS_MISSES",
+      "exact_matches": 19,
+      "incomplete_output_count": 0,
+      "invalid_output_count": 0,
+      "macro_f1": 0.6146520146520147,
+      "output_counts": {
+        "AGAINST": 10,
+        "FAVOR": 4,
+        "INCOMPLETE_OUTPUT": 0,
+        "INVALID_OUTPUT": 0,
+        "NONE": 16,
+        "UNRESOLVED": 0
+      },
+      "per_class": {
+        "AGAINST": {
+          "f1": 0.8000000000000002,
+          "precision": 0.8,
+          "predicted": 10,
+          "recall": 0.8,
+          "support": 10,
+          "true_positive": 8
+        },
+        "FAVOR": {
+          "f1": 0.4285714285714285,
+          "precision": 0.75,
+          "predicted": 4,
+          "recall": 0.3,
+          "support": 10,
+          "true_positive": 3
+        },
+        "NONE": {
+          "f1": 0.6153846153846154,
+          "precision": 0.5,
+          "predicted": 16,
+          "recall": 0.8,
+          "support": 10,
+          "true_positive": 8
+        }
+      },
+      "resolved_count": 30,
+      "unresolved_count": 0,
+      "zero_division_policy": "ZERO"
+    },
+    "network_mutated": false,
+    "plan": {
+      "eligible_unique_pair_counts": {
+        "AGAINST": 1201,
+        "FAVOR": 1157,
+        "NONE": 608
+      },
+      "exact_duplicate_rows_collapsed": 20,
+      "excluded": {},
+      "model_id": "Qwen/Qwen3-8B-GGUF",
+      "model_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+      "ordered_request_hash": "sha256:7b6cf1f9f890ba35c1e98804a5fa563b19b437497cf1d6dc04ed774dad168f01",
+      "plan_hash": "sha256:de0637dffb656a0670e81fe9eaede65dc9d1deaef70eb39f26ae7223cec664c7",
+      "pretraining_contamination_excluded": false,
+      "profile": "nlpcc-text-target-stance.v1",
+      "prompt_hash": "sha256:c1cec96305e40e7cef40536ba6fce5df8d90aa42854ba6ae438438877e2628f0",
+      "reasoning_budget_tokens": 1024,
+      "reasoning_mode": "off",
+      "runtime": "llama.cpp-b12635",
+      "sample_counts": {
+        "AGAINST": 10,
+        "FAVOR": 10,
+        "NONE": 10
+      },
+      "sample_scope": "BALANCED_PUBLIC_TRAINING_RELEASE_DIAGNOSTIC_NOT_OFFICIAL_TEST",
+      "schema": "sociolab.nlpcc-stance-diagnostic-plan.v1",
+      "schema_hash": "sha256:30d2cda5c71cb9733cfae7e905a025cd52673f586a25b059b0fb21c7d9919400",
+      "seed": "nlpcc-public-diagnostic-v1:20261129",
+      "selection_hash": "sha256:d9f80401e4e0640e3eea525c8b6e152fe320d94db7e6426581f23c911fc2ecd9",
+      "source": {
+        "byte_count": 744329,
+        "file": "taska_train.csv",
+        "license_status": "DATASET_CARD_DECLARED_CC_BY_4_0",
+        "repository": "strombergnlp/nlpcc-stance",
+        "revision": "dca814e1ce04213a6600c4e490c0018b2c7004ac",
+        "sha256": "8d27fe452e00bbcb5f20c3d7eaac21ef9a6df27598db6c87b79353e2fdd96e41"
+      },
+      "source_label_counts": {
+        "AGAINST": 1209,
+        "FAVOR": 1165,
+        "NONE": 612
+      },
+      "source_rows": 2986
+    },
+    "profile": "nlpcc-text-target-stance.v1",
+    "provider": {
+      "endpoint": "loopback",
+      "model_alias": "sociolab-qwen3-8b",
+      "model_id": "Qwen/Qwen3-8B-GGUF",
+      "model_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+      "reasoning_budget_tokens": 1024,
+      "reasoning_format": "deepseek",
+      "reasoning_mode": "off",
+      "runtime": "llama.cpp-b12635",
+      "server_binding": "OPERATOR_DECLARED_LOCAL_PROCESS"
+    },
+    "qualification_status": "NOT_ESTABLISHED",
+    "raw_records_exported": false,
+    "result_hash": "sha256:47b969c14bdb0239f2447440e10861c709ece007186be24219f2b9b52f5816d9",
+    "schema": "sociolab.nlpcc-stance-native-diagnostic.v1",
+    "semantic_annotation_created": false,
+    "source_reference_status": "PUBLISHED_AGGREGATED_ANNOTATIONS_NOT_REANNOTATED",
+    "telemetry": {
+      "completion_count": 30,
+      "final_content_present_count": 30,
+      "reasoning_present_count": 0
+    }
+  }
+}

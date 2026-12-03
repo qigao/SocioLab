@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -32,6 +34,140 @@ def _comparison_options(parser: argparse.ArgumentParser, *, groups: bool = False
         parser.add_argument("--max-nodes", type=int, default=200)
         parser.add_argument("--max-edges", type=int, default=2000)
         parser.add_argument("--max-pairs", type=int, default=100000)
+
+
+def _forecast_report(args: argparse.Namespace) -> dict:
+    if args.action in {"s50-history", "s50-target"}:
+        from .s50_forecast import load_s50_forecast_history, load_s50_forecast_target
+
+        if args.action == "s50-history":
+            history, _ = load_s50_forecast_history(args.archive)
+            return history.to_dict()
+        return load_s50_forecast_target(args.archive)
+
+    from .behavior_forecast import make_behavior_forecast, score_behavior_forecast
+
+    def read_json(path):
+        with Path(path).open(encoding="utf-8") as stream:
+            return json.load(stream, object_pairs_hook=unique_object)
+
+    if args.action in {"interaction-create", "interaction-score"}:
+        from .events import load_event_dataset
+        from .repeat_interaction import make_repeat_interaction_forecast, score_repeat_interaction_forecast
+
+        dataset = load_event_dataset(args.dataset)
+        if args.action == "interaction-create":
+            return make_repeat_interaction_forecast(dataset, read_json(args.specification))
+        return score_repeat_interaction_forecast(dataset, read_json(args.prediction), read_json(args.target))
+
+    if args.action in {"interaction-plan", "interaction-evaluate"}:
+        from .events import load_event_dataset
+        from .repeat_evaluation import make_repeat_interaction_plan, evaluate_repeat_interaction_forecasts
+
+        dataset = load_event_dataset(args.dataset)
+        if args.action == "interaction-plan":
+            return make_repeat_interaction_plan(dataset, read_json(args.specification), read_json(args.schedule))
+        manifest_path = Path(args.manifest)
+        manifest = read_json(manifest_path)
+        if (type(manifest) is not dict or set(manifest) != {"schema", "folds"}
+                or manifest["schema"] != "sociolab.repeat-interaction-fold-manifest.v1"
+                or type(manifest["folds"]) is not list):
+            raise ValueError("repeat-interaction manifest requires a schema and ordered saved folds")
+        folds = []
+        for entry in manifest["folds"]:
+            if type(entry) is not dict or set(entry) != {"origin_at", "forecast", "target"}:
+                raise ValueError("each repeat-interaction fold requires origin_at, forecast and target paths")
+            if entry["forecast"] is None and entry["target"] is None:
+                folds.append(entry)
+                continue
+            if any(type(entry[key]) is not str or not entry[key] or entry[key].strip() != entry[key]
+                   for key in ("forecast", "target")):
+                raise ValueError("fold paths must be nonempty text or both null for a missing forecast")
+            folds.append({"origin_at": entry["origin_at"],
+                          "forecast": read_json(manifest_path.parent / entry["forecast"]),
+                          "target": read_json(manifest_path.parent / entry["target"])})
+        return evaluate_repeat_interaction_forecasts(dataset, read_json(args.plan), folds)
+
+    if args.action in {"journal-plan", "journal-evaluate"}:
+        from .events import load_event_dataset
+        from .journal_evaluation import make_journal_forecast_plan, evaluate_journal_forecasts
+
+        dataset = load_event_dataset(args.dataset)
+        if args.action == "journal-plan":
+            return make_journal_forecast_plan(
+                dataset, read_json(args.specification), read_json(args.schedule),
+            )
+        from .behavior_forecast import load_behavior_forecast, load_behavior_target
+
+        manifest_path = Path(args.manifest)
+        manifest = read_json(manifest_path)
+        if (type(manifest) is not dict or set(manifest) != {"schema", "folds"}
+                or manifest["schema"] != "sociolab.journal-forecast-fold-manifest.v1"
+                or type(manifest["folds"]) is not list):
+            raise ValueError("journal evaluation manifest requires a schema and ordered saved folds")
+        folds = []
+        for entry in manifest["folds"]:
+            if type(entry) is not dict or set(entry) != {"forecast", "target"}:
+                raise ValueError("each journal evaluation fold requires forecast and target paths")
+            if any(type(value) is not str or not value or value.strip() != value for value in entry.values()):
+                raise ValueError("journal evaluation paths must be nonempty, trimmed text")
+            folds.append({
+                "forecast": load_behavior_forecast(manifest_path.parent / entry["forecast"]),
+                "target": load_behavior_target(manifest_path.parent / entry["target"]),
+            })
+        return evaluate_journal_forecasts(read_json(args.plan), dataset, folds)
+
+    if args.action in {"journal-history", "journal-target"}:
+        from .events import load_event_dataset
+        from .journal_forecast import make_journal_forecast_history, make_journal_forecast_target
+
+        dataset = load_event_dataset(args.dataset)
+        specification = read_json(args.specification)
+        if args.action == "journal-history":
+            bundle = make_journal_forecast_history(dataset, specification)
+            return bundle["history"] if args.panel_only else bundle
+        bundle = make_journal_forecast_target(
+            dataset, specification, read_json(args.prediction), args.knowledge_cutoff,
+        )
+        return bundle["target"] if args.target_only else bundle
+
+    if args.action == "plan":
+        from .forecast_evaluation import make_behavior_forecast_plan
+
+        return make_behavior_forecast_plan(
+            load_panel(args.history), read_json(args.specification), args.targets,
+        )
+    if args.action == "evaluate":
+        from .behavior_forecast import load_behavior_forecast, load_behavior_target
+        from .forecast_evaluation import evaluate_behavior_forecasts, load_behavior_forecast_plan
+
+        plan = load_behavior_forecast_plan(args.plan)
+        manifest_path = Path(args.manifest)
+        manifest = read_json(manifest_path)
+        if (type(manifest) is not dict or set(manifest) != {"schema", "folds"}
+                or manifest["schema"] != "sociolab.behavior-forecast-fold-manifest.v1"
+                or type(manifest["folds"]) is not list
+                or len(manifest["folds"]) != len(plan["target_time_indices"])):
+            raise ValueError("evaluation manifest must list exactly the planned folds")
+        folds = []
+        for entry in manifest["folds"]:
+            if type(entry) is not dict or set(entry) != {"history", "forecast", "target"}:
+                raise ValueError("each evaluation fold requires history, forecast and target paths")
+            paths = {}
+            for name, value in entry.items():
+                if type(value) is not str or not value or value.strip() != value:
+                    raise ValueError("evaluation input paths must be nonempty, trimmed text")
+                paths[name] = manifest_path.parent / value
+            folds.append({
+                "history": load_panel(paths["history"]),
+                "forecast": load_behavior_forecast(paths["forecast"]),
+                "target": load_behavior_target(paths["target"]),
+            })
+        return evaluate_behavior_forecasts(plan, folds)
+
+    if args.action == "create":
+        return make_behavior_forecast(load_panel(args.history), read_json(args.specification))
+    return score_behavior_forecast(read_json(args.prediction), read_json(args.target))
 
 
 def _dynamic_report(args: argparse.Namespace) -> dict:
@@ -135,6 +271,44 @@ def main(argv: Sequence[str] | None = None) -> int:
     key_score = key_actions.add_parser("score", help="score a supplied group using original NetworkX")
     key_score.add_argument("snapshot")
     key_score.add_argument("--members", nargs="+", required=True)
+    society = commands.add_parser("society", help="observe an executed fictional agent society")
+    society_actions = society.add_subparsers(dest="action", required=True)
+    society_observe = society_actions.add_parser("observe", help="replay committed society rounds as JSON or standalone HTML")
+    society_observe.add_argument("dataset", help="externally supplied public journal JSON")
+    society_observe.add_argument("--format", choices=("json","html"), default="json")
+    society_decision = society_actions.add_parser("decision", help="inspect a private personal decision and its committed outcome")
+    society_decision.add_argument("checkpoint", help="JSON object containing journal and private evidence")
+    society_decision.add_argument("--tick", type=int, required=True)
+    society_decision.add_argument("--actor", required=True)
+    society_serve = society_actions.add_parser("serve", help="observe committed society journal events on loopback")
+    society_serve.add_argument("dataset", help="externally supplied public journal JSON")
+    society_serve.add_argument("--port", type=int, default=8765)
+    society_discover = society_actions.add_parser("discover", help="enumerate unranked observed phenomenon selectors")
+    society_discover.add_argument("dataset")
+    society_case = society_actions.add_parser("case", help="select an anchored observed transition or evolution sequence")
+    society_case.add_argument("dataset")
+    society_case.add_argument("--tick", type=int, required=True)
+    society_case.add_argument("--kind", required=True)
+    society_case.add_argument("--index", type=int, default=0)
+    society_case.add_argument("--anchor", required=True)
+    society_case.add_argument("--start-tick", type=int, help="explicit sequence baseline; index identifies a baseline actor, sorted formed pair, or sorted end-frame norm root, chronological cross-layer/structural seed before the end tick, or sorted observed external institution")
+    society_compare = society_actions.add_parser("compare", help="replay aligned observations from retained fictional scenario journals")
+    society_compare.add_argument("dataset", help="original parent journal")
+    society_compare.add_argument("case", help="selected phenomenon JSON")
+    society_compare.add_argument("manifest", help="scenario manifest with journal paths and exact fork lineages")
+    society_compare.add_argument("--format", choices=("json","html"), default="json")
+    society_run = society_actions.add_parser("run", help="execute a fictional society and emit private commit JSONL")
+    society_run.add_argument("configuration")
+    society_run.add_argument("--port", type=int, required=True)
+    society_run.add_argument("--model", required=True, help="local server model alias")
+    society_run.add_argument("--model-file", required=True, help="absolute operator-declared GGUF path")
+    society_run.add_argument("--steps", type=int, help="pause after this many committed rounds")
+    society_resume = society_actions.add_parser("resume", help="continue an externally supplied verified checkpoint")
+    society_resume.add_argument("checkpoint", help="JSON object containing journal and private evidence")
+    society_resume.add_argument("--port", type=int, required=True)
+    society_resume.add_argument("--model", required=True)
+    society_resume.add_argument("--model-file", required=True)
+    society_resume.add_argument("--steps", type=int, help="pause after this many further committed rounds")
     events = commands.add_parser("events", help="strict, versioned observation input and receipt assignment")
     event_actions = events.add_subparsers(dest="action", required=True)
     event_init = event_actions.add_parser("init", help="create an empty event dataset JSON")
@@ -149,6 +323,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     event_import.add_argument("dataset")
     event_import.add_argument("batch", help="JSON array of records without ingest_seq/recorded_at")
     event_import.add_argument("--received-at", help="explicit nondecreasing UTC receipt time for reproducible imports")
+    tracking = commands.add_parser("tracking", help="local network tracking with receipt batches and explicit source-time controls")
+    tracking_actions = tracking.add_subparsers(dest="action", required=True)
+    tracking_init = tracking_actions.add_parser("init", help="create a new private append-only tracking store")
+    tracking_init.add_argument("dataset", help="validated initial journal JSON")
+    tracking_init.add_argument("registration", help="fixed-view or temporal network tracking registration JSON")
+    tracking_init.add_argument("store", help="new local directory; existing directories are not overwritten")
+    tracking_run = tracking_actions.add_parser("run", help="consume strict JSONL receipt batches/time controls from stdin until EOF")
+    tracking_run.add_argument("store")
+    tracking_live = tracking_actions.add_parser("live", help="receive JSONL batches while advancing a UTC temporal store with the wall clock")
+    tracking_live.add_argument("store")
+    tracking_live.add_argument("--interval-ms", type=int, default=1000,
+                               help="delay after each clock update, 1..86400000 milliseconds (default: 1000)")
+    tracking_inspect = tracking_actions.add_parser("inspect", help="replay retained checkpoints and summarize the current version")
+    tracking_inspect.add_argument("store")
     annotations = commands.add_parser("annotations", help="inspect versioned labels or compare them with a human reference")
     annotation_actions = annotations.add_subparsers(dest="action", required=True)
     annotation_inspect = annotation_actions.add_parser("inspect", help="report current, stale and ambiguous annotations without loading source content")
@@ -181,10 +369,141 @@ def main(argv: Sequence[str] | None = None) -> int:
     mauldin_actions = mauldin.add_subparsers(dest="action", required=True)
     mauldin_inspect = mauldin_actions.add_parser("inspect", help="report aggregate provenance, coverage and nomination records")
     mauldin_inspect.add_argument("archive", help="local UTA_Social_Networks_Social_Good.zip; no automatic download")
+    adaptive = source_formats.add_parser("adaptive-task", help="audit a locally reviewed adaptive-network task source package")
+    adaptive_actions = adaptive.add_subparsers(dest="action", required=True)
+    adaptive_inspect = adaptive_actions.add_parser("inspect", help="report bound source evidence and scalar round coverage; never admit")
+    adaptive_inspect.add_argument("directory", help="private reviewed local source package; no automatic download")
+    adaptive_metadata = adaptive_actions.add_parser("metadata", help="fetch only public version-pinned metadata and DDI")
+    adaptive_metadata.add_argument("directory", help="fresh local directory for two metadata documents; no raw records")
     study = commands.add_parser("study", help="reproduce a bounded descriptive source case")
     study_sources = study.add_subparsers(dest="study_source", required=True)
     contact_study = study_sources.add_parser("hypertext2009", help="compare recorded proximity graphs from the reviewed official TSV gzip")
     contact_study.add_argument("archive", help="local ht2009_contact_list.dat.gz; no automatic download")
+    email_study = study_sources.add_parser("email-eu-dept3", help="evaluate recurrence in the reviewed released email archive; no real communication coverage claim")
+    email_study.add_argument("archive", help="local email-Eu-core-temporal-Dept3.txt.gz; no automatic download")
+    email_study.add_argument("protocol", help="frozen released-archive protocol JSON")
+    network_study = study_sources.add_parser("email-eu-dept2-network", help="compare frozen upstream binary models of released archive recurrence")
+    network_study.add_argument("archive", help="local email-Eu-core-temporal-Dept2.txt.gz; no automatic download")
+    network_study.add_argument("protocol", help="frozen network recurrence comparison protocol JSON")
+    observation_study = study_sources.add_parser("archive-observation", help="audit reviewed archive windows and post-result weighting sensitivity")
+    observation_study.add_argument("profile", choices=("email-eu-dept3", "email-eu-dept2-network"))
+    observation_study.add_argument("archive", help="reviewed local email gzip; no download")
+    observation_study.add_argument("case_report", help="exact published case-report.json; original report stays unchanged")
+    forecast = commands.add_parser("forecast", help="create past-only behavior or repeat-interaction predictions, then score future observations")
+    forecast_actions = forecast.add_subparsers(dest="action", required=True)
+    interaction_create = forecast_actions.add_parser("interaction-create", help="freeze private repeat-pair baselines from a complete journal history")
+    interaction_create.add_argument("dataset", help="sociolab.events.v1 receipt-versioned journal")
+    interaction_create.add_argument("specification", help="sociolab.repeat-interaction-spec.v1 with fixed risk/history contract")
+    interaction_score = forecast_actions.add_parser("interaction-score", help="score a saved repeat-pair forecast with explicit follow-up and coverage; aggregate output")
+    interaction_score.add_argument("dataset", help="same journal with target receipts")
+    interaction_score.add_argument("prediction", help="saved repeat-interaction forecast JSON")
+    interaction_score.add_argument("target", help="sociolab.repeat-interaction-target.v1 with target K and observed-through declaration")
+    interaction_plan = forecast_actions.add_parser("interaction-plan", help="declare repeat-pair origins, constant window durations and descriptive probability bins")
+    interaction_plan.add_argument("dataset", help="journal containing the initial receipt prefix")
+    interaction_plan.add_argument("specification", help="initial sociolab.repeat-interaction-spec.v1")
+    interaction_plan.add_argument("schedule", help="sociolab.repeat-interaction-schedule.v1 with all origin windows and fixed bins")
+    interaction_evaluate = forecast_actions.add_parser("interaction-evaluate", help="replay scheduled forecasts; keep missing origins and coverage denominators in aggregate output")
+    interaction_evaluate.add_argument("dataset", help="same journal with explicitly selected history and target receipts")
+    interaction_evaluate.add_argument("plan", help="saved sociolab.repeat-interaction-plan.v1")
+    interaction_evaluate.add_argument("manifest", help="sociolab.repeat-interaction-fold-manifest.v1; paths relative to this file, explicit nulls for missing forecasts")
+    forecast_create = forecast_actions.add_parser("create", help="use a historical panel only; output contains private per-actor predictions")
+    forecast_create.add_argument("history", help="historical sociolab.longitudinal.v1 panel; no target wave")
+    forecast_create.add_argument("specification", help="sociolab.behavior-forecast.v1 specification")
+    forecast_score = forecast_actions.add_parser("score", help="score a saved prediction without fitting; output is aggregate")
+    forecast_score.add_argument("prediction", help="saved forecast JSON from create")
+    forecast_score.add_argument("target", help="separate sociolab.behavior-target.v1 observations; no future network")
+    journal_history = forecast_actions.add_parser("journal-history", help="rebuild private history and evidence at one explicit receipt cutoff")
+    journal_history.add_argument("dataset", help="sociolab.events.v1 receipt-versioned journal")
+    journal_history.add_argument("specification", help="sociolab.journal-forecast-history.v1 selection and frozen cutoff")
+    journal_history.add_argument("--panel-only", action="store_true", help="emit only the panel for forecast create; preserve the full bundle separately")
+    journal_target = forecast_actions.add_parser("journal-target", help="extract private target behavior bound to a saved forecast; no future network or refit")
+    journal_target.add_argument("dataset", help="same journal, optionally with later receipts")
+    journal_target.add_argument("specification", help="unchanged journal history specification used at issuance")
+    journal_target.add_argument("prediction", help="saved behavior forecast from that history")
+    journal_target.add_argument("--knowledge-cutoff", type=int, required=True, help="explicit target receipt cutoff; at least the history cutoff")
+    journal_target.add_argument("--target-only", action="store_true", help="emit only the target for forecast score; preserve the full bundle separately")
+    journal_plan = forecast_actions.add_parser("journal-plan", help="freeze private multi-origin receipt and target cutoffs from the initial journal only")
+    journal_plan.add_argument("dataset", help="journal ending exactly at the initial history cutoff")
+    journal_plan.add_argument("specification", help="initial sociolab.journal-forecast-history.v1 specification")
+    journal_plan.add_argument("schedule", help="sociolab.journal-forecast-schedule.v1 with both cutoffs for every fold")
+    journal_evaluate = forecast_actions.add_parser("journal-evaluate", help="evaluate all saved forecasts at planned journal versions without refitting")
+    journal_evaluate.add_argument("plan", help="saved private sociolab.journal-forecast-plan.v1")
+    journal_evaluate.add_argument("dataset", help="same journal with enough appended receipts for every planned cutoff")
+    journal_evaluate.add_argument("manifest", help="ordered saved forecast/target paths relative to this manifest")
+    forecast_plan = forecast_actions.add_parser("plan", help="fix a multi-origin schedule using only the initial history and specification")
+    forecast_plan.add_argument("history", help="initial historical panel; no planned target observations")
+    forecast_plan.add_argument("specification", help="first-origin forecast specification; models and scale stay fixed")
+    forecast_plan.add_argument("--targets", nargs="+", type=int, required=True, help="consecutive future wave indices in evaluation order")
+    forecast_evaluate = forecast_actions.add_parser("evaluate", help="score saved forecasts across every planned origin without refitting")
+    forecast_evaluate.add_argument("plan", help="saved sociolab.behavior-forecast-plan.v1 JSON")
+    forecast_evaluate.add_argument("manifest", help="ordered history/forecast/target file paths, relative to this manifest")
+    for action, help_text in (
+        ("s50-history", "extract waves 0/1 only for a numerical teaching example; private actor data"),
+        ("s50-target", "extract wave 2 behavior only after predictions are saved; private actor data"),
+    ):
+        source_action = forecast_actions.add_parser(action, help=help_text)
+        source_action.add_argument("archive", help="local s50_data.zip; no automatic download")
+    observation = commands.add_parser("observation", help="freeze a private longitudinal protocol or preflight separate measurement packets")
+    observation_actions = observation.add_subparsers(dest="action", required=True)
+    observation_freeze = observation_actions.add_parser("freeze", help="bind a declared protocol; output is private")
+    observation_freeze.add_argument("protocol")
+    observation_template = observation_actions.add_parser("template", help="emit a private blank packet")
+    observation_template.add_argument("frozen")
+    observation_template.add_argument("--stream", required=True, choices=("relation", "behavior"))
+    observation_template.add_argument("--wave-id", required=True)
+    observation_preflight = observation_actions.add_parser("preflight", help="check planned wave coverage; output contains no individual measurements")
+    observation_preflight.add_argument("frozen")
+    observation_preflight.add_argument("packets", help="JSON array of separate wave/stream packets")
+    observation_preflight.add_argument("--as-of", required=True, help="explicit UTC analysis instant")
+    observation_timeline = observation_actions.add_parser("timeline", help="describe closed synthetic wave endpoints without imputing observations")
+    observation_timeline.add_argument("frozen")
+    observation_timeline.add_argument("packets")
+    observation_timeline.add_argument("--as-of", required=True)
+    observation_advance = observation_actions.add_parser("advance", help="replay previous private checkpoint before advancing")
+    observation_advance.add_argument("frozen")
+    observation_advance.add_argument("packets", help="complete retained packet set, including prior receipts")
+    observation_advance.add_argument("previous", help="previous timeline JSON, or prior advance's next timeline")
+    observation_advance.add_argument("--as-of", required=True)
+    observation_store_init = observation_actions.add_parser("store-init", help="initialize a private synthetic receipt store")
+    observation_store_init.add_argument("store")
+    observation_store_init.add_argument("frozen")
+    observation_store_run = observation_actions.add_parser("store-run", help="commit synthetic receipt/control JSONL from stdin")
+    observation_store_run.add_argument("store")
+    observation_store_inspect = observation_actions.add_parser("store-inspect", help="replay stored checkpoints, emit private aggregate receipt")
+    observation_store_inspect.add_argument("store")
+    observation_store_inspect.add_argument("--sequence", type=int)
+    observation_serve = observation_actions.add_parser("serve", help="serve an observation store over private Unix IPC or authenticated TLS")
+    observation_serve.add_argument("store")
+    observation_serve.add_argument("address", help="Unix socket path, or IPv4:port with --tls-config")
+    observation_serve.add_argument("--tls-config", help="explicit server certificate, key, CA/CRL trust bundle, method permissions and audit file JSON")
+    observation_serve.add_argument("--checkpoint-key")
+    observation_serve.add_argument("--checkpoint-every", type=int, default=8)
+    observation_rpc = observation_actions.add_parser("rpc", help="call the observation service over Unix IPC or authenticated TLS")
+    observation_rpc.add_argument("address", help="Unix socket path, or host:port with --tls-config")
+    observation_rpc.add_argument("--tls-config", help="explicit client certificate, key, CA/CRL trust bundle and server hostname JSON")
+    observation_rpc.add_argument("method", choices=("submit","head","changes","next","analysis","health","shutdown"))
+    observation_rpc.add_argument("params", help="JSON file containing the exact method parameters")
+    observation_audit = observation_actions.add_parser("audit-inspect", help="verify a stopped private operation audit and report aggregate status")
+    observation_audit.add_argument("audit")
+    observation_audit.add_argument("--expected-sha256", help="independently retained exact audit file digest")
+    observation_archive = observation_actions.add_parser("audit-archive", help="copy one verified stopped audit into a private bounded archive directory")
+    observation_archive.add_argument("audit")
+    observation_archive.add_argument("destination")
+    observation_archive.add_argument("--max-archive-bytes", type=int, required=True)
+    observation_analyze = observation_actions.add_parser("analyze", help="analyze a verified committed snapshot outside the writer lock")
+    observation_analyze.add_argument("store")
+    observation_bridge = observation_actions.add_parser("bridge", help="replay a synthetic store through existing journal and network tracking engines")
+    observation_bridge.add_argument("store")
+    observation_stream = observation_actions.add_parser("stream", help="commit JSONL and emit incremental aggregate network checkpoints")
+    observation_stream.add_argument("store")
+    observation_stream.add_argument("--checkpoint-key", help="private external file containing 32 random bytes; enable authenticated recovery")
+    observation_stream.add_argument("--checkpoint-every", type=int, default=8, help="checkpoint after this many committed requests, and on clean EOF")
+    observation_stream.add_argument("--emit-changes", action="store_true", help="include one aggregate change event for each new commit")
+    observation_changes = observation_actions.add_parser("changes", help="read a verified page of committed change events while writer is idle")
+    observation_changes.add_argument("store")
+    observation_changes.add_argument("--after", help="JSON file containing the exact last consumed cursor")
+    observation_changes.add_argument("--limit", type=int, default=16)
+
     partial = commands.add_parser("partial", help="explicit present/absent/unknown fixed-cohort network observations")
     partial_actions = partial.add_subparsers(dest="action", required=True)
     for action, help_text in (("inspect", "describe endpoint changes and observation coverage"),
@@ -232,7 +551,105 @@ def main(argv: Sequence[str] | None = None) -> int:
     threshold.add_argument("--steps", type=int, required=True)
     threshold.add_argument("--random-seed", type=int, default=0)
     args = parser.parse_args(argv)
-    if args.command in {"events", "snapshot", "affiliations", "changes", "annotations"} or (
+    if args.command == "society":
+        from .agent_observer import SocietyObserver
+        from .events import EventDataset,load_event_dataset
+        try:
+            if args.action == "serve":
+                from .agent_observer_live import serve_society
+                serve_society(args.dataset,port=args.port)
+                return 0
+            if args.action == "decision":
+                with Path(args.checkpoint).open(encoding="utf-8") as stream:
+                    value=json.load(stream,object_pairs_hook=unique_object)
+                if (type(value) is not dict or set(value)!={"journal","evidence"} or
+                        type(value["evidence"]) is not dict or type(value["evidence"].get("rounds")) is not list):
+                    raise ValueError("decision inspection requires an externally supplied journal and private rounds")
+                rounds=value["evidence"]["rounds"]
+                if not 1<=args.tick<=len(rounds) or type(rounds[args.tick-1]) is not dict or rounds[args.tick-1].get("tick")!=args.tick:
+                    raise ValueError("decision inspection requires a retained round for the requested tick")
+                report=SocietyObserver().personal_decision(EventDataset.from_mapping(value["journal"]),
+                    rounds[args.tick-1],actor=args.actor)
+                print(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True,allow_nan=False))
+                return 0
+            if args.action in {"run","resume"}:
+                from .agent_llm import LocalSocietyChat,run_local_society
+                checkpoint=None
+                path=args.configuration if args.action=="run" else args.checkpoint
+                with Path(path).open(encoding="utf-8") as stream:
+                    value=json.load(stream,object_pairs_hook=unique_object)
+                if args.action=="resume":
+                    if (type(value) is not dict or set(value)!={"journal","evidence"} or
+                            type(value["evidence"]) is not dict or "configuration" not in value["evidence"]):
+                        raise ValueError("resume requires externally supplied journal and evidence")
+                    checkpoint=(EventDataset.from_mapping(value["journal"]),value["evidence"])
+                    configuration=value["evidence"]["configuration"]
+                else:
+                    configuration=value
+                def publish(journal,delta):
+                    print(json.dumps(delta,ensure_ascii=False,sort_keys=True,
+                        separators=(",",":"),allow_nan=False),flush=True)
+                run_local_society(configuration,LocalSocietyChat(args.port,args.model,args.model_file),
+                    checkpoint=checkpoint,steps=args.steps,publish=publish)
+                return 0
+            dataset = load_event_dataset(args.dataset)
+            if args.action == "case":
+                from .agent_experiments import select_phenomenon
+                report = select_phenomenon(dataset,tick=args.tick,kind=args.kind,
+                    index=args.index,anchor=args.anchor,start_tick=args.start_tick)
+            elif args.action == "discover":
+                from .agent_experiments import discover_phenomena
+                report=discover_phenomena(dataset)
+            elif args.action == "compare":
+                from .agent_experiments import compare_phenomenon_scenarios
+                def read_json(path):
+                    with Path(path).open(encoding="utf-8") as stream:
+                        return json.load(stream,object_pairs_hook=unique_object)
+                manifest=read_json(args.manifest)
+                if (type(manifest) is not dict or set(manifest)!={"schema","rounds","scenarios"} or
+                        manifest["schema"]!="sociolab.society-scenario-manifest.v1" or
+                        type(manifest["scenarios"]) is not list):
+                    raise ValueError("scenario comparison requires a declared manifest")
+                scenarios=[]
+                for entry in manifest["scenarios"]:
+                    if type(entry) is not dict or set(entry)!={"run_id","description","journal","lineage"}:
+                        raise ValueError("scenario manifest entry requires identity, description, journal and lineage")
+                    if type(entry["journal"]) is not str or not entry["journal"]:
+                        raise ValueError("scenario journal path must be nonempty text")
+                    scenarios.append({**entry,"journal":load_event_dataset(Path(args.manifest).parent/entry["journal"])})
+                report=compare_phenomenon_scenarios(dataset,read_json(args.case),
+                    scenarios=scenarios,rounds=manifest["rounds"])
+            else:
+                report = SocietyObserver().refresh(dataset)
+            if args.action in {"observe","compare"} and args.format == "html":
+                from .agent_observer_html import render_society_html
+                sys.stdout.write(render_society_html(report))
+                return 0
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    elif args.command == "tracking":
+        from .events import load_event_dataset
+        from .tracking_store import initialize_tracking_store, consume_tracking_stream, inspect_tracking_store
+
+        try:
+            if args.action == "init":
+                with Path(args.registration).open(encoding="utf-8") as stream:
+                    registration = json.load(stream, object_pairs_hook=unique_object)
+                report = initialize_tracking_store(args.store, load_event_dataset(args.dataset), registration)
+            elif args.action == "inspect":
+                report = inspect_tracking_store(args.store)
+            elif args.action == "live":
+                from .live_tracking import consume_live_tracking_stream
+
+                consume_live_tracking_stream(args.store, sys.stdin.fileno(), sys.stdout,
+                                             interval_ms=args.interval_ms)
+                return 0
+            else:
+                consume_tracking_stream(args.store, sys.stdin, sys.stdout)
+                return 0
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    elif args.command in {"events", "snapshot", "affiliations", "changes", "annotations"} or (
         args.command in {"communities", "keyplayers"} and args.analysis is not None
     ):
         try:
@@ -240,17 +657,126 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "source":
-        from .mauldin import mauldin_source_report
-
         try:
-            report = mauldin_source_report(args.archive)
+            if args.source_format == "adaptive-task":
+                if args.action == "metadata":
+                    from .adaptive_task_metadata import fetch_adaptive_task_metadata
+
+                    report = fetch_adaptive_task_metadata(args.directory)
+                else:
+                    from .adaptive_task_source import adaptive_task_source_report
+
+                    report = adaptive_task_source_report(args.directory)
+            elif args.source_format == "mauldin":
+                from .mauldin import mauldin_source_report
+
+                report = mauldin_source_report(args.archive)
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "study":
-        from .recorded_contacts import hypertext2009_case_report
+        try:
+            if args.study_source == "archive-observation":
+                from .observation_sensitivity import archive_observation_report
+
+                report = archive_observation_report(args.profile, args.archive, args.case_report)
+            elif args.study_source in ("email-eu-dept3", "email-eu-dept2-network"):
+                with Path(args.protocol).open(encoding="utf-8") as stream:
+                    protocol = json.load(stream, object_pairs_hook=unique_object)
+                if args.study_source == "email-eu-dept3":
+                    from .archive_recurrence import email_eu_dept3_case_report
+
+                    report = email_eu_dept3_case_report(args.archive, protocol)
+                else:
+                    from .network_recurrence import email_eu_dept2_network_report
+
+                    report = email_eu_dept2_network_report(args.archive, protocol)
+            else:
+                from .recorded_contacts import hypertext2009_case_report
+
+                report = hypertext2009_case_report(args.archive)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    elif args.command == "forecast":
+        try:
+            report = _forecast_report(args)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+    elif args.command == "observation":
+        from .observation_protocol import (read_study_json, freeze_observation_protocol,
+            observation_packet_template, preflight_observations)
 
         try:
-            report = hypertext2009_case_report(args.archive)
+            if args.action in {"store-init", "store-run", "store-inspect"}:
+                from .observation_store import (initialize_observation_store,
+                    consume_observation_stream, inspect_observation_store)
+                if args.action == "store-init":
+                    report = initialize_observation_store(args.store, read_study_json(args.frozen))
+                elif args.action == "store-run":
+                    consume_observation_stream(args.store, sys.stdin, sys.stdout)
+                    return 0
+                else:
+                    report = inspect_observation_store(args.store, sequence=args.sequence)
+            elif args.action == "stream":
+                from .observation_stream import consume_observation_tracking_stream
+                consume_observation_tracking_stream(args.store, sys.stdin, sys.stdout,
+                    checkpoint_key=args.checkpoint_key, checkpoint_every=args.checkpoint_every,
+                    emit_changes=args.emit_changes)
+                return 0
+            elif args.action == "changes":
+                from .observation_changes import read_observation_changes
+                report = read_observation_changes(args.store,
+                    after=None if args.after is None else read_study_json(args.after),limit=args.limit)
+            elif args.action == "serve":
+                from .observation_service import serve_observation_store
+                stopping=False
+                def request_stop(signum,frame):
+                    nonlocal stopping
+                    # No locks, I/O, or exception in the signal handler.
+                    stopping=True
+                previous={sig:signal.signal(sig,request_stop)
+                    for sig in (signal.SIGTERM,signal.SIGINT)}
+                try:
+                    serve_observation_store(args.store,args.address,checkpoint_key=args.checkpoint_key,
+                        checkpoint_every=args.checkpoint_every,
+                        tls_config=None if args.tls_config is None else read_study_json(args.tls_config),
+                        stop_requested=lambda:stopping)
+                finally:
+                    for sig,handler in previous.items():
+                        signal.signal(sig,handler)
+                return 0
+            elif args.action == "rpc":
+                from .observation_service import call_observation_service
+                report = call_observation_service(args.address,args.method,read_study_json(args.params),
+                    tls_config=None if args.tls_config is None else read_study_json(args.tls_config))
+            elif args.action == "audit-inspect":
+                from .observation_audit import inspect_operation_audit
+                report = inspect_operation_audit(args.audit,expected_sha256=args.expected_sha256)
+            elif args.action == "audit-archive":
+                from .observation_audit import archive_operation_audit
+                report = archive_operation_audit(args.audit,args.destination,max_archive_bytes=args.max_archive_bytes)
+            elif args.action == "analyze":
+                from .observation_analysis import analyze_observation_store
+                report = analyze_observation_store(args.store)
+            elif args.action == "bridge":
+                from .observation_journal_bridge import replay_observation_journal_bridge
+                report = replay_observation_journal_bridge(args.store)
+            elif args.action == "freeze":
+                report = freeze_observation_protocol(read_study_json(args.protocol))
+            elif args.action == "template":
+                report = observation_packet_template(read_study_json(args.frozen),
+                    stream=args.stream, wave_id=args.wave_id)
+            elif args.action == "preflight":
+                report = preflight_observations(read_study_json(args.frozen),
+                    read_study_json(args.packets), as_of=args.as_of)
+            else:
+                from .observation_timeline import observation_timeline, advance_observation_timeline
+                frozen = read_study_json(args.frozen)
+                packets = read_study_json(args.packets)
+                if args.action == "timeline":
+                    report = observation_timeline(frozen, packets, as_of=args.as_of)
+                else:
+                    report = advance_observation_timeline(frozen, packets,
+                        read_study_json(args.previous), as_of=args.as_of)
         except (ValueError, OSError) as error:
             parser.error(str(error))
     elif args.command == "partial":

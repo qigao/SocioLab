@@ -1,5 +1,19 @@
 # SocioLab
 
+## Current direction — agent-driven social evolution
+
+The central research subjects are **network evolution, individual behavior
+evolution, and their coevolution**. Personal agents choose actions; social
+agents provide activities and opportunities. The existing event journal
+and temporal network views observe the realized consequences. Numerical
+models are optional analytical tools for selected observed phenomena, not
+a mandatory evaluation/promotion pipeline or the driver of the society.
+
+See [the agent society architecture](docs/agent-driven-society.md) and
+[Issue #146](https://github.com/qigao/SocioLab/issues/146). The earlier
+prediction studies below document existing/historical research capabilities;
+they do not define the new execution loop.
+
 **Python-first social-network research built on existing open-source implementations.**
 
 SocioLab reads versioned observations, builds typed temporal networks, and runs established network analysis and diffusion algorithms directly from their upstream Python packages. It does **not** fork network theory implementations, use Lean or R as a runtime, or simulate a second authoritative Agent world.
@@ -90,8 +104,39 @@ The [dynamic-analysis guide](docs/dynamic-analysis.md) provides the exact event,
 receipt, view and snapshot contracts; CLI and Python APIs; communication and
 conflict examples; temporal/coverage rules; and
 [execution evidence](docs/experiments/2026-11-27-dynamic-runtime/validation.json).
-All CLI output is JSON on stdout. This release adds no database, worker or UI.
+CLI reports use JSON on stdout; streaming tracking emits JSON receipts for
+input requests and, in live mode, generated clock controls. This release adds
+no database, hosted service or UI.
 Existing reference commands retain their behavior.
+
+## Continuous receipt tracking
+
+`tracking init` freezes fixed source-time views or declared temporal templates
+in a private local store.
+`tracking run` consumes JSONL batches from stdin, commits immutable versions and
+flushes a receipt before waiting for the next delivery. `tracking inspect`
+replays the complete retained history before reporting the current version.
+
+New receipts, graph changes, population changes, coverage changes and selected
+evidence revisions remain distinct. Late corrections refresh fixed earlier
+views; exact record retries create no checkpoint. Qualified comparisons reuse
+the existing NetworkX analyses, with explicit skips for incomplete adjacent
+snapshots and analysis budgets.
+
+The [tracking guide](docs/network-tracking.md) documents the strict input,
+record idempotence, POSIX single-writer store and crash/retry boundaries. The
+[invented fixture](examples/network-tracking/README.md) includes late time and
+endpoint correction, evidence-only updates, coverage loss/recovery and restart.
+The [temporal tracking profile](docs/time-tracking.md) accepts explicit
+source-time controls as well as receipt batches. State queries follow the
+declared cursor; trailing windows expire old events while keeping the journal
+and receipt cutoff unchanged. Receipt appends hold the cursor fixed. Time-only
+checkpoints and equal-time retries survive restart under distinct transition
+causes. The [live UTC driver](docs/live-tracking.md) adds automatic local
+wall-clock progression while receipt input remains open, including during
+partial input lines. It uses a fixed delay, preserves separate receipt/cursor
+updates and restarts from retained versions. External source subscriptions and
+automatic forecast triggers remain separate work.
 
 ## Versioned language annotations: D4a
 
@@ -151,6 +196,135 @@ This is a **retrospective fit** of the supplied panel. Independent model
 qualification, population validity, forecasting and causal identification
 remain open. See the [joint-model guide](docs/coevolution.md) and
 [execution evidence](docs/experiments/2026-11-27-coevolution/validation.json).
+
+## Past-only behavior forecasts
+
+The separate `forecast` command creates point predictions from a historical
+panel, then scores a saved prediction against a separate future-behavior file.
+It compares persistence, own-lag OLS, and own-lag OLS with an outgoing-neighbor
+behavior feature, using original NumPy and NetworkX. No future network is an
+input, and scoring does not refit the models.
+
+```bash
+python -m sociolab forecast create examples/forecast/synthetic.history.json examples/forecast/synthetic.spec.json > /path/to/private-prediction.json
+python -m sociolab forecast score /path/to/private-prediction.json examples/forecast/synthetic.target.json
+```
+
+The example is invented. Prediction artifacts contain per-actor values and
+should stay with private inputs; score reports contain aggregate errors and
+hashes. The s50 case uses two known waves to predict one later wave under a
+fixed protocol. Its recorded MAE is 0.64010 with the network feature versus
+0.64072 with own history alone: only a small improvement on this one split.
+It is a numerical teaching example with one retrospective holdout, not a
+qualified population forecast or causal result. See the
+[forecast guide and case](docs/behavior-forecast.md).
+
+`forecast plan` fixes multiple one-step target periods from the initial history;
+`forecast evaluate` checks saved histories, predictions and targets for every
+planned period without refitting. It verifies full historical-prefix continuity
+and reports per-origin, pooled and macro errors, preserving non-estimable folds.
+The [multi-origin guide](docs/forecast-evaluation.md) includes an invented
+execution example and the remaining [real-source admission limits](docs/forecast-source-admission.md).
+
+`forecast journal-history` rebuilds complete historical inputs at one explicit
+event-receipt cutoff, with per-wave snapshot and behavior evidence.
+`forecast journal-target` binds separately received target behavior to the
+saved prediction. Later corrections can create new analysis or target versions
+while old cutoffs replay unchanged. The [journal forecast guide](docs/journal-forecast.md)
+documents exact source-time spacing, fixed identities and the distinction
+between receipt-prefix enforcement and independently verified availability.
+
+For several origins with corrected historical data, `forecast journal-plan`
+fixes every history and target receipt cutoff; `forecast journal-evaluate`
+reconstructs those versions, verifies saved predictions/targets and reports
+historical revisions alongside pooled/macro errors without refitting.
+The [receipt-version evaluation guide](docs/journal-evaluation.md) keeps this
+policy separate from immutable-prefix evaluation and documents its mechanical
+target-availability checks.
+
+## Repeat-interaction baselines
+
+`forecast interaction-create` freezes predictions for directed pairs observed
+in a declared history window. It compares historical and recent Poisson-rate
+baselines with recent event presence, using the original event journal and
+snapshot materializer. `forecast interaction-score` checks a separate receipt
+cutoff, follow-up closure, full-window membership and coverage before scoring.
+
+An interaction expiring from a window does not end a source-declared relation.
+Unknown or incomplete target observation produces unscored pairs, including
+known positives with incomplete follow-up; every model uses the same eligible
+scoring set. Later corrections create new scores while old predictions replay
+unchanged. See the [contract, commands and fictional case](docs/repeat-interaction.md).
+`forecast interaction-plan` and `forecast interaction-evaluate` add predeclared
+origins, missing-input slots, changing risk-set summaries, pooled/macro Brier and
+fixed descriptive probability bins. They preserve the single-origin score and
+its original coverage rules; see the [multi-origin contract](docs/repeat-interaction-evaluation.md).
+The [reviewed real sources](docs/repeat-interaction-source-review.md) do not yet qualify this complete-observation event-prediction profile;
+probability calibration, latent relationship states and causal effects remain
+research tasks tracked in [R1 / #21](https://github.com/qigao/SocioLab/issues/21).
+
+### Archive observation and score sensitivity
+
+The [observation audit](docs/archive-observation.md) distinguishes the presence
+of released records from real communication coverage. It reports each original
+study window, nearby record timestamps and the longest open interval between
+recorded times. Coverage remains unknown in both empty and nonempty windows.
+The [primary-source review](docs/archive-observation-source-review.md) records
+the unresolved collection history and gap causes.
+
+```bash
+python -m sociolab study archive-observation email-eu-dept2-network /path/to/email-Eu-core-temporal-Dept2.txt.gz docs/experiments/2026-11-28-dept2-network/case-report.json
+python -m sociolab study archive-observation email-eu-dept3 /path/to/email-Eu-core-temporal-Dept3.txt.gz docs/experiments/2026-11-28-dept3-archive/case-report.json
+```
+
+Each command requires the exact previously published report and reviewed source
+payload. A separate, explicitly post-result sensitivity varies the common weight
+of empty archive windows using saved aggregate errors. Weight one reproduces
+the original primary score; weight zero describes the nonempty-window subset.
+The audit fits no model, changes no labels and makes no real-coverage correction.
+It creates no journal coverage events and does not add a live outage detector.
+
+### Network information and recurrence prediction
+
+The [Dept2 comparison](docs/network-recurrence.md) tests whether historical
+reciprocity, node degrees and directed two-step paths improve binary recurrence
+prediction beyond the focal pair's own history. It uses the optional
+`network-prediction` dependency, pinned to scikit-learn 1.9.1; NetworkX supplies
+the historical graph. Scaling and model fitting use training windows only.
+Coefficients stay frozen while later historical features advance.
+
+```bash
+python -m sociolab study email-eu-dept2-network /path/to/email-Eu-core-temporal-Dept2.txt.gz docs/experiments/2026-11-28-dept2-network/protocol.json
+```
+
+The protocol was published before acquiring the previously unexamined Dept2
+file. Validation is diagnostic only; all four test origins remain in the
+report, including empty archive windows and failed model slots. A separate
+standard-library checker verifies features and the arithmetic implied by saved
+parameters. This is a released-record comparison within the same institutional
+source, with no real observation-coverage, calibrated-probability, exact-time
+REM, motive or causal qualification. Source-time replay parity does not add an
+external live subscriber. See the [provider audit](docs/network-recurrence-provider.md)
+and [experiment evidence](docs/experiments/2026-11-28-dept2-network).
+
+### Released-archive recurrence study
+
+The [Dept3 archive study](docs/archive-recurrence.md) evaluates a narrower target:
+whether a fixed released email archive contains another record for a historical
+directed pair in the next window. Its six origins, 90-day targets and 30-day recent
+windows were fixed before acquiring the source file. It reuses the same baseline
+and scoring arithmetic, while retaining a separate measurement contract.
+
+```bash
+python -m sociolab study email-eu-dept3 /path/to/email-Eu-core-temporal-Dept3.txt.gz docs/experiments/2026-11-28-dept3-archive/protocol.json
+```
+
+The command requires the reviewed payload and frozen protocol. It preserves
+duplicate lines and filters by source time despite file-order inversions. Output
+contains aggregate scores, probability bins, source hashes and risk-set changes.
+An archive negative means no matching published row; it does not establish real
+communication absence, continuous membership, relationship termination or causal
+influence. No membership or complete-coverage assertions are manufactured.
 
 ## Real-source admission: Mauldin MSW cohort
 
@@ -298,13 +472,14 @@ computation with **Python 3.12.14 / NetworkX 3.7**, together with actual NDlib
 and other platforms still require separate execution. See the
 [execution record](docs/validation-2026-11-27.md).
 
-## Group-key-player reference (NetworkX only)
+## Group-key-player reference
 
 `python -m sociolab keyplayers --size 2` directly executes
-`networkx.prominent_group(greedy=True)` and then uses
-`networkx.group_betweenness_centrality` on the original undirected Zachary
-Karate Club network. It records the selected actors, actual upstream group
-betweenness, the rounded search score, and the published dataset SHA-256.
+`networkx.prominent_group(greedy=True)` on the original undirected Zachary
+Karate Club topology. It scores the selected group by counting shortest
+paths on the NetworkX BFS predecessor DAG. It records the selected actors,
+`group_betweenness`, the scoring algorithm, the rounded upstream search
+score, and the published dataset SHA-256.
 The greedy search is **not guaranteed optimal** and group betweenness is
 **not** a universal measure of leadership or a causal effect. This does **not**
 claim equivalence with Borgatti's complete KPP-Pos/KPP-Neg family.
@@ -321,9 +496,14 @@ undirected reference tests. The new generic **scoring** API separately supports
 directed and disconnected simple unit-strength graphs; generic **selection**
 remains connected and undirected because the pinned selection routine fails
 on some directed inputs. Nonempty exclusions are also outside its qualified
-scope after an observed upstream inconsistency. Tests compare selection and scores with
-the actual installed upstream version, rather than freezing a result from
-the previous NetworkX 3.6.1 environment.
+scope after an observed upstream inconsistency. The 3.7 group-scoring matrix updates also exhibit iteration-order dependence
+on small string-ID graphs. The single production scoring implementation
+therefore counts all shortest paths and paths avoiding the group, with exact
+integer counts and normalization over ordered outside-node pairs. It does
+not clip, retry, or fall back to the old scorer. The bounded upstream greedy
+search remains unchanged; disagreement with the exact score raises an error.
+Tests use independent shortest-path enumeration on small graphs and the
+singleton equivalence to ordinary node betweenness.
 
 ## Two-mode observational research: Davis Southern Women
 

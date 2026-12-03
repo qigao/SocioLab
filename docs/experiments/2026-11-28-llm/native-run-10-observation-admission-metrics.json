@@ -1,0 +1,648 @@
+{
+  "head_sha": "ab7286a21d87e28b1fb1255a704dd3387c6de368",
+  "run_id": 46231998956,
+  "job_id": 141249637924,
+  "core_tests": 481,
+  "source_report_hash": "sha256:fea08110163f5ee1da3d4cadd6d802773662cd8f706bf02e1c5987a2b9ee177d",
+  "scope": "selected native log metrics, not a reconstruction of the full hashed report",
+  "rows": [
+    {
+      "case": "baseline",
+      "configuration": {
+        "actors": 4,
+        "clock_only_advances": 0,
+        "complete_observed_dyads_per_wave": 12,
+        "graph": "sparse",
+        "live_requests": 12,
+        "predeadline_revisions": 0,
+        "uncheckpointed_tail": 3,
+        "waves": 4
+      },
+      "correctness": {
+        "all_live_and_retry_bridge_rows_match_full_replay": true,
+        "all_live_events_match_offline_events": true,
+        "behavior_journal_hash": "sha256:5499b6fa5f7f48a4e09294db7fd8c8be71ec8e7783eab2d0cba36859a3fc6831",
+        "consumer_events": 12,
+        "event_count": 16,
+        "final_edge_counts": [
+          4,
+          4,
+          4,
+          0
+        ],
+        "final_known_behavior_counts": [
+          4,
+          4,
+          4,
+          0
+        ],
+        "final_known_dyad_counts": [
+          12,
+          12,
+          12,
+          0
+        ],
+        "head_checkpoint_hash": "sha256:975ed9cd8b670eaf01c15488daafaebc8758cf81325dd3a36af2f0ed26c2b3db",
+        "head_sequence": 15,
+        "live_edge_counts": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "live_known_dyad_counts": [
+          12,
+          12,
+          12,
+          12
+        ],
+        "network_state_hash": "sha256:f29eb0a36d1b847083b987dd2d69d63bd7ccfd60b320ae63b0cfc4d08f2f5887"
+      },
+      "work": {
+        "clean_restart": {
+          "behavior_records_indexed": 20,
+          "dirty_point_records_selected": 0,
+          "network_records_indexed": 72,
+          "point_verification_lookups": 8,
+          "snapshot_materializations": 0,
+          "snapshot_provenance_rebindings": 0,
+          "timeline_cache_hits": 0,
+          "timeline_cache_misses": 7
+        },
+        "live": {
+          "behavior_records_indexed": 20,
+          "dirty_point_records_selected": 68,
+          "network_records_indexed": 72,
+          "point_verification_lookups": 104,
+          "snapshot_materializations": 8,
+          "snapshot_provenance_rebindings": 12,
+          "timeline_cache_hits": 27,
+          "timeline_cache_misses": 7
+        },
+        "recovery": {
+          "cache_authenticated": true,
+          "checkpoint_sequence": 12,
+          "external_timestamp_authenticated": false,
+          "mode": "AUTHENTICATED_TAIL_REPLAY",
+          "prefix_files_verified": 13,
+          "receipt_checkpoints_replayed": 3
+        },
+        "tail_restart": {
+          "behavior_records_indexed": 24,
+          "dirty_point_records_selected": 5,
+          "network_records_indexed": 85,
+          "point_verification_lookups": 32,
+          "snapshot_materializations": 1,
+          "snapshot_provenance_rebindings": 3,
+          "timeline_cache_hits": 18,
+          "timeline_cache_misses": 10
+        }
+      },
+      "storage": {
+        "checkpoint_bytes": 302716,
+        "receipt_bytes": 247666,
+        "receipt_files": 16
+      },
+      "live_wall_ns": 108472636,
+      "clean_restart_wall_ns": 26663931,
+      "tail_restart_wall_ns": 62008300,
+      "full_journal_validation_calls": 4,
+      "accepted_receipt_calls": 92
+    },
+    {
+      "case": "actor-12",
+      "configuration": {
+        "actors": 12,
+        "clock_only_advances": 0,
+        "complete_observed_dyads_per_wave": 132,
+        "graph": "sparse",
+        "live_requests": 12,
+        "predeadline_revisions": 0,
+        "uncheckpointed_tail": 3,
+        "waves": 4
+      },
+      "correctness": {
+        "all_live_and_retry_bridge_rows_match_full_replay": true,
+        "all_live_events_match_offline_events": true,
+        "behavior_journal_hash": "sha256:bb443b4cfc8fce4c9c27249a30abe1bb524de5a65f70da07044a0dda7c53613f",
+        "consumer_events": 12,
+        "event_count": 16,
+        "final_edge_counts": [
+          12,
+          12,
+          12,
+          0
+        ],
+        "final_known_behavior_counts": [
+          12,
+          12,
+          12,
+          0
+        ],
+        "final_known_dyad_counts": [
+          132,
+          132,
+          132,
+          0
+        ],
+        "head_checkpoint_hash": "sha256:e8e9ab850ad737de2af7b575a4ff122d4125ad2e9336be95e69e5ec3f9c0ff44",
+        "head_sequence": 15,
+        "live_edge_counts": [
+          12,
+          12,
+          12,
+          12
+        ],
+        "live_known_dyad_counts": [
+          132,
+          132,
+          132,
+          132
+        ],
+        "network_state_hash": "sha256:65ec43b4a37d6d0478f80e4bd9837c6d8047279d05d1d02713d580dcb87d4985"
+      },
+      "work": {
+        "clean_restart": {
+          "behavior_records_indexed": 60,
+          "dirty_point_records_selected": 0,
+          "network_records_indexed": 592,
+          "point_verification_lookups": 8,
+          "snapshot_materializations": 0,
+          "snapshot_provenance_rebindings": 0,
+          "timeline_cache_hits": 0,
+          "timeline_cache_misses": 7
+        },
+        "live": {
+          "behavior_records_indexed": 60,
+          "dirty_point_records_selected": 580,
+          "network_records_indexed": 592,
+          "point_verification_lookups": 104,
+          "snapshot_materializations": 8,
+          "snapshot_provenance_rebindings": 12,
+          "timeline_cache_hits": 27,
+          "timeline_cache_misses": 7
+        },
+        "recovery": {
+          "cache_authenticated": true,
+          "checkpoint_sequence": 12,
+          "external_timestamp_authenticated": false,
+          "mode": "AUTHENTICATED_TAIL_REPLAY",
+          "prefix_files_verified": 13,
+          "receipt_checkpoints_replayed": 3
+        },
+        "tail_restart": {
+          "behavior_records_indexed": 72,
+          "dirty_point_records_selected": 13,
+          "network_records_indexed": 725,
+          "point_verification_lookups": 32,
+          "snapshot_materializations": 1,
+          "snapshot_provenance_rebindings": 3,
+          "timeline_cache_hits": 18,
+          "timeline_cache_misses": 10
+        }
+      },
+      "storage": {
+        "checkpoint_bytes": 1586016,
+        "receipt_bytes": 263879,
+        "receipt_files": 16
+      },
+      "live_wall_ns": 286017228,
+      "clean_restart_wall_ns": 84053188,
+      "tail_restart_wall_ns": 206481230,
+      "full_journal_validation_calls": 4,
+      "accepted_receipt_calls": 652
+    },
+    {
+      "case": "actor-20",
+      "configuration": {
+        "actors": 20,
+        "clock_only_advances": 0,
+        "complete_observed_dyads_per_wave": 380,
+        "graph": "sparse",
+        "live_requests": 12,
+        "predeadline_revisions": 0,
+        "uncheckpointed_tail": 3,
+        "waves": 4
+      },
+      "correctness": {
+        "all_live_and_retry_bridge_rows_match_full_replay": true,
+        "all_live_events_match_offline_events": true,
+        "behavior_journal_hash": "sha256:8707bd4d9d4ee754c38304a3898f2421571a93853255a10a4acdc88fb823d734",
+        "consumer_events": 12,
+        "event_count": 16,
+        "final_edge_counts": [
+          20,
+          20,
+          20,
+          0
+        ],
+        "final_known_behavior_counts": [
+          20,
+          20,
+          20,
+          0
+        ],
+        "final_known_dyad_counts": [
+          380,
+          380,
+          380,
+          0
+        ],
+        "head_checkpoint_hash": "sha256:8c8b90ae6c36b5a9d3b3089a690fff536ec867d382316f4b40d235d51eff5ffd",
+        "head_sequence": 15,
+        "live_edge_counts": [
+          20,
+          20,
+          20,
+          20
+        ],
+        "live_known_dyad_counts": [
+          380,
+          380,
+          380,
+          380
+        ],
+        "network_state_hash": "sha256:164f7524217829731ab6c701211bbf302dab48ed68ef71ff21f3aa623a0e413b"
+      },
+      "work": {
+        "clean_restart": {
+          "behavior_records_indexed": 100,
+          "dirty_point_records_selected": 0,
+          "network_records_indexed": 1624,
+          "point_verification_lookups": 8,
+          "snapshot_materializations": 0,
+          "snapshot_provenance_rebindings": 0,
+          "timeline_cache_hits": 0,
+          "timeline_cache_misses": 7
+        },
+        "live": {
+          "behavior_records_indexed": 100,
+          "dirty_point_records_selected": 1604,
+          "network_records_indexed": 1624,
+          "point_verification_lookups": 104,
+          "snapshot_materializations": 8,
+          "snapshot_provenance_rebindings": 12,
+          "timeline_cache_hits": 27,
+          "timeline_cache_misses": 7
+        },
+        "recovery": {
+          "cache_authenticated": true,
+          "checkpoint_sequence": 12,
+          "external_timestamp_authenticated": false,
+          "mode": "AUTHENTICATED_TAIL_REPLAY",
+          "prefix_files_verified": 13,
+          "receipt_checkpoints_replayed": 3
+        },
+        "tail_restart": {
+          "behavior_records_indexed": 120,
+          "dirty_point_records_selected": 21,
+          "network_records_indexed": 2005,
+          "point_verification_lookups": 32,
+          "snapshot_materializations": 1,
+          "snapshot_provenance_rebindings": 3,
+          "timeline_cache_hits": 18,
+          "timeline_cache_misses": 10
+        }
+      },
+      "storage": {
+        "checkpoint_bytes": 4104989,
+        "receipt_bytes": 285753,
+        "receipt_files": 16
+      },
+      "live_wall_ns": 653194956,
+      "clean_restart_wall_ns": 194869899,
+      "tail_restart_wall_ns": 484817286,
+      "full_journal_validation_calls": 4,
+      "accepted_receipt_calls": 1724
+    },
+    {
+      "case": "dense-12",
+      "configuration": {
+        "actors": 12,
+        "clock_only_advances": 0,
+        "complete_observed_dyads_per_wave": 132,
+        "graph": "dense",
+        "live_requests": 12,
+        "predeadline_revisions": 0,
+        "uncheckpointed_tail": 3,
+        "waves": 4
+      },
+      "correctness": {
+        "all_live_and_retry_bridge_rows_match_full_replay": true,
+        "all_live_events_match_offline_events": true,
+        "behavior_journal_hash": "sha256:71df58b5335e69c74f2c77b61f7d83c1b9028acbc79ac3ada120634217ebaeef",
+        "consumer_events": 12,
+        "event_count": 16,
+        "final_edge_counts": [
+          72,
+          72,
+          72,
+          0
+        ],
+        "final_known_behavior_counts": [
+          12,
+          12,
+          12,
+          0
+        ],
+        "final_known_dyad_counts": [
+          132,
+          132,
+          132,
+          0
+        ],
+        "head_checkpoint_hash": "sha256:37b2f41c1f6ad88773c9669d84816456971516de3e16c2705532790759119179",
+        "head_sequence": 15,
+        "live_edge_counts": [
+          72,
+          72,
+          72,
+          72
+        ],
+        "live_known_dyad_counts": [
+          132,
+          132,
+          132,
+          132
+        ],
+        "network_state_hash": "sha256:763c66d6cfecebafba2f13cd80b18aca870667192eacbf2e19f96b6df5b647d4"
+      },
+      "work": {
+        "clean_restart": {
+          "behavior_records_indexed": 60,
+          "dirty_point_records_selected": 0,
+          "network_records_indexed": 592,
+          "point_verification_lookups": 8,
+          "snapshot_materializations": 0,
+          "snapshot_provenance_rebindings": 0,
+          "timeline_cache_hits": 0,
+          "timeline_cache_misses": 7
+        },
+        "live": {
+          "behavior_records_indexed": 60,
+          "dirty_point_records_selected": 580,
+          "network_records_indexed": 592,
+          "point_verification_lookups": 104,
+          "snapshot_materializations": 8,
+          "snapshot_provenance_rebindings": 12,
+          "timeline_cache_hits": 27,
+          "timeline_cache_misses": 7
+        },
+        "recovery": {
+          "cache_authenticated": true,
+          "checkpoint_sequence": 12,
+          "external_timestamp_authenticated": false,
+          "mode": "AUTHENTICATED_TAIL_REPLAY",
+          "prefix_files_verified": 13,
+          "receipt_checkpoints_replayed": 3
+        },
+        "tail_restart": {
+          "behavior_records_indexed": 72,
+          "dirty_point_records_selected": 13,
+          "network_records_indexed": 725,
+          "point_verification_lookups": 32,
+          "snapshot_materializations": 1,
+          "snapshot_provenance_rebindings": 3,
+          "timeline_cache_hits": 18,
+          "timeline_cache_misses": 10
+        }
+      },
+      "storage": {
+        "checkpoint_bytes": 1615152,
+        "receipt_bytes": 264678,
+        "receipt_files": 16
+      },
+      "live_wall_ns": 295699742,
+      "clean_restart_wall_ns": 89994191,
+      "tail_restart_wall_ns": 214464858,
+      "full_journal_validation_calls": 4,
+      "accepted_receipt_calls": 652
+    },
+    {
+      "case": "wave-8",
+      "configuration": {
+        "actors": 8,
+        "clock_only_advances": 0,
+        "complete_observed_dyads_per_wave": 56,
+        "graph": "sparse",
+        "live_requests": 24,
+        "predeadline_revisions": 0,
+        "uncheckpointed_tail": 3,
+        "waves": 8
+      },
+      "correctness": {
+        "all_live_and_retry_bridge_rows_match_full_replay": true,
+        "all_live_events_match_offline_events": true,
+        "behavior_journal_hash": "sha256:b18838a0c135f2e2653c6dcba630c03ce8d305a642980e676509c1e56a5066bf",
+        "consumer_events": 24,
+        "event_count": 28,
+        "final_edge_counts": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          0
+        ],
+        "final_known_behavior_counts": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          0
+        ],
+        "final_known_dyad_counts": [
+          56,
+          56,
+          56,
+          56,
+          56,
+          56,
+          56,
+          0
+        ],
+        "head_checkpoint_hash": "sha256:8891b4ae68bf3ecceeccdc7fb05281e2dc8ce7dc74e0d3c8fa0d96c225da5386",
+        "head_sequence": 27,
+        "live_edge_counts": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "live_known_dyad_counts": [
+          56,
+          56,
+          56,
+          56,
+          56,
+          56,
+          56,
+          56
+        ],
+        "network_state_hash": "sha256:3e1be428e63aabf5435b880a8f2f99ce9f329352f4567b2d510a11902352a794"
+      },
+      "work": {
+        "clean_restart": {
+          "behavior_records_indexed": 72,
+          "dirty_point_records_selected": 0,
+          "network_records_indexed": 528,
+          "point_verification_lookups": 16,
+          "snapshot_materializations": 0,
+          "snapshot_provenance_rebindings": 0,
+          "timeline_cache_hits": 0,
+          "timeline_cache_misses": 15
+        },
+        "live": {
+          "behavior_records_indexed": 72,
+          "dirty_point_records_selected": 520,
+          "network_records_indexed": 528,
+          "point_verification_lookups": 400,
+          "snapshot_materializations": 16,
+          "snapshot_provenance_rebindings": 56,
+          "timeline_cache_hits": 147,
+          "timeline_cache_misses": 15
+        },
+        "recovery": {
+          "cache_authenticated": true,
+          "checkpoint_sequence": 24,
+          "external_timestamp_authenticated": false,
+          "mode": "AUTHENTICATED_TAIL_REPLAY",
+          "prefix_files_verified": 25,
+          "receipt_checkpoints_replayed": 3
+        },
+        "tail_restart": {
+          "behavior_records_indexed": 80,
+          "dirty_point_records_selected": 9,
+          "network_records_indexed": 585,
+          "point_verification_lookups": 64,
+          "snapshot_materializations": 1,
+          "snapshot_provenance_rebindings": 7,
+          "timeline_cache_hits": 42,
+          "timeline_cache_misses": 18
+        }
+      },
+      "storage": {
+        "checkpoint_bytes": 2186684,
+        "receipt_bytes": 819004,
+        "receipt_files": 28
+      },
+      "live_wall_ns": 632942353,
+      "clean_restart_wall_ns": 127740261,
+      "tail_restart_wall_ns": 250634917,
+      "full_journal_validation_calls": 4,
+      "accepted_receipt_calls": 600
+    },
+    {
+      "case": "receipt-history",
+      "configuration": {
+        "actors": 4,
+        "clock_only_advances": 16,
+        "complete_observed_dyads_per_wave": 12,
+        "graph": "sparse",
+        "live_requests": 60,
+        "predeadline_revisions": 32,
+        "uncheckpointed_tail": 3,
+        "waves": 4
+      },
+      "correctness": {
+        "all_live_and_retry_bridge_rows_match_full_replay": true,
+        "all_live_events_match_offline_events": true,
+        "behavior_journal_hash": "sha256:f70dc8dc38d4bbd5759bcbc2fbefee8d9ec87e9456fe3bd7560d4f2b5a83a725",
+        "consumer_events": 60,
+        "event_count": 64,
+        "final_edge_counts": [
+          4,
+          4,
+          4,
+          0
+        ],
+        "final_known_behavior_counts": [
+          4,
+          4,
+          4,
+          0
+        ],
+        "final_known_dyad_counts": [
+          12,
+          12,
+          12,
+          0
+        ],
+        "head_checkpoint_hash": "sha256:04e6431d198b6dd28b8419e55a28ae5afbf202e56e68b23692e0816f52fbdc00",
+        "head_sequence": 63,
+        "live_edge_counts": [
+          4,
+          4,
+          4,
+          4
+        ],
+        "live_known_dyad_counts": [
+          12,
+          12,
+          12,
+          12
+        ],
+        "network_state_hash": "sha256:e09ebe52435fd4c732581e1c55de73c1f32aa07813478f0e0255a936a5e3e182"
+      },
+      "work": {
+        "clean_restart": {
+          "behavior_records_indexed": 20,
+          "dirty_point_records_selected": 0,
+          "network_records_indexed": 72,
+          "point_verification_lookups": 8,
+          "snapshot_materializations": 0,
+          "snapshot_provenance_rebindings": 0,
+          "timeline_cache_hits": 0,
+          "timeline_cache_misses": 7
+        },
+        "live": {
+          "behavior_records_indexed": 20,
+          "dirty_point_records_selected": 68,
+          "network_records_indexed": 72,
+          "point_verification_lookups": 488,
+          "snapshot_materializations": 8,
+          "snapshot_provenance_rebindings": 12,
+          "timeline_cache_hits": 139,
+          "timeline_cache_misses": 7
+        },
+        "recovery": {
+          "cache_authenticated": true,
+          "checkpoint_sequence": 60,
+          "external_timestamp_authenticated": false,
+          "mode": "AUTHENTICATED_TAIL_REPLAY",
+          "prefix_files_verified": 61,
+          "receipt_checkpoints_replayed": 3
+        },
+        "tail_restart": {
+          "behavior_records_indexed": 24,
+          "dirty_point_records_selected": 5,
+          "network_records_indexed": 85,
+          "point_verification_lookups": 32,
+          "snapshot_materializations": 1,
+          "snapshot_provenance_rebindings": 3,
+          "timeline_cache_hits": 18,
+          "timeline_cache_misses": 10
+        }
+      },
+      "storage": {
+        "checkpoint_bytes": 553165,
+        "receipt_bytes": 871969,
+        "receipt_files": 64
+      },
+      "live_wall_ns": 305140191,
+      "clean_restart_wall_ns": 31827707,
+      "tail_restart_wall_ns": 59514386,
+      "full_journal_validation_calls": 4,
+      "accepted_receipt_calls": 92
+    }
+  ]
+}

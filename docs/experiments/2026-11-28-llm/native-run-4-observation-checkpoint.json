@@ -1,0 +1,893 @@
+{
+  "head_sha": "9f90543de91f07ebd4cc7b974268d87a4b9eada2",
+  "run_id": 46228009993,
+  "job_id": 141237305771,
+  "core_tests": 462,
+  "test_batches": [
+    12,
+    11,
+    16,
+    8,
+    13,
+    13,
+    13,
+    10,
+    5,
+    10,
+    12,
+    5,
+    6,
+    8,
+    2,
+    8,
+    7,
+    8,
+    7,
+    12,
+    10,
+    12,
+    16,
+    15,
+    5,
+    12,
+    6,
+    7,
+    7,
+    7,
+    7,
+    7,
+    7,
+    12,
+    12,
+    13,
+    15,
+    14,
+    16,
+    9,
+    12,
+    17,
+    19,
+    10,
+    9
+  ],
+  "report": {
+    "actor_tokens_exported": false,
+    "automatic_wall_clock_tracking": false,
+    "bridge_checkpoint": {
+      "as_of": "2027-01-30T00:00:00Z",
+      "behavior_journal_hash": "sha256:af7b09f511fa767c0fd0ecf65539d339cb00deddf5ccdde86f21eeaeebf4d85e",
+      "behavior_knowledge_cutoff": 19,
+      "behavior_records_appended": 4,
+      "network_knowledge_cutoff": 71,
+      "network_records_appended": 17,
+      "network_state_hash": "sha256:3d77d8e8f579f6230b536da7750d8f9687973b7401aa091b96f93c3db8b843cd",
+      "operation": "advance",
+      "receipt_checkpoint_hash": "sha256:872e5a2845e0fab526714940190fc3ca73448548f747222b1e2bbc34ce2b97a1",
+      "receipt_sequence": 9,
+      "tracking_transition": {
+        "source": {
+          "appended_record_count": 17,
+          "appended_records_hash": "sha256:b3ed9300da11d35d193b7f3eb890c37ba876fef783a6f5f26f9ecdd2a0be9aae",
+          "new_assertion_count": 17,
+          "retraction_count": 0,
+          "revised_assertion_count": 0
+        },
+        "status": "APPLIED",
+        "views": [
+          {
+            "after_complete": true,
+            "after_snapshot_hash": "sha256:fe15828c24156e7d2397fd0cb3c3c4020ccafec9c1f434e87dfa38a6ccc5f92c",
+            "aggregate_comparison": null,
+            "before_complete": true,
+            "before_snapshot_hash": "sha256:337cc15e1fb0185667e73f4da19aed1841bcd5bf358494ed1be7c47f0d65f08f",
+            "comparison_reason": "no_observable_change",
+            "comparison_status": "NOT_RUN",
+            "coverage_changed": false,
+            "evidence_changed": false,
+            "observed_graph_changed": false,
+            "population_changed": false,
+            "view_id": "w0"
+          },
+          {
+            "after_complete": false,
+            "after_snapshot_hash": "sha256:bfd5565f26b11000f2c0660dfc66a663c1e3cbf297d48670cc0a5e5cbd7f7ab0",
+            "aggregate_comparison": null,
+            "before_complete": false,
+            "before_snapshot_hash": "sha256:bf49d49c681c5a28747bd358c63417a06e1fd383e6442e0e2ddcff70bad387c5",
+            "comparison_reason": "no_observable_change",
+            "comparison_status": "NOT_RUN",
+            "coverage_changed": false,
+            "evidence_changed": false,
+            "observed_graph_changed": false,
+            "population_changed": false,
+            "view_id": "w1"
+          },
+          {
+            "after_complete": true,
+            "after_snapshot_hash": "sha256:cbc8eefbab6374b8d294e7e56c06628d7ce5aa8c82a44f3e2b75864e2c1e08ad",
+            "aggregate_comparison": null,
+            "before_complete": true,
+            "before_snapshot_hash": "sha256:871d9e7cc036f3037762f98d9fa4e55540eaa3351c261f6435ab68d6fdecce23",
+            "comparison_reason": "no_observable_change",
+            "comparison_status": "NOT_RUN",
+            "coverage_changed": false,
+            "evidence_changed": false,
+            "observed_graph_changed": false,
+            "population_changed": false,
+            "view_id": "w2"
+          },
+          {
+            "after_complete": true,
+            "after_snapshot_hash": "sha256:b22af1e91bd1f6cd5ca5aa68679c5e2633b37f528299fb4a2903bd29aafd0021",
+            "aggregate_comparison": null,
+            "before_complete": false,
+            "before_snapshot_hash": "sha256:5504caef4dbaddc47992d82853aeb136a66f47f58182ea45f70a67489e5a1c1c",
+            "comparison_reason": "incomplete_before_or_after_coverage",
+            "comparison_status": "NOT_RUN",
+            "coverage_changed": true,
+            "evidence_changed": true,
+            "observed_graph_changed": true,
+            "population_changed": true,
+            "view_id": "w3"
+          }
+        ]
+      },
+      "waves": [
+        {
+          "complete": true,
+          "coverage_actor_counts": {
+            "complete": 4,
+            "partial": 0,
+            "unobserved": 0
+          },
+          "coverage_fingerprint": "sha256:b2c585edc7dda721feba00b632b64b366c6dafe69c67991ed539aa006114ba23",
+          "edge_count": 4,
+          "explicit_zero_dyad_count": 8,
+          "graph_fingerprint": "sha256:95d64e627c122fa9566f5cbf1bb619451f2c8c68bf5dad956d0de800889644f5",
+          "known_behavior_count": 4,
+          "known_dyad_count": 12,
+          "registered_person_count": 4,
+          "snapshot_hash": "sha256:fe15828c24156e7d2397fd0cb3c3c4020ccafec9c1f434e87dfa38a6ccc5f92c",
+          "source_time": "2027-01-08T00:00:00Z",
+          "unknown_membership_count": 0,
+          "view_id": "w0"
+        },
+        {
+          "complete": false,
+          "coverage_actor_counts": {
+            "complete": 0,
+            "partial": 4,
+            "unobserved": 0
+          },
+          "coverage_fingerprint": "sha256:a19463b57f1df4b52bc360aeedad3f89d98e7eae01a49423b5828ee63b921907",
+          "edge_count": 3,
+          "explicit_zero_dyad_count": 8,
+          "graph_fingerprint": "sha256:787b9bfdca5e95af6646a5bf7fb807977f1fb22a6abcf97ea395a98ecfee131e",
+          "known_behavior_count": 3,
+          "known_dyad_count": 11,
+          "registered_person_count": 4,
+          "snapshot_hash": "sha256:bfd5565f26b11000f2c0660dfc66a663c1e3cbf297d48670cc0a5e5cbd7f7ab0",
+          "source_time": "2027-01-15T00:00:00Z",
+          "unknown_membership_count": 0,
+          "view_id": "w1"
+        },
+        {
+          "complete": true,
+          "coverage_actor_counts": {
+            "complete": 4,
+            "partial": 0,
+            "unobserved": 0
+          },
+          "coverage_fingerprint": "sha256:b2c585edc7dda721feba00b632b64b366c6dafe69c67991ed539aa006114ba23",
+          "edge_count": 4,
+          "explicit_zero_dyad_count": 8,
+          "graph_fingerprint": "sha256:709d39d8312fff4cfdae968d619b2ebb1f415adf1aaef9f253d95306122747fd",
+          "known_behavior_count": 4,
+          "known_dyad_count": 12,
+          "registered_person_count": 4,
+          "snapshot_hash": "sha256:cbc8eefbab6374b8d294e7e56c06628d7ce5aa8c82a44f3e2b75864e2c1e08ad",
+          "source_time": "2027-01-22T00:00:00Z",
+          "unknown_membership_count": 0,
+          "view_id": "w2"
+        },
+        {
+          "complete": true,
+          "coverage_actor_counts": {
+            "complete": 4,
+            "partial": 0,
+            "unobserved": 0
+          },
+          "coverage_fingerprint": "sha256:b2c585edc7dda721feba00b632b64b366c6dafe69c67991ed539aa006114ba23",
+          "edge_count": 4,
+          "explicit_zero_dyad_count": 8,
+          "graph_fingerprint": "sha256:95d64e627c122fa9566f5cbf1bb619451f2c8c68bf5dad956d0de800889644f5",
+          "known_behavior_count": 4,
+          "known_dyad_count": 12,
+          "registered_person_count": 4,
+          "snapshot_hash": "sha256:b22af1e91bd1f6cd5ca5aa68679c5e2633b37f528299fb4a2903bd29aafd0021",
+          "source_time": "2027-01-29T00:00:00Z",
+          "unknown_membership_count": 0,
+          "view_id": "w3"
+        }
+      ],
+      "withdrawal_seen": false
+    },
+    "public_release_safe": false,
+    "raw_journals_exported": false,
+    "receipt": {
+      "as_of": "2027-01-30T00:00:00Z",
+      "checkpoint_hash": "sha256:872e5a2845e0fab526714940190fc3ca73448548f747222b1e2bbc34ce2b97a1",
+      "contains_raw_measurements": false,
+      "head_sequence": 9,
+      "historical_reports_rewritten": false,
+      "observations_admitted": false,
+      "operation": "advance",
+      "previous_checkpoint_hash": "sha256:815e7ba1ba86293183ccf33c8a333bf79ecb25b9c89f09b8ea499845ba022226",
+      "protocol_hash": "sha256:9aff684df478e2792e4f73e2eaaf397737be5135e3e512b71fedb77b9c148388",
+      "public_release_safe": false,
+      "receipt_times_authenticated": false,
+      "request_id": "close-waves",
+      "review_authority_verified": false,
+      "schema": "sociolab.observation-store-receipt.v1",
+      "sequence": 9,
+      "slots": [
+        {
+          "active_packet_hash": "sha256:af8db8316eaf2de760a105ea834106b6da48fcab7af18d7baa44b52214189cc0",
+          "latest_version_hash": "sha256:af8db8316eaf2de760a105ea834106b6da48fcab7af18d7baa44b52214189cc0",
+          "status": "ACTIVE",
+          "stream": "behavior",
+          "version_count": 1,
+          "wave_id": "w0"
+        },
+        {
+          "active_packet_hash": "sha256:b63b0cbc688971ad0c671ba252041f72975b25498b411d2bd581566f860cbe70",
+          "latest_version_hash": "sha256:b63b0cbc688971ad0c671ba252041f72975b25498b411d2bd581566f860cbe70",
+          "status": "ACTIVE",
+          "stream": "relation",
+          "version_count": 1,
+          "wave_id": "w0"
+        },
+        {
+          "active_packet_hash": "sha256:3fed1ac7d4a85bf018a5f2fbfb107390ce4cb291795b7c951a4280aa12056d15",
+          "latest_version_hash": "sha256:3fed1ac7d4a85bf018a5f2fbfb107390ce4cb291795b7c951a4280aa12056d15",
+          "status": "ACTIVE",
+          "stream": "behavior",
+          "version_count": 1,
+          "wave_id": "w1"
+        },
+        {
+          "active_packet_hash": "sha256:3fcd734146a500d4d8eb618d533166926b7eeade7f18e8509d407f16d0a621d9",
+          "latest_version_hash": "sha256:3fcd734146a500d4d8eb618d533166926b7eeade7f18e8509d407f16d0a621d9",
+          "status": "ACTIVE",
+          "stream": "relation",
+          "version_count": 1,
+          "wave_id": "w1"
+        },
+        {
+          "active_packet_hash": "sha256:f474e9c7af513262cc1839fc6e03c09e51e667ff19ac308bc53d82733455ded1",
+          "latest_version_hash": "sha256:f474e9c7af513262cc1839fc6e03c09e51e667ff19ac308bc53d82733455ded1",
+          "status": "ACTIVE",
+          "stream": "behavior",
+          "version_count": 1,
+          "wave_id": "w2"
+        },
+        {
+          "active_packet_hash": "sha256:150905901c3999bbd6cf7c41d42a4b895fd763c5193c89bc7e83811067d2e6db",
+          "latest_version_hash": "sha256:150905901c3999bbd6cf7c41d42a4b895fd763c5193c89bc7e83811067d2e6db",
+          "status": "ACTIVE",
+          "stream": "relation",
+          "version_count": 1,
+          "wave_id": "w2"
+        },
+        {
+          "active_packet_hash": "sha256:578761abe03a65ddf0fc920e885e5d193e360ce849a8615de8b8558822ed1435",
+          "latest_version_hash": "sha256:578761abe03a65ddf0fc920e885e5d193e360ce849a8615de8b8558822ed1435",
+          "status": "ACTIVE",
+          "stream": "behavior",
+          "version_count": 1,
+          "wave_id": "w3"
+        },
+        {
+          "active_packet_hash": "sha256:ba71f72d06d128f16b01c1aadd24ae7d518e530f8f2958bd69f5d2162045609e",
+          "latest_version_hash": "sha256:ba71f72d06d128f16b01c1aadd24ae7d518e530f8f2958bd69f5d2162045609e",
+          "status": "ACTIVE",
+          "stream": "relation",
+          "version_count": 1,
+          "wave_id": "w3"
+        }
+      ],
+      "status": "DUPLICATE",
+      "superseded_packet_hash": null,
+      "timeline": {
+        "activity_projection_status": "NOT_REQUESTED_NO_ACTIVITY_OBSERVATIONS",
+        "actor_tokens_exported": false,
+        "adjacent_changes": [
+          {
+            "behavior": {
+              "coverage_gained": 0,
+              "coverage_lost": 1,
+              "decreased": 1,
+              "increased": 2,
+              "known_overlap": 3,
+              "meaning": "ORDINAL_ENDPOINT_DIRECTION_NOT_BEHAVIOR_EVENT_COUNT",
+              "same": 0,
+              "status": "COMPARABLE",
+              "unknown_both": 0
+            },
+            "from_wave_id": "w0",
+            "relation": {
+              "after_source_revision": "sha256:825ce23a4e56ae629fed7fa4b58fea93710232a85165597c3f7dd30e5440ac2f",
+              "after_time_index": 1,
+              "before_source_revision": "sha256:c9e4634587d8902ec9783d871c60cdc676d32a2891aee399817c9ae7dbbf1c82",
+              "before_time_index": 0,
+              "coverage_gained": 0,
+              "coverage_lost": 1,
+              "known_overlap": 11,
+              "observed_absent_both": 6,
+              "observed_additions": 2,
+              "observed_after": 11,
+              "observed_before": 12,
+              "observed_hamming_distance": 4,
+              "observed_present_both": 1,
+              "observed_removals": 2,
+              "positive_count_after": 3,
+              "positive_count_before": 4,
+              "positive_count_change": -1,
+              "positive_net_change_decomposition": {
+                "coverage_gained_present_minus_lost_present": -1,
+                "observed_additions_minus_removals": 0,
+                "sum": -1
+              },
+              "status": "COMPARABLE",
+              "transition_counts": {
+                "absent": {
+                  "absent": 6,
+                  "present": 2,
+                  "unknown": 0
+                },
+                "present": {
+                  "absent": 2,
+                  "present": 1,
+                  "unknown": 1
+                },
+                "unknown": {
+                  "absent": 0,
+                  "present": 0,
+                  "unknown": 0
+                }
+              },
+              "unknown_both": 0
+            },
+            "structure": {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            },
+            "to_wave_id": "w1"
+          },
+          {
+            "behavior": {
+              "coverage_gained": 1,
+              "coverage_lost": 0,
+              "decreased": 2,
+              "increased": 1,
+              "known_overlap": 3,
+              "meaning": "ORDINAL_ENDPOINT_DIRECTION_NOT_BEHAVIOR_EVENT_COUNT",
+              "same": 0,
+              "status": "COMPARABLE",
+              "unknown_both": 0
+            },
+            "from_wave_id": "w1",
+            "relation": {
+              "after_source_revision": "sha256:9c3eafc121ae81981be9652865bc9eb295377eae91290d69ee78beb18aceb688",
+              "after_time_index": 2,
+              "before_source_revision": "sha256:825ce23a4e56ae629fed7fa4b58fea93710232a85165597c3f7dd30e5440ac2f",
+              "before_time_index": 1,
+              "coverage_gained": 1,
+              "coverage_lost": 0,
+              "known_overlap": 11,
+              "observed_absent_both": 8,
+              "observed_additions": 0,
+              "observed_after": 12,
+              "observed_before": 11,
+              "observed_hamming_distance": 0,
+              "observed_present_both": 3,
+              "observed_removals": 0,
+              "positive_count_after": 4,
+              "positive_count_before": 3,
+              "positive_count_change": 1,
+              "positive_net_change_decomposition": {
+                "coverage_gained_present_minus_lost_present": 1,
+                "observed_additions_minus_removals": 0,
+                "sum": 1
+              },
+              "status": "COMPARABLE",
+              "transition_counts": {
+                "absent": {
+                  "absent": 8,
+                  "present": 0,
+                  "unknown": 0
+                },
+                "present": {
+                  "absent": 0,
+                  "present": 3,
+                  "unknown": 0
+                },
+                "unknown": {
+                  "absent": 0,
+                  "present": 1,
+                  "unknown": 0
+                }
+              },
+              "unknown_both": 0
+            },
+            "structure": {
+              "reason": "adjacent_complete_structure_required",
+              "status": "NOT_RUN"
+            },
+            "to_wave_id": "w2"
+          },
+          {
+            "behavior": {
+              "coverage_gained": 0,
+              "coverage_lost": 0,
+              "decreased": 1,
+              "increased": 2,
+              "known_overlap": 4,
+              "meaning": "ORDINAL_ENDPOINT_DIRECTION_NOT_BEHAVIOR_EVENT_COUNT",
+              "same": 1,
+              "status": "COMPARABLE",
+              "unknown_both": 0
+            },
+            "from_wave_id": "w2",
+            "relation": {
+              "after_source_revision": "sha256:253cf0b9e85cd980090c4e5a33e8c9bdb1c945f8333ff6a4231c3ca4a2f21ad3",
+              "after_time_index": 3,
+              "before_source_revision": "sha256:9c3eafc121ae81981be9652865bc9eb295377eae91290d69ee78beb18aceb688",
+              "before_time_index": 2,
+              "coverage_gained": 0,
+              "coverage_lost": 0,
+              "known_overlap": 12,
+              "observed_absent_both": 6,
+              "observed_additions": 2,
+              "observed_after": 12,
+              "observed_before": 12,
+              "observed_hamming_distance": 4,
+              "observed_present_both": 2,
+              "observed_removals": 2,
+              "positive_count_after": 4,
+              "positive_count_before": 4,
+              "positive_count_change": 0,
+              "positive_net_change_decomposition": {
+                "coverage_gained_present_minus_lost_present": 0,
+                "observed_additions_minus_removals": 0,
+                "sum": 0
+              },
+              "status": "COMPARABLE",
+              "transition_counts": {
+                "absent": {
+                  "absent": 6,
+                  "present": 2,
+                  "unknown": 0
+                },
+                "present": {
+                  "absent": 2,
+                  "present": 2,
+                  "unknown": 0
+                },
+                "unknown": {
+                  "absent": 0,
+                  "present": 0,
+                  "unknown": 0
+                }
+              },
+              "unknown_both": 0
+            },
+            "structure": {
+              "equal_weight_matching_candidate_count": 0,
+              "matched_member_fraction": 1,
+              "meaning": "PARTITION_AND_STRUCTURAL_POSITION_CHANGE_NOT_INFLUENCE",
+              "merge_destination_community_count": 0,
+              "positive_maximum_betweenness_set_entered_count": 0,
+              "positive_maximum_betweenness_set_left_count": 4,
+              "positive_maximum_betweenness_set_overlap_count": 0,
+              "positive_maximum_betweenness_set_same": false,
+              "reason": null,
+              "same_partition": true,
+              "split_source_community_count": 0,
+              "status": "OK"
+            },
+            "to_wave_id": "w3"
+          }
+        ],
+        "analysis_reason": null,
+        "analysis_settings": {
+          "algorithm": "louvain",
+          "engine": "networkx",
+          "engine_version": "3.7",
+          "maximum_structure_edges": 2000,
+          "resolution": 1,
+          "seed": 0,
+          "weight": null
+        },
+        "analysis_status": "OK",
+        "as_of": "2027-01-30T00:00:00Z",
+        "authorization_verified": false,
+        "causal_effect_identified": false,
+        "forecast_validated": false,
+        "graph_mutated": false,
+        "historical_timestamp_authenticated": false,
+        "individual_measurements_exported": false,
+        "interpretation": "OBSERVED_ENDPOINT_AND_COVERAGE_CHANGES_NOT_CONTINUOUS_EVENTS",
+        "model_fitted": false,
+        "observations_admitted": false,
+        "preflight": {
+          "actor_tokens_exported": false,
+          "as_of": "2027-01-30T00:00:00Z",
+          "authorization_verified": false,
+          "blockers": [
+            "INCOMPLETE_WAVE"
+          ],
+          "candidate_panel_hash": null,
+          "causal_effect_identified": false,
+          "complete_wave_count": 3,
+          "empirical_model_qualified": false,
+          "forecast_validated": false,
+          "graph_mutated": false,
+          "model_fitted": false,
+          "observations_admitted": false,
+          "origin": "synthetic",
+          "participant_consent_verified": false,
+          "planned_actor_count": 4,
+          "planned_wave_count": 4,
+          "protocol_hash": "sha256:9aff684df478e2792e4f73e2eaaf397737be5135e3e512b71fedb77b9c148388",
+          "public_release_safe": false,
+          "raw_measurements_exported": false,
+          "result_hash": "sha256:8b673da1346ab2fb120ef678e8bfa0d9c918155b0b48a9bde30518528778973d",
+          "schema": "sociolab.longitudinal-observation-preflight.v1",
+          "source_independence_verified": false,
+          "structural_status": "NOT_READY",
+          "timestamps_authenticated": false,
+          "waves": [
+            {
+              "actor_status_disagreement_count": 0,
+              "receipt_window_closed": true,
+              "status": "COMPLETE",
+              "stream_coverage": {
+                "behavior": {
+                  "known": 4,
+                  "observed_positive": null,
+                  "observed_zero": null,
+                  "packet_hash": "sha256:af8db8316eaf2de760a105ea834106b6da48fcab7af18d7baa44b52214189cc0",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 0
+                },
+                "relation": {
+                  "known": 12,
+                  "observed_positive": 4,
+                  "observed_zero": 8,
+                  "packet_hash": "sha256:b63b0cbc688971ad0c671ba252041f72975b25498b411d2bd581566f860cbe70",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 0
+                }
+              },
+              "time_index": 0,
+              "wave_id": "w0"
+            },
+            {
+              "actor_status_disagreement_count": 0,
+              "receipt_window_closed": true,
+              "status": "INCOMPLETE",
+              "stream_coverage": {
+                "behavior": {
+                  "known": 3,
+                  "observed_positive": null,
+                  "observed_zero": null,
+                  "packet_hash": "sha256:3fed1ac7d4a85bf018a5f2fbfb107390ce4cb291795b7c951a4280aa12056d15",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 1
+                },
+                "relation": {
+                  "known": 11,
+                  "observed_positive": 3,
+                  "observed_zero": 8,
+                  "packet_hash": "sha256:3fcd734146a500d4d8eb618d533166926b7eeade7f18e8509d407f16d0a621d9",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 1
+                }
+              },
+              "time_index": 1,
+              "wave_id": "w1"
+            },
+            {
+              "actor_status_disagreement_count": 0,
+              "receipt_window_closed": true,
+              "status": "COMPLETE",
+              "stream_coverage": {
+                "behavior": {
+                  "known": 4,
+                  "observed_positive": null,
+                  "observed_zero": null,
+                  "packet_hash": "sha256:f474e9c7af513262cc1839fc6e03c09e51e667ff19ac308bc53d82733455ded1",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 0
+                },
+                "relation": {
+                  "known": 12,
+                  "observed_positive": 4,
+                  "observed_zero": 8,
+                  "packet_hash": "sha256:150905901c3999bbd6cf7c41d42a4b895fd763c5193c89bc7e83811067d2e6db",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 0
+                }
+              },
+              "time_index": 2,
+              "wave_id": "w2"
+            },
+            {
+              "actor_status_disagreement_count": 0,
+              "receipt_window_closed": true,
+              "status": "COMPLETE",
+              "stream_coverage": {
+                "behavior": {
+                  "known": 4,
+                  "observed_positive": null,
+                  "observed_zero": null,
+                  "packet_hash": "sha256:578761abe03a65ddf0fc920e885e5d193e360ce849a8615de8b8558822ed1435",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 0
+                },
+                "relation": {
+                  "known": 12,
+                  "observed_positive": 4,
+                  "observed_zero": 8,
+                  "packet_hash": "sha256:ba71f72d06d128f16b01c1aadd24ae7d518e530f8f2958bd69f5d2162045609e",
+                  "present_actors": 4,
+                  "status": "ON_TIME",
+                  "unknown": 0
+                }
+              },
+              "time_index": 3,
+              "wave_id": "w3"
+            }
+          ]
+        },
+        "protocol_hash": "sha256:9aff684df478e2792e4f73e2eaaf397737be5135e3e512b71fedb77b9c148388",
+        "public_release_safe": false,
+        "result_hash": "sha256:bb74f29624cba04b780310d0e9405361e6e3f050d8a9e8dd277b194e61dd1795",
+        "schema": "sociolab.observation-timeline.v1",
+        "semantic_status": "NOT_REQUESTED_NO_MESSAGE_EVIDENCE",
+        "source_time_policy": "CLOSED_PLANNED_WAVES_ONLY",
+        "waves": [
+          {
+            "actor_status_disagreement_count": 0,
+            "behavior": {
+              "known_actor_count": 4,
+              "observed_level_counts": {
+                "1": 1,
+                "2": 1,
+                "4": 1,
+                "5": 1
+              },
+              "status": "OBSERVED",
+              "unknown_actor_count": 0
+            },
+            "behavior_coverage": {
+              "known": 4,
+              "observed_positive": null,
+              "observed_zero": null,
+              "packet_hash": "sha256:af8db8316eaf2de760a105ea834106b6da48fcab7af18d7baa44b52214189cc0",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 0
+            },
+            "network_structure": {
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0,
+              "modularity": 0.5,
+              "positive_betweenness_actor_count": 0,
+              "positive_maximum_betweenness_actor_count": 0,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            "relation_coverage": {
+              "known": 12,
+              "observed_positive": 4,
+              "observed_zero": 8,
+              "packet_hash": "sha256:b63b0cbc688971ad0c671ba252041f72975b25498b411d2bd581566f860cbe70",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 0
+            },
+            "relation_observation_fingerprint": "sha256:c9e4634587d8902ec9783d871c60cdc676d32a2891aee399817c9ae7dbbf1c82",
+            "time_index": 0,
+            "wave_id": "w0"
+          },
+          {
+            "actor_status_disagreement_count": 0,
+            "behavior": {
+              "known_actor_count": 3,
+              "observed_level_counts": {
+                "2": 1,
+                "4": 1,
+                "5": 1
+              },
+              "status": "OBSERVED",
+              "unknown_actor_count": 1
+            },
+            "behavior_coverage": {
+              "known": 3,
+              "observed_positive": null,
+              "observed_zero": null,
+              "packet_hash": "sha256:3fed1ac7d4a85bf018a5f2fbfb107390ce4cb291795b7c951a4280aa12056d15",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 1
+            },
+            "network_structure": {
+              "reason": "incomplete_relation_coverage",
+              "status": "NOT_RUN"
+            },
+            "relation_coverage": {
+              "known": 11,
+              "observed_positive": 3,
+              "observed_zero": 8,
+              "packet_hash": "sha256:3fcd734146a500d4d8eb618d533166926b7eeade7f18e8509d407f16d0a621d9",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 1
+            },
+            "relation_observation_fingerprint": "sha256:825ce23a4e56ae629fed7fa4b58fea93710232a85165597c3f7dd30e5440ac2f",
+            "time_index": 1,
+            "wave_id": "w1"
+          },
+          {
+            "actor_status_disagreement_count": 0,
+            "behavior": {
+              "known_actor_count": 4,
+              "observed_level_counts": {
+                "1": 1,
+                "2": 1,
+                "3": 1,
+                "4": 1
+              },
+              "status": "OBSERVED",
+              "unknown_actor_count": 0
+            },
+            "behavior_coverage": {
+              "known": 4,
+              "observed_positive": null,
+              "observed_zero": null,
+              "packet_hash": "sha256:f474e9c7af513262cc1839fc6e03c09e51e667ff19ac308bc53d82733455ded1",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 0
+            },
+            "network_structure": {
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0.5,
+              "modularity": 0,
+              "positive_betweenness_actor_count": 4,
+              "positive_maximum_betweenness_actor_count": 4,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 1,
+              "weak_component_count": 1
+            },
+            "relation_coverage": {
+              "known": 12,
+              "observed_positive": 4,
+              "observed_zero": 8,
+              "packet_hash": "sha256:150905901c3999bbd6cf7c41d42a4b895fd763c5193c89bc7e83811067d2e6db",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 0
+            },
+            "relation_observation_fingerprint": "sha256:9c3eafc121ae81981be9652865bc9eb295377eae91290d69ee78beb18aceb688",
+            "time_index": 2,
+            "wave_id": "w2"
+          },
+          {
+            "actor_status_disagreement_count": 0,
+            "behavior": {
+              "known_actor_count": 4,
+              "observed_level_counts": {
+                "1": 1,
+                "2": 1,
+                "4": 1,
+                "5": 1
+              },
+              "status": "OBSERVED",
+              "unknown_actor_count": 0
+            },
+            "behavior_coverage": {
+              "known": 4,
+              "observed_positive": null,
+              "observed_zero": null,
+              "packet_hash": "sha256:578761abe03a65ddf0fc920e885e5d193e360ce849a8615de8b8558822ed1435",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 0
+            },
+            "network_structure": {
+              "community_count": 2,
+              "community_sizes": [
+                2,
+                2
+              ],
+              "community_status": "OK",
+              "directed_density": 0.3333333333333333,
+              "directed_edge_count": 4,
+              "isolate_count": 0,
+              "maximum_unweighted_betweenness": 0,
+              "modularity": 0.5,
+              "positive_betweenness_actor_count": 0,
+              "positive_maximum_betweenness_actor_count": 0,
+              "reason": null,
+              "status": "OK",
+              "strong_component_count": 2,
+              "weak_component_count": 2
+            },
+            "relation_coverage": {
+              "known": 12,
+              "observed_positive": 4,
+              "observed_zero": 8,
+              "packet_hash": "sha256:ba71f72d06d128f16b01c1aadd24ae7d518e530f8f2958bd69f5d2162045609e",
+              "present_actors": 4,
+              "status": "ON_TIME",
+              "unknown": 0
+            },
+            "relation_observation_fingerprint": "sha256:253cf0b9e85cd980090c4e5a33e8c9bdb1c945f8333ff6a4231c3ca4a2f21ad3",
+            "time_index": 3,
+            "wave_id": "w3"
+          }
+        ]
+      },
+      "withdrawal_seen": false
+    },
+    "recovery": {
+      "cache_authenticated": true,
+      "checkpoint_sequence": 4,
+      "external_timestamp_authenticated": false,
+      "mode": "AUTHENTICATED_TAIL_REPLAY",
+      "prefix_files_verified": 5,
+      "receipt_checkpoints_replayed": 5
+    },
+    "result_hash": "sha256:f3d0c098631cc1239ea77fe8716467467354be3c31bb3af38e6df6d1946d1734",
+    "schema": "sociolab.observation-tracking-stream-receipt.v1",
+    "work": {
+      "behavior_records_indexed": 19,
+      "dirty_point_records_selected": 50,
+      "network_records_indexed": 71,
+      "point_verification_lookups": 48,
+      "snapshot_materializations": 3,
+      "snapshot_provenance_rebindings": 9,
+      "timeline_cache_hits": 17,
+      "timeline_cache_misses": 7
+    }
+  }
+}

@@ -1,0 +1,506 @@
+{
+  "schema": "sociolab.cedar-nested-schema-native-run.v1",
+  "head_sha": "2138cee788395fc2a7b5fe1634a5c2151aba8e2e",
+  "run_id": 46164872242,
+  "job_id": 141040057658,
+  "artifact_id": 15271690863,
+  "native_tests": 142,
+  "report": {
+    "graph_mutated": false,
+    "longitudinal_outcomes_qualified": false,
+    "match_count": 600,
+    "nested_structure": {
+      "documented_role_key_counts": {},
+      "measurement_status": "STRUCTURAL_COUNTS_NOT_ANNOTATION_MAPPING",
+      "numeric_stance_text_candidate_paths": [],
+      "paths": [
+        {
+          "counts": {
+            "object": 600
+          },
+          "path": [
+            "$match"
+          ]
+        },
+        {
+          "counts": {
+            "array": 600,
+            "array_items": 15326,
+            "blank_strings": 1200,
+            "codepoints": 40211,
+            "empty_arrays": 42,
+            "string": 2400
+          },
+          "path": [
+            "$match",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "object": 15326
+          },
+          "path": [
+            "$match",
+            "<other-key>",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 2530658,
+            "string": 45978
+          },
+          "path": [
+            "$match",
+            "<other-key>",
+            "[]",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "array": 600,
+            "array_items": 13777,
+            "empty_arrays": 5
+          },
+          "path": [
+            "$match",
+            "claims"
+          ]
+        },
+        {
+          "counts": {
+            "object": 13777
+          },
+          "path": [
+            "$match",
+            "claims",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 27554
+          },
+          "path": [
+            "$match",
+            "claims",
+            "[]",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 534901,
+            "string": 13777
+          },
+          "path": [
+            "$match",
+            "claims",
+            "[]",
+            "content"
+          ]
+        },
+        {
+          "counts": {
+            "blank_strings": 13777,
+            "codepoints": 0,
+            "string": 13777
+          },
+          "path": [
+            "$match",
+            "claims",
+            "[]",
+            "stance"
+          ]
+        },
+        {
+          "counts": {
+            "array": 600,
+            "array_items": 100676,
+            "empty_arrays": 32
+          },
+          "path": [
+            "$match",
+            "debate"
+          ]
+        },
+        {
+          "counts": {
+            "object": 100676
+          },
+          "path": [
+            "$match",
+            "debate",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 819492,
+            "string": 100676
+          },
+          "path": [
+            "$match",
+            "debate",
+            "[]",
+            "debater"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 12094929,
+            "string": 100676
+          },
+          "path": [
+            "$match",
+            "debate",
+            "[]",
+            "sentences"
+          ]
+        },
+        {
+          "counts": {
+            "blank_strings": 24620,
+            "codepoints": 415144,
+            "string": 100676
+          },
+          "path": [
+            "$match",
+            "debate",
+            "[]",
+            "time"
+          ]
+        },
+        {
+          "counts": {
+            "array": 600,
+            "array_items": 20193
+          },
+          "path": [
+            "$match",
+            "evidences"
+          ]
+        },
+        {
+          "counts": {
+            "object": 20193
+          },
+          "path": [
+            "$match",
+            "evidences",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "object": 20193
+          },
+          "path": [
+            "$match",
+            "evidences",
+            "[]",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 40386
+          },
+          "path": [
+            "$match",
+            "evidences",
+            "[]",
+            "<other-key>",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 2327789,
+            "string": 20193
+          },
+          "path": [
+            "$match",
+            "evidences",
+            "[]",
+            "<other-key>",
+            "content"
+          ]
+        },
+        {
+          "counts": {
+            "object": 600
+          },
+          "path": [
+            "$match",
+            "modality"
+          ]
+        },
+        {
+          "counts": {
+            "object": 8079
+          },
+          "path": [
+            "$match",
+            "modality",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "array": 8079,
+            "array_items": 85156
+          },
+          "path": [
+            "$match",
+            "modality",
+            "<other-key>",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "object": 85156
+          },
+          "path": [
+            "$match",
+            "modality",
+            "<other-key>",
+            "<other-key>",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 170312
+          },
+          "path": [
+            "$match",
+            "modality",
+            "<other-key>",
+            "<other-key>",
+            "[]",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 8079
+          },
+          "path": [
+            "$match",
+            "modality",
+            "<other-key>",
+            "times"
+          ]
+        },
+        {
+          "counts": {
+            "object": 1
+          },
+          "path": [
+            "$match",
+            "modality",
+            "开始"
+          ]
+        },
+        {
+          "counts": {
+            "array": 1,
+            "array_items": 2
+          },
+          "path": [
+            "$match",
+            "modality",
+            "开始",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "object": 2
+          },
+          "path": [
+            "$match",
+            "modality",
+            "开始",
+            "<other-key>",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 4
+          },
+          "path": [
+            "$match",
+            "modality",
+            "开始",
+            "<other-key>",
+            "[]",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 1
+          },
+          "path": [
+            "$match",
+            "modality",
+            "开始",
+            "times"
+          ]
+        },
+        {
+          "counts": {
+            "blank_strings": 67,
+            "codepoints": 1142,
+            "string": 600
+          },
+          "path": [
+            "$match",
+            "result"
+          ]
+        },
+        {
+          "counts": {
+            "array": 600,
+            "array_items": 20126,
+            "empty_arrays": 34
+          },
+          "path": [
+            "$match",
+            "rhetoric"
+          ]
+        },
+        {
+          "counts": {
+            "object": 20126
+          },
+          "path": [
+            "$match",
+            "rhetoric",
+            "[]"
+          ]
+        },
+        {
+          "counts": {
+            "object": 20126
+          },
+          "path": [
+            "$match",
+            "rhetoric",
+            "[]",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "integer": 40252
+          },
+          "path": [
+            "$match",
+            "rhetoric",
+            "[]",
+            "<other-key>",
+            "<other-key>"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 865109,
+            "string": 20126
+          },
+          "path": [
+            "$match",
+            "rhetoric",
+            "[]",
+            "<other-key>",
+            "content"
+          ]
+        },
+        {
+          "counts": {
+            "codepoints": 10127,
+            "string": 600
+          },
+          "path": [
+            "$match",
+            "topic"
+          ]
+        }
+      ],
+      "potential_stance_object_counts": {
+        "objects_with_one_stance_and_one_nonblank_text": 13777,
+        "objects_with_stance_field": 13777
+      },
+      "role_field_representation_counts": {
+        "Host": 11868,
+        "other:string": 88808
+      },
+      "stance_field_paths": [
+        {
+          "path": [
+            "$match",
+            "claims",
+            "[]",
+            "stance"
+          ],
+          "representations": {
+            "other:string": 13777
+          }
+        }
+      ],
+      "stance_field_representation_counts": {
+        "other:string": 13777
+      },
+      "unknown_key_policy": "COLLAPSED_NO_RAW_KEYS",
+      "visited_nodes": 1022002
+    },
+    "partition_status": "TOPIC_GROUPS_FROZEN",
+    "raw_records_exported": false,
+    "result_hash": "sha256:8aab4cdb3abecfc4df62b67e399c130931d780c97c46e1f95092a54a435a0a6c",
+    "schema": "sociolab.cedar-nested-schema-audit.v1",
+    "semantic_reference_qualified": false,
+    "source": {
+      "archive_byte_count": 21326349,
+      "archive_sha256": "sha256:c7f903292feec69b1aba98ae96843881708c94700f6d36b039ff685dd2a3abdd",
+      "blob_sha1": "711ca03fcbb6dfab20806b9eb4c643603f0ecd25",
+      "json_member_byte_count": 82868267,
+      "json_member_sha256": "sha256:594809cf4dd1b82c44115b594f7068b8cd71ea434b64169df37d9078dabb87e7",
+      "repository": "VelikayaScarlet/CEDAR",
+      "revision": "cb46d01672c9f1fd203eca6ee57bca4f4bc9fbb7"
+    },
+    "topic_partition": {
+      "assignment_hash": "sha256:0b7614f7dcee2ec7230bef7dd62d001b3413537d96355c3f48b387b69d53b94c",
+      "exact_decoded_debate_cross_partition_duplicate_count": 5,
+      "normalization": "NFKC_AND_COLLAPSED_WHITESPACE_EXACT_GROUPS",
+      "normalized_topic_group_count": 318,
+      "normalized_topic_overlap_count": 0,
+      "partition_counts": {
+        "development": {
+          "matches": 477,
+          "topic_groups": 254
+        },
+        "test": {
+          "matches": 123,
+          "topic_groups": 64
+        }
+      },
+      "potential_numeric_stance_distinct_text_count": 0,
+      "potential_numeric_stance_exact_text_cross_partition_overlap_count": 0,
+      "pretraining_contamination_excluded": false,
+      "raw_assignments_exported": false,
+      "raw_topic_count": 318,
+      "schema": "sociolab.cedar-topic-partition-audit.v1",
+      "seed": "cedar-topic-group-v1:20261128",
+      "split_scope": "TOPIC_GROUP_HOLDOUT_NOT_VERIFIED_SEMANTIC_FAMILIES"
+    },
+    "topic_types": {
+      "string": 600
+    }
+  }
+}

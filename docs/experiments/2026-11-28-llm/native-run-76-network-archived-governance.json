@@ -1,0 +1,17 @@
+{
+  "schema": "sociolab.native-network-archived-governance-evidence.v1",
+  "head_sha": "0ff42adbfe123cb08753df7b627afa78b605658d",
+  "source_run_id": 46354675823,
+  "source_job_id": 141635894711,
+  "network_tests_executed": 14,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "actual_ancestor_withdrawal_blocked_tip": true,
+  "changed_ancestor_replays": 1,
+  "exact_replay_after_restart": true,
+  "replayed_ancestor_receipts": 50,
+  "resident_ancestor_readers": 0,
+  "same_sequence_contradiction_rejected": true,
+  "unchanged_ancestor_checks": 19,
+  "zero_replay_on_unchanged_head": true
+}

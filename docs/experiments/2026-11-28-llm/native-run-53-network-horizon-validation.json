@@ -1,0 +1,652 @@
+{
+  "run": 46287509514,
+  "job": 141423397199,
+  "head": "402b31e2edcc0fd4feef5a21b11199e66747c0c8",
+  "conclusion": "success",
+  "logged_test_methods": 539,
+  "logged_workloads": {
+    "OBSERVATION_BENCHMARK_CASE": 12,
+    "OBSERVATION_SERVICE_BENCHMARK": 4,
+    "OBSERVATION_MTLS_BENCHMARK": 4
+  },
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:f88c658674781bd672abae14c53f4cfbdbc6949ef7c6c59e3d58dfaf4cba7dd4",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:e5d9c14e01b007fcbaaffe3e182feb1d96bff11a740a3e6da68c9790889160f6",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:def578e69e233a3464525ba6b9387c377f65d2b99cd67a4346a449d937a124e9"
+  },
+  "network_horizon_control": {
+    "causal_effect_identified": false,
+    "empirical_accuracy_established": false,
+    "fold_count": 3,
+    "horizons": [
+      {
+        "direct_minus_persistence_brier": -0.5,
+        "horizon": 1,
+        "models": {
+          "direct_transition_frequency": {
+            "brier_complete": 0.16666666666666666,
+            "n_planned": 36,
+            "n_scored": 36,
+            "unavailable_origins": []
+          },
+          "persistence": {
+            "brier_complete": 0.6666666666666666,
+            "n_planned": 36,
+            "n_scored": 36,
+            "unavailable_origins": []
+          }
+        }
+      },
+      {
+        "direct_minus_persistence_brier": null,
+        "horizon": 2,
+        "models": {
+          "direct_transition_frequency": {
+            "brier_complete": null,
+            "n_planned": 36,
+            "n_scored": 35,
+            "unavailable_origins": [
+              "w4"
+            ]
+          },
+          "persistence": {
+            "brier_complete": null,
+            "n_planned": 36,
+            "n_scored": 35,
+            "unavailable_origins": [
+              "w4"
+            ]
+          }
+        }
+      }
+    ],
+    "plan_hash": "sha256:5ec4a4abbb454700d176b41c3c8bdbd2b9b8006bcdb7dc3d0c658d2b342c84ec",
+    "probability_calibration_established": false,
+    "profile": "SYNTHETIC_RESEARCH_ONLY",
+    "qualification_status": "NOT_ESTABLISHED",
+    "result_hash": "sha256:72ad6384d7b7db9c8e5b0ca405c2fe08bb1e1695acedf54a48d5d35162042048",
+    "schema": "sociolab.network-horizon-forecast-evaluation.v1",
+    "scores": [
+      {
+        "causal_effect_identified": false,
+        "forecast_hash": "sha256:fea9c8a2309b97937640fbd4878e87860c4b5ad0bc0b6651fff58e266c2e6bf6",
+        "horizons": [
+          {
+            "horizon": 1,
+            "models": {
+              "direct_transition_frequency": {
+                "brier_complete": 0.16666666666666666,
+                "brier_observed": 0.16666666666666666,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0.25,
+                    "brier_observed": 0.25,
+                    "brier_sum_observed": 2,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              },
+              "persistence": {
+                "brier_complete": 0.6666666666666666,
+                "brier_observed": 0.6666666666666666,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0.5,
+                    "brier_observed": 0.5,
+                    "brier_sum_observed": 4,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 1,
+                    "brier_observed": 1,
+                    "brier_sum_observed": 4,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              }
+            },
+            "observed_dissolutions": 4,
+            "observed_formations": 4,
+            "target_cursor": {
+              "checkpoint_hash": "sha256:a3e13be6efddfcf2b17aa59be16b13a24c3f342e58393124aca3dc7b17f6c1d7",
+              "protocol_hash": "sha256:31358713106dab42d30a24934e9f5e9741feb607203405e87e6a28bfaa6953a4",
+              "schema": "sociolab.observation-change-cursor.v1",
+              "sequence": 12
+            },
+            "target_metadata_hash": "sha256:228556fcbae49a9214dd6b3abf9716ebeaaf879ee4cc769878516bb5d879829d",
+            "transition_counts": {
+              "absent": {
+                "absent": 4,
+                "present": 4,
+                "unknown": 0
+              },
+              "present": {
+                "absent": 4,
+                "present": 0,
+                "unknown": 0
+              },
+              "unknown": {
+                "absent": 0,
+                "present": 0,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "horizon": 2,
+            "models": {
+              "direct_transition_frequency": {
+                "brier_complete": 0,
+                "brier_observed": 0,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              },
+              "persistence": {
+                "brier_complete": 0,
+                "brier_observed": 0,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              }
+            },
+            "observed_dissolutions": 0,
+            "observed_formations": 0,
+            "target_cursor": {
+              "checkpoint_hash": "sha256:069252ea5f1638eb90140c44faa606030188a17e901f85c339e383c1836b6389",
+              "protocol_hash": "sha256:31358713106dab42d30a24934e9f5e9741feb607203405e87e6a28bfaa6953a4",
+              "schema": "sociolab.observation-change-cursor.v1",
+              "sequence": 15
+            },
+            "target_metadata_hash": "sha256:6e41c51a707ba176898451db21e0ecaaa4438a96028b9a96cee8f8b250855f41",
+            "transition_counts": {
+              "absent": {
+                "absent": 8,
+                "present": 0,
+                "unknown": 0
+              },
+              "present": {
+                "absent": 0,
+                "present": 4,
+                "unknown": 0
+              },
+              "unknown": {
+                "absent": 0,
+                "present": 0,
+                "unknown": 0
+              }
+            }
+          }
+        ],
+        "origin_wave_id": "w2",
+        "plan_hash": "sha256:5ec4a4abbb454700d176b41c3c8bdbd2b9b8006bcdb7dc3d0c658d2b342c84ec",
+        "probability_calibration_established": false,
+        "profile": "SYNTHETIC_RESEARCH_ONLY",
+        "qualification_status": "NOT_ESTABLISHED",
+        "schema": "sociolab.network-horizon-forecast-score.v1",
+        "score_hash": "sha256:18c128c2d202bf5c07dbeeb2874c905aecc11a2cf5f66bccc41c584683fa1389"
+      },
+      {
+        "causal_effect_identified": false,
+        "forecast_hash": "sha256:eb8be8dd8ff708795dbc7dcf5a98f39ee08ddd23687c78a6a5041483f32c4280",
+        "horizons": [
+          {
+            "horizon": 1,
+            "models": {
+              "direct_transition_frequency": {
+                "brier_complete": 0.16666666666666666,
+                "brier_observed": 0.16666666666666666,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0.25,
+                    "brier_observed": 0.25,
+                    "brier_sum_observed": 2,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              },
+              "persistence": {
+                "brier_complete": 0.6666666666666666,
+                "brier_observed": 0.6666666666666666,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0.5,
+                    "brier_observed": 0.5,
+                    "brier_sum_observed": 4,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 1,
+                    "brier_observed": 1,
+                    "brier_sum_observed": 4,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              }
+            },
+            "observed_dissolutions": 4,
+            "observed_formations": 4,
+            "target_cursor": {
+              "checkpoint_hash": "sha256:069252ea5f1638eb90140c44faa606030188a17e901f85c339e383c1836b6389",
+              "protocol_hash": "sha256:31358713106dab42d30a24934e9f5e9741feb607203405e87e6a28bfaa6953a4",
+              "schema": "sociolab.observation-change-cursor.v1",
+              "sequence": 15
+            },
+            "target_metadata_hash": "sha256:6e41c51a707ba176898451db21e0ecaaa4438a96028b9a96cee8f8b250855f41",
+            "transition_counts": {
+              "absent": {
+                "absent": 4,
+                "present": 4,
+                "unknown": 0
+              },
+              "present": {
+                "absent": 4,
+                "present": 0,
+                "unknown": 0
+              },
+              "unknown": {
+                "absent": 0,
+                "present": 0,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "horizon": 2,
+            "models": {
+              "direct_transition_frequency": {
+                "brier_complete": 0,
+                "brier_observed": 0,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              },
+              "persistence": {
+                "brier_complete": 0,
+                "brier_observed": 0,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              }
+            },
+            "observed_dissolutions": 0,
+            "observed_formations": 0,
+            "target_cursor": {
+              "checkpoint_hash": "sha256:3a473190217998b82c2df9942f5949ac735878d400a266a4762eedcbd8799917",
+              "protocol_hash": "sha256:31358713106dab42d30a24934e9f5e9741feb607203405e87e6a28bfaa6953a4",
+              "schema": "sociolab.observation-change-cursor.v1",
+              "sequence": 18
+            },
+            "target_metadata_hash": "sha256:d6dcac1abab58cad85f2a1951e50e5d0bb0234d3275ba26a8571f0d41873d26e",
+            "transition_counts": {
+              "absent": {
+                "absent": 8,
+                "present": 0,
+                "unknown": 0
+              },
+              "present": {
+                "absent": 0,
+                "present": 4,
+                "unknown": 0
+              },
+              "unknown": {
+                "absent": 0,
+                "present": 0,
+                "unknown": 0
+              }
+            }
+          }
+        ],
+        "origin_wave_id": "w3",
+        "plan_hash": "sha256:5ec4a4abbb454700d176b41c3c8bdbd2b9b8006bcdb7dc3d0c658d2b342c84ec",
+        "probability_calibration_established": false,
+        "profile": "SYNTHETIC_RESEARCH_ONLY",
+        "qualification_status": "NOT_ESTABLISHED",
+        "schema": "sociolab.network-horizon-forecast-score.v1",
+        "score_hash": "sha256:71aea128c7d508e0cda8d876e14abb0d31c2ec6e0404b6d87c3c96354be7eeb5"
+      },
+      {
+        "causal_effect_identified": false,
+        "forecast_hash": "sha256:cbc9891f4cd1a1ffc7a852829ddc433ccfdbbbfbfd10fef67ab7e3fff134acef",
+        "horizons": [
+          {
+            "horizon": 1,
+            "models": {
+              "direct_transition_frequency": {
+                "brier_complete": 0.16666666666666666,
+                "brier_observed": 0.16666666666666666,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0.25,
+                    "brier_observed": 0.25,
+                    "brier_sum_observed": 2,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              },
+              "persistence": {
+                "brier_complete": 0.6666666666666666,
+                "brier_observed": 0.6666666666666666,
+                "n_planned": 12,
+                "n_scored": 12,
+                "status": "OK",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0.5,
+                    "brier_observed": 0.5,
+                    "brier_sum_observed": 4,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": 1,
+                    "brier_observed": 1,
+                    "brier_sum_observed": 4,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 4,
+                    "n_scored": 4,
+                    "n_target_known": 4
+                  }
+                }
+              }
+            },
+            "observed_dissolutions": 4,
+            "observed_formations": 4,
+            "target_cursor": {
+              "checkpoint_hash": "sha256:3a473190217998b82c2df9942f5949ac735878d400a266a4762eedcbd8799917",
+              "protocol_hash": "sha256:31358713106dab42d30a24934e9f5e9741feb607203405e87e6a28bfaa6953a4",
+              "schema": "sociolab.observation-change-cursor.v1",
+              "sequence": 18
+            },
+            "target_metadata_hash": "sha256:d6dcac1abab58cad85f2a1951e50e5d0bb0234d3275ba26a8571f0d41873d26e",
+            "transition_counts": {
+              "absent": {
+                "absent": 4,
+                "present": 4,
+                "unknown": 0
+              },
+              "present": {
+                "absent": 4,
+                "present": 0,
+                "unknown": 0
+              },
+              "unknown": {
+                "absent": 0,
+                "present": 0,
+                "unknown": 0
+              }
+            }
+          },
+          {
+            "horizon": 2,
+            "models": {
+              "direct_transition_frequency": {
+                "brier_complete": null,
+                "brier_observed": 0,
+                "n_planned": 12,
+                "n_scored": 11,
+                "status": "NOT_ESTIMABLE",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": null,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 1,
+                    "n_planned": 4,
+                    "n_scored": 3,
+                    "n_target_known": 3
+                  }
+                }
+              },
+              "persistence": {
+                "brier_complete": null,
+                "brier_observed": 0,
+                "n_planned": 12,
+                "n_scored": 11,
+                "status": "NOT_ESTIMABLE",
+                "strata": {
+                  "absent": {
+                    "brier_complete": 0,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 0,
+                    "n_planned": 8,
+                    "n_scored": 8,
+                    "n_target_known": 8
+                  },
+                  "present": {
+                    "brier_complete": null,
+                    "brier_observed": 0,
+                    "brier_sum_observed": 0,
+                    "n_missing_prediction": 0,
+                    "n_missing_target": 1,
+                    "n_planned": 4,
+                    "n_scored": 3,
+                    "n_target_known": 3
+                  }
+                }
+              }
+            },
+            "observed_dissolutions": 0,
+            "observed_formations": 0,
+            "target_cursor": {
+              "checkpoint_hash": "sha256:d2ec8157484bcc41e54984afcd2cb49b17d5ac56adbb598b4e133c14528a8dde",
+              "protocol_hash": "sha256:31358713106dab42d30a24934e9f5e9741feb607203405e87e6a28bfaa6953a4",
+              "schema": "sociolab.observation-change-cursor.v1",
+              "sequence": 21
+            },
+            "target_metadata_hash": "sha256:4232d29dd8f4efc99729474574ecfbefd639c2c18e970aaf7f89dfac90b61cec",
+            "transition_counts": {
+              "absent": {
+                "absent": 8,
+                "present": 0,
+                "unknown": 0
+              },
+              "present": {
+                "absent": 0,
+                "present": 3,
+                "unknown": 1
+              },
+              "unknown": {
+                "absent": 0,
+                "present": 0,
+                "unknown": 0
+              }
+            }
+          }
+        ],
+        "origin_wave_id": "w4",
+        "plan_hash": "sha256:5ec4a4abbb454700d176b41c3c8bdbd2b9b8006bcdb7dc3d0c658d2b342c84ec",
+        "probability_calibration_established": false,
+        "profile": "SYNTHETIC_RESEARCH_ONLY",
+        "qualification_status": "NOT_ESTABLISHED",
+        "schema": "sociolab.network-horizon-forecast-score.v1",
+        "score_hash": "sha256:3e4b0c4f990f8d4c922a11a1720066975712cf06d1a4af5ed4923ab901bae00e"
+      }
+    ]
+  },
+  "artifacts": [
+    {
+      "id": 15320917707,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:24c499159590dfcbc53301328cbce205e3812077336c60f35ddcf02dea907ae3"
+    }
+  ]
+}

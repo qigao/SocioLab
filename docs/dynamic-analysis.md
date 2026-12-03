@@ -4,7 +4,7 @@ This release implements **D1–D3** of the [dynamic-network design](https://gith
 
 External sources remain authoritative. SocioLab reads their structured observations and revisions; it does not operate another social world. All CLI commands write strict JSON to standard output. Files are the initial interface: there is no database, background worker, subscription, or UI.
 
-The additional **D4a** slice accepts versioned human or externally supplied annotations, constructs explicit annotation-count views and reports descriptive agreement; see the [annotation guide](annotations.md). **D4b** automatic-provider qualification remains open. A separate [D5 joint-model adapter](coevolution.md) fits one observed network and one declared ordinal behavior retrospectively. Independent model and population qualification remain open. No classifier, generated dialogue, forecast or causal intervention effect is supplied.
+The additional **D4a** slice accepts versioned human or externally supplied annotations, constructs explicit annotation-count views and reports descriptive agreement; see the [annotation guide](annotations.md). **D4b** automatic-provider qualification remains open. A separate [D5 joint-model adapter](coevolution.md) fits one observed network and one declared ordinal behavior retrospectively. Independent model and population qualification remain open. This journal workflow supplies no classifier, generated dialogue or causal intervention effect. A separate [past-only forecast command](behavior-forecast.md) operates on explicitly prepared historical panels; the journal does not automatically construct its behavior measurements or establish their historical availability.
 
 ## Run the checked-in example
 
@@ -257,6 +257,19 @@ Structural reachability is potential connectivity, not observed transmission or 
 
 ## Python API
 
+For a long-running local receipt input, [continuous tracking](network-tracking.md)
+registers fixed views, uses these same importer/materializer/comparison APIs,
+and retains every committed journal/snapshot version in an append-only store.
+It distinguishes receipt-prefix changes from observed graph, population,
+coverage and selected-evidence changes. It does not automatically advance a
+view's source-time boundary or infer causal attribution.
+The [temporal tracking profile](time-tracking.md) separately accepts an explicit
+source-time cursor, resolves state queries and trailing windows, and preserves
+distinct receipt-update and time-advance causes in the same version chain.
+The [live UTC driver](live-tracking.md) supplies those time controls
+automatically while receiving stdin batches, including during idle or partial
+input. Source subscriptions and forecast issuance remain separate.
+
 The public functions accept existing validated data or actual NetworkX graphs. Graph-only APIs cannot check a journal's observation coverage; call `snapshot.require_complete()` before handing them a materialized graph.
 
 ```python
@@ -313,6 +326,6 @@ Supplying `group_members` to `compare_snapshots` fixes the original group and im
 
 Run the native suite with `python -m unittest discover -s tests -v`. The separately invoked genuine SAOM runtime suite remains `python -m unittest discover -s tests/saom_runtime -v` and requires the optional `.[saom]` installation.
 
-The existing `saom` command remains a network-only, three-effect conditional model with the numerical gate described in [saom-numerical-validation.md](saom-numerical-validation.md). The separate `coevolution` command implements the [fixed unconditional network/ordinal-behavior profile](coevolution.md), with explicit scale, full parameter-layout diagnostics and CPU path checks. Journal attributes and conflict counts are not automatically converted into its behavior measurements. Structured annotation ingestion and descriptive comparison are implemented as D4a; automatic text inference and provider qualification remain open as D4b. Independent empirical qualification, signed-network models, event-history estimation, future prediction and causal identification also require additional work.
+The existing `saom` command remains a network-only, three-effect conditional model with the numerical gate described in [saom-numerical-validation.md](saom-numerical-validation.md). The separate `coevolution` command implements the [fixed unconditional network/ordinal-behavior profile](coevolution.md), with explicit scale, full parameter-layout diagnostics and CPU path checks. Journal attributes and conflict counts are not automatically converted into its behavior measurements. Structured annotation ingestion and descriptive comparison are implemented as D4a; automatic text inference and provider qualification remain open as D4b. Independent empirical qualification, signed-network models, event-history estimation, validated future prediction and causal identification also require additional work. The separate forecast command's numerical holdout is not a deployment qualification or a causal effect.
 
 Implementation sources: [events.py](../src/sociolab/events.py), [snapshots.py](../src/sociolab/snapshots.py), [communities.py](../src/sociolab/communities.py), [keyplayers.py](../src/sociolab/keyplayers.py), [affiliations.py](../src/sociolab/affiliations.py), [changes.py](../src/sociolab/changes.py), and [cli.py](../src/sociolab/cli.py). NetworkX 3.7 supplies the graph algorithms; [its projection documentation](https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.bipartite.projection.collaboration_weighted_projected_graph.html) explains the Newman weighting, and [its group-centrality documentation](https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.centrality.group.prominent_group.html) describes the original selection routine.

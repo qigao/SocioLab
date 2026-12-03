@@ -48,6 +48,57 @@ class SnapshotTest(unittest.TestCase):
     def snapshot(self, name, dataset=None, cutoff=None, **updates):
         return materialize_snapshot(self.dataset if dataset is None else dataset, self.view(name, **updates), cutoff)
 
+    def test_relation_block_zero_unknown_conflicts_and_exact_point_provenance(self):
+        actors=["A","B","C"]
+        dataset=EventDataset.from_mapping({"schema":"sociolab.events.v1","dataset_id":"block-fixture",
+            "origin":"synthetic","source_revision":"fixture","clock":{"kind":"ticks","run_id":"block"},
+            "records":[]})
+        declarations=[raw("entity-"+a,"entity.observed",{"entity_id":a,"entity_type":"person"})
+            for a in actors]
+        membership=[raw("member-"+a,"membership.observed",{"actor":a,"population":"cohort",
+            "status":"present"},interval=[0,10]) for a in actors]
+        coverage=raw("coverage","coverage.observed",{"population":"cohort","layer":"trust",
+            "actors":actors,"status":"partial"},interval=[0,10])
+        payload={"layer":"trust","actors":actors,"rows":[
+            {"known":[[1,2]],"positive":[]},
+            {"known":[[2,3]],"positive":[2]},
+            {"known":[],"positive":[]}]}
+        block=raw("block","relation.block.observed",payload,at=1)
+        base=ingest_records(dataset,declarations+membership+[coverage],received_at=RECEIPT)
+        observed=ingest_records(base,[block],received_at=RECEIPT)
+        view={"schema":"sociolab.view.v1","population":"cohort","layer":"trust",
+            "mode":"state","directed":True,"at":1}
+        current=materialize_snapshot(observed,view)
+        self.assertFalse(current.coverage_complete)
+        self.assertEqual(current.to_dict()["edges"],
+            [{"source":"B","target":"C","strength":1,"evidence":["block"]}])
+        self.assertIn("block",current.to_dict()["provenance"]["selected_records"])
+        self.assertEqual(materialize_snapshot(observed,{**view,"at":2}).to_dict()["edges"],[])
+        def positive(target):
+            return raw("extra-"+target,"relation.observed",{"layer":"trust","source":"A",
+                "target":target,"directed":True,"strength":1},at=1)
+        unknown=ingest_records(observed,[positive("C")],received_at=RECEIPT)
+        self.assertEqual(set(materialize_snapshot(unknown,view).to_graph().edges()),
+            {("A","C"),("B","C")})
+        conflict=ingest_records(observed,[positive("B")],received_at=RECEIPT)
+        with self.assertRaisesRegex(ValueError,"conflicting simultaneous"):
+            materialize_snapshot(conflict,view)
+        zero_payload={**payload,"rows":[payload["rows"][0],
+            {"known":[],"positive":[]},{"known":[],"positive":[]}]}
+        zeros=ingest_records(base,[raw("zero-block","relation.block.observed",zero_payload,at=1)],
+            received_at=RECEIPT)
+        snap=materialize_snapshot(zeros,view)
+        self.assertEqual(snap.to_dict()["edges"],[])
+        self.assertIn("zero-block",snap.to_dict()["provenance"]["selected_records"])
+        unobserved=revision(zeros,"coverage","unobserved",
+            payload={**coverage["payload"],"status":"unobserved"})
+        with self.assertRaisesRegex(ValueError,"explicit unobserved coverage"):
+            materialize_snapshot(unobserved,view)
+        withdrawn=revision(observed,"block","withdrawn",retract=True)
+        self.assertEqual(materialize_snapshot(withdrawn,view).to_dict()["edges"],[])
+        self.assertEqual(materialize_snapshot(withdrawn,view,len(observed.records)).to_dict(),
+            current.to_dict())
+
     def test_explicit_relationship_ending_changes_only_the_selected_state_layer(self):
         before = self.snapshot("cooperation-before")
         after = self.snapshot("cooperation-after")

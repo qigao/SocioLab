@@ -1,0 +1,20 @@
+{
+  "source": "Actual native test count and benchmark hashes; peer audits use invented reviewed packages, not the official archive",
+  "run": 46280038130,
+  "job": 141399897986,
+  "head": "ae7634487e706242c1351a7b72931813a3aef77b",
+  "conclusion": "success",
+  "logged_test_methods": 537,
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:f988291ed4f2683d9b8ec5c52b6b0dbedbe26c82c7593ece2569f1464fba46d4",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:cdae83e7c888fef22772a79c376463a362b0c3a6682673da09bd393c55d71420",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:c4b8c68a8fe87001cc7825cd6bf36a62a94ad23f0b3d88003808aa27888e6fe5"
+  },
+  "artifacts": [
+    {
+      "id": 15318051118,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:e3b55435075d77afe126328eb3de3219d5afad674821c93af366b409280d3a73"
+    }
+  ]
+}

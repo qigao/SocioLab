@@ -14,7 +14,8 @@ import networkx as nx
 
 from ._json import unique_object
 from .dataset import ORIGINS
-from .events import EventDataset, parse_time
+from .events import EventDataset, parse_time, _entity_state
+from . import relation_blocks as blocks
 from .annotation_schema import LABELS, validate_method, validate_taxonomy
 
 
@@ -351,6 +352,7 @@ class NetworkSnapshot:
         prov = data["provenance"]
         _fields(prov, {"selected_records", "record_history"}, "provenance")
         prov["selected_records"] = _ids(prov["selected_records"], "selected records")
+        selected_ids = set(prov["selected_records"])
         if type(prov["record_history"]) is not list:
             raise ValueError("record history must be an array")
         history_ids, active, facts = set(), set(), {}
@@ -373,10 +375,10 @@ class NetworkSnapshot:
             facts[fact] = record["record_id"]
         if len(prov["record_history"]) != data["knowledge_cutoff"]:
             raise ValueError("history must end exactly at knowledge cutoff")
-        if not set(prov["selected_records"]) <= active or not set(coverage["evidence"]) <= active:
+        if not selected_ids <= active or not set(coverage["evidence"]) <= active:
             raise ValueError("snapshot evidence must reference effective assertions")
         coverage_ids = {r["record_id"] for r in prov["record_history"] if r["kind"] == "coverage.observed"}
-        if not set(coverage["evidence"]) <= coverage_ids.intersection(prov["selected_records"]):
+        if not set(coverage["evidence"]) <= coverage_ids.intersection(selected_ids):
             raise ValueError("coverage evidence must reference selected coverage.observed assertions")
         if type(data["edges"]) is not list:
             raise ValueError("edges must be an array")
@@ -399,7 +401,7 @@ class NetworkSnapshot:
             if mode in {"events", "annotations"} and type(edge["strength"]) is not int:
                 raise ValueError("event and annotation counts must be integers")
             edge["evidence"] = _ids(edge["evidence"], "edge evidence")
-            if not edge["evidence"] or not set(edge["evidence"]) <= set(prov["selected_records"]):
+            if not edge["evidence"] or not set(edge["evidence"]) <= selected_ids:
                 raise ValueError("edge evidence must be selected effective assertions")
         data["edges"].sort(key=lambda e: (e["source"], e["target"]))
         if mode == "annotations":
@@ -476,11 +478,17 @@ def load_view(path: str | Path, clock: dict) -> dict:
 class _TemporalView:
     """Source-state replay and interval selection in the declared clock."""
 
-    def __init__(self, dataset: EventDataset, view: dict, cutoff: int | None):
+    def __init__(self, dataset: EventDataset, view: dict, cutoff: int | None, *, _point=None):
         self.dataset, self.view, self.clock = dataset, view, dataset.clock
-        self.records = dataset.as_known(cutoff)
-        self.identities = dataset.identity_map_at(cutoff)
-        self.entities = dataset.entities_at(cutoff)
+        if _point is None:
+            self.records = dataset.as_known(cutoff)
+            self.entities, self.identities = _entity_state(self.records)
+        else:
+            # Private indexed input: owned callers supply the complete
+            # effective evidence for the requested point or window. No
+            # identity mapping is permitted on these indexed paths.
+            self.records, self.entities = _point
+            self.identities = {}
         self.people = sorted({self.identity(n) for n, kind in self.entities.items() if kind == "person"})
         self.membership = {actor: [] for actor in self.people}
         for record in self.records:
@@ -490,6 +498,8 @@ class _TemporalView:
         self.coverage = [r for r in self.records if r["kind"] == "coverage.observed"
                          and r["payload"]["population"] == view["population"]
                          and r["payload"]["layer"] == coverage_layer]
+        self.coverage_actors = {r["record_id"]: {self.identity(a) for a in r["payload"]["actors"]}
+                                for r in self.coverage}
 
     def identity(self, actor: str) -> str:
         return self.identities.get(actor, actor)
@@ -537,7 +547,7 @@ class _TemporalView:
 
     def coverage_at(self, actor: str, at: int) -> tuple[str, list[str]]:
         records = [r for r in self.coverage if self.contains(r, at) and
-                   actor in {self.identity(x) for x in r["payload"]["actors"]}]
+                   actor in self.coverage_actors[r["record_id"]]]
         states = {r["payload"]["status"] for r in records}
         if len(states) > 1:
             raise ValueError(f"conflicting coverage evidence for {actor}")
@@ -565,7 +575,7 @@ class _TemporalView:
         for record in self.coverage:
             if record["payload"]["status"] != "unobserved":
                 continue
-            covered = {self.identity(a) for a in record["payload"]["actors"]}
+            covered = self.coverage_actors[record["record_id"]]
             if not covered.intersection(actors):
                 continue
             lo, hi = self.interval(record)
@@ -586,6 +596,41 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
     records = dataset.records
     cutoff = len(records) if knowledge_cutoff is None else knowledge_cutoff
     temporal = _TemporalView(dataset, view, cutoff)
+    return _materialize_from_temporal(dataset, view, temporal, cutoff,
+                                      _snapshot_prefix(dataset, records, cutoff))
+
+
+def _snapshot_prefix(dataset: EventDataset, records, cutoff: int):
+    """Canonical metadata for one complete receipt prefix, reusable by views."""
+    prefix = list(records[:cutoff])
+    if cutoff == len(records):
+        dataset_hash = dataset.content_hash
+    else:
+        prefix_dataset = dataset.to_dict()
+        prefix_dataset["records"] = prefix
+        dataset_hash = content_hash(prefix_dataset)
+    history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
+                "source_system": r["source"]["system"], "operation": r["operation"],
+                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+    metadata = {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
+                "source_revision": dataset.source_revision, "clock": dataset.clock,
+                "content_hash": dataset_hash, "known_records_hash": content_hash(prefix)}
+    return metadata, history
+
+
+def _materialize_indexed_point(dataset, view_spec, cutoff, point_records, entities, prefix):
+    """Internal exact-point bridge path; the owned index validates its scope.
+
+    Not a public arbitrary snapshot/cache admission interface.
+    """
+    view = validate_view_spec(view_spec, dataset.clock)
+    if view["mode"] != "state" or not view["directed"]:
+        raise ValueError("indexed bridge requires a directed state point")
+    temporal = _TemporalView(dataset, view, cutoff, _point=(point_records, entities))
+    return _materialize_from_temporal(dataset, view, temporal, cutoff, prefix)
+
+
+def _materialize_from_temporal(dataset, view, temporal, cutoff, prefix):
     mode = view["mode"]
     at = temporal.time(view["at"]) if mode == "state" else None
     start = temporal.time(view["start"]) if mode != "state" else None
@@ -648,28 +693,71 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
     annotation_summary = None
     if mode == "state":
         by_relation: dict[tuple[str, str], list[dict]] = {}
+        block_rows = []
         for record in temporal.records:
-            if record["kind"] not in {"relation.observed", "relation.changed"}:
+            kind = record["kind"]
+            if kind not in {"relation.observed", "relation.changed", blocks.KIND}:
                 continue
             payload = record["payload"]
             if payload["layer"] != view["layer"]:
                 continue
-            if payload["directed"] != view["directed"]:
+            if (True if kind == blocks.KIND else payload["directed"]) != view["directed"]:
                 raise ValueError("a relation layer cannot silently change direction")
+            if kind == blocks.KIND:
+                if not temporal.contains(record, at):
+                    continue
+                actors = [temporal.identity(a) for a in payload["actors"]]
+                positions = {a: i for i, a in enumerate(actors)}
+                eligible_mask = sum(1 << i for i, a in enumerate(actors) if a in people)
+                known_masks, positives = [], []
+                participating = 0
+                for i, row in enumerate(payload["rows"]):
+                    mask = blocks.known_mask(row)
+                    targets = set(row["positive"])
+                    known_masks.append(mask)
+                    positives.append(targets)
+                    if not eligible_mask & (1 << i):
+                        continue
+                    eligible_known = mask & eligible_mask
+                    if eligible_known:
+                        participating |= (1 << i) | eligible_known
+                    for j in row["positive"]:
+                        if eligible_mask & (1 << j):
+                            by_relation.setdefault((actors[i], actors[j]), [])
+                if participating:
+                    # A known-zero-only block is still selected evidence.
+                    # Detect an explicit unobserved declaration without
+                    # materializing every zero dyad as an edge candidate.
+                    temporal.ensure_observed(tuple(a for i, a in enumerate(actors)
+                        if participating & (1 << i)), at=at)
+                    selected.add(record["record_id"])
+                block_rows.append((record["record_id"], positions, known_masks, positives))
+                continue
             a, b = temporal.identity(payload["source"]), temporal.identity(payload["target"])
             if not view["directed"] and b < a:
                 a, b = b, a
             by_relation.setdefault((a, b), []).append(record)
+        # Only explicit single-dyad facts and positive block entries need
+        # candidates. A known zero can conflict with a positive assertion,
+        # but can never create an edge by itself.
         for (a, b), relation_records in by_relation.items():
-            effective = temporal.state_candidates(relation_records, at)
-            if a not in people or b not in people or not effective:
+            if a not in people or b not in people:
                 continue
+            effective = temporal.state_candidates(relation_records, at)
             strengths = {r["payload"]["strength"] for r in effective}
+            evidence = [r["record_id"] for r in effective]
+            if effective:
+                temporal.ensure_observed((a, b), at=at)
+            for rid, positions, known_masks, positives in block_rows:
+                i, j = positions.get(a), positions.get(b)
+                if i is not None and j is not None and known_masks[i] & (1 << j):
+                    strengths.add(int(j in positives[i]))
+                    evidence.append(rid)
+            if not strengths:
+                continue
             if len(strengths) != 1:
                 raise ValueError("conflicting simultaneous or overlapping relation assertions")
-            evidence = [r["record_id"] for r in effective]
-            temporal.ensure_observed((a, b), at=at)
-            selected.update(evidence)  # explicit zero state is evidence, not an edge
+            selected.update(evidence)
             strength = next(iter(strengths))
             if strength > 0:
                 add_edge(a, b, strength, evidence)
@@ -875,18 +963,11 @@ def materialize_snapshot(dataset: EventDataset, view_spec: Mapping[str, Any],
             "projected_events": sum(r["outcome"] == "edge" for r in annotation_summary["decisions"]),
             "topic_decisions": sum(r["subject"]["kind"] == "topic" for r in annotation_summary["decisions"]),
         }
-    prefix = [r for r in records if r["ingest_seq"] <= cutoff]
-    prefix_dataset = dataset.to_dict()
-    prefix_dataset["records"] = prefix
-    history = [{"record_id": r["record_id"], "fact_id": r["fact_id"],
-                "source_system": r["source"]["system"], "operation": r["operation"],
-                "supersedes": r["supersedes"], "kind": r["kind"], "ingest_seq": r["ingest_seq"]} for r in prefix]
+    metadata, history = prefix
     edges = [{**e, "evidence": sorted(e["evidence"])} for e in edge_map.values()]
     result = {
         "schema": SCHEMA,
-        "dataset": {"dataset_id": dataset.dataset_id, "origin": dataset.origin,
-                    "source_revision": dataset.source_revision, "clock": dataset.clock,
-                    "content_hash": content_hash(prefix_dataset), "known_records_hash": content_hash(prefix)},
+        "dataset": metadata,
         "view": view, "knowledge_cutoff": cutoff, "directed": view["directed"],
         "bipartite": mode == "participation", "persons": eligible,
         "activities": sorted(activities), "edges": edges,

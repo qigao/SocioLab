@@ -1,0 +1,99 @@
+{
+  "schema": "sociolab.native-agent-society-evidence.v1",
+  "head_sha": "49f784dd606da961af86471273fe2f7efea4bf64",
+  "source_run_id": 46417352516,
+  "source_job_id": 141843326863,
+  "artifact_id": 15376923064,
+  "artifact_sha256": "1ceb3f3d9ee2dc7ca1ad4a5b31ea46cd625721efcafac58c0cac19ec5d59ae8c",
+  "native": {
+    "blocked_messages": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "causal_effect_identified": false,
+    "communication_edges": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "completed_decisions": 24,
+    "completed_rounds": 4,
+    "completion_tokens_reported": 892,
+    "component_counts": [
+      4,
+      4,
+      4,
+      4,
+      4
+    ],
+    "configuration_hash": "sha256:97fa01702ca00d4f99b243d5984406641d07b1eba82824cfc1aa12a85cd71c68",
+    "cooperation_edges": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "delivered_messages": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "evidence_hash": "sha256:76fc4aa03867200af6a72a33d68c4de9c63371ef4f77259c52af949c581e1a2b",
+    "held_activities": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "individual_behavior": {
+      "A": [
+        1,
+        2,
+        2,
+        2,
+        2
+      ],
+      "B": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "C": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "D": [
+        1,
+        3,
+        3,
+        3,
+        3
+      ]
+    },
+    "journal_hash": "sha256:ba3a08d0ec20552e8164eef76455f4995397ad2b3545c8160cbdbeeb99f65c67",
+    "model_evaluation_required": false,
+    "observation_hash": "sha256:48603ada97cf506b232ccfd9116a6370b0b2cf292d0e78c507d4bd5da302f164",
+    "prompt_tokens_reported": 6361,
+    "provider": {
+      "endpoint": "loopback",
+      "model_alias": "sociolab-qwen3-4b",
+      "model_file_sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+      "runtime": "operator-declared llama.cpp-compatible server",
+      "server_binding": "OPERATOR_DECLARED_LOCAL_PROCESS"
+    },
+    "scope": "PINNED_REAL_LOCAL_LLM_FICTIONAL_SOCIETY",
+    "summary_hash": "sha256:ec5772af80300f3bf9ad862ee338da01cf7b77002543f2da3ff780ce3daf517a"
+  }
+}

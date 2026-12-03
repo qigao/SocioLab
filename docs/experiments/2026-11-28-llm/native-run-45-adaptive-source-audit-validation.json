@@ -1,0 +1,20 @@
+{
+  "source": "Actual native test method count and benchmark hashes; adaptive-task tests use invented local packages, not official archive",
+  "run": 46277464373,
+  "job": 141391835219,
+  "head": "d6d33ceaa655397dfb56e9155358abd77deb0ebc",
+  "conclusion": "success",
+  "logged_test_methods": 536,
+  "report_result_hashes": {
+    "OBSERVATION_BENCHMARK": "sha256:a9a29a20bae2f6ba86e0c0ecf084baff779e75164ac8bf5c5f53e0cd33757be2",
+    "OBSERVATION_SERVICE_BENCHMARK": "sha256:8e67feca9a838e05e4a15efe713f819a08be85d9739c13ea79145476f37bf039",
+    "OBSERVATION_MTLS_BENCHMARK": "sha256:8cd8507d74a95f064cf4870821c041ccc37e33c21ae7502139e2e65086f8a822"
+  },
+  "artifacts": [
+    {
+      "id": 15316243163,
+      "name": "observation-journal-bridge-contract-validation",
+      "digest": "sha256:25475f15f9de08bdcc6561f613038fe07af75aebf7fd991cd178cf4fe544ac94"
+    }
+  ]
+}

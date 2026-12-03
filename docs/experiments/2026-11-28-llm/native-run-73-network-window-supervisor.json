@@ -1,0 +1,19 @@
+{
+  "schema": "sociolab.native-network-window-supervisor-evidence.v1",
+  "head_sha": "5b24488b01f94fa9f2f913a0a7263d792000cca7",
+  "source_run_id": 46345770334,
+  "source_job_id": 141607576801,
+  "network_tests_executed": 14,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "budget_rejection_preserved_file": true,
+  "checkpoint_budget_bytes": 8388608,
+  "coordinated_withdrawal_resumed": true,
+  "final_checkpoint_bytes": 1343379,
+  "forecast_count": 10,
+  "restart_during_overlap": true,
+  "retired_restart_without_expansion": true,
+  "score_count": 30,
+  "single_sample_per_refresh": true,
+  "window_count": 2
+}

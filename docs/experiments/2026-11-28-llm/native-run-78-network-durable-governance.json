@@ -1,0 +1,18 @@
+{
+  "schema": "sociolab.native-network-durable-governance-evidence.v1",
+  "head_sha": "5cf64a6ce6474217253d09e7c9c56d49aea25f2c",
+  "source_run_id": 46359421381,
+  "source_job_id": 141650978377,
+  "network_tests_executed": 14,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "active_archive_writer_rejected": true,
+  "archived_byte_tamper_rejected": true,
+  "chain_checkpoint_bytes": 2095232,
+  "descendant_files_preserved": true,
+  "durable_restart_ancestor_replays": 0,
+  "live_tip_samples": 1,
+  "locked_archive_ancestor_ipc_calls": 0,
+  "locked_archive_ancestor_replays": 0,
+  "offline_new_withdrawal_blocked_tip": true
+}

@@ -1,0 +1,31 @@
+{
+  "schema": "sociolab.native-network-persistent-lifecycle-evidence.v1",
+  "head_sha": "7aac4fb12e956c625f0c6fc931f5b91a61e0fb27",
+  "source_run_id": 46336779713,
+  "source_job_id": 141578817191,
+  "network_tests_executed": 12,
+  "bounded_synthetic_benchmarks": "SUCCESS",
+  "private_ipc_mtls_benchmarks": "SUCCESS",
+  "actions": {
+    "2": "INITIALIZE",
+    "6": "REFIT",
+    "8": "REFIT",
+    "10": "REUSE_ARCHIVED_EPOCH",
+    "12": "REUSE_ARCHIVED_EPOCH",
+    "14": "REUSE_ARCHIVED_EPOCH"
+  },
+  "checkpoint_sequence": 48,
+  "child_process_reuse_committed": true,
+  "consumer_process_restart_preserved": true,
+  "evicted_epoch_hash": "sha256:3ce5c9293c692438c5f5266448ac6b6e19bcee89f0256d4cbfead5d6cbe8343b",
+  "failed_publication_not_backfilled": true,
+  "forecast_count": 13,
+  "initial_epoch_hash": "sha256:7ed7eeb27b1017aa45ae70a5dbdf0cfd44d49d11b68b0ec39ea72fd46a5706e2",
+  "owner_restart_preserved": true,
+  "plan_hash": "sha256:90c4c03bd62192c01b7463f88f0725565c1a8bd779d709feabdc8320c88a761e",
+  "report_hash": "sha256:3fd8d4edb7fb5166ce8e1edcbd9683c26291ec68be9ef11d9131b4082acfb18a",
+  "reused_shock_epoch_hash": "sha256:603a39f372cd385922d5bea881bcb1f5f3b1be1132e16f52e2c4474c958f364f",
+  "scored_count": 13,
+  "withdrawal_tombstones": 2,
+  "wrong_key_and_tamper_rejected": true
+}
